@@ -9,6 +9,7 @@
   'use strict';
 
   const LETTERS = ['A', 'B', 'C', 'D'];
+  const CHAPTER_TEST_QUESTION_COUNT = 20;
   let activeSession = null;
   let activeChapterTest = null;
   let currentSectionFilter = 'all';
@@ -39,6 +40,15 @@
     if (status === 'Weak — Needs Revision') return '<span class="badge badge-danger">Weak — Needs Revision</span>';
     if (status === 'In Progress') return '<span class="badge badge-sky">In Progress</span>';
     return '<span class="badge badge-neutral">Not Started</span>';
+  }
+
+  function shuffleArray(items) {
+    const shuffled = [...items];
+    for (let index = shuffled.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+    return shuffled;
   }
 
   async function renderSubjectsAndChapters(container, options = {}) {
@@ -230,14 +240,15 @@
   }
 
   async function renderChapterPage(container, chapterId, activeTab = 'notes') {
-    const [{ section, chapter, subjects }, questions, attempts, mockExams, mistakes, chapterStates, chapterTests] = await Promise.all([
+    const [{ section, chapter, subjects }, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, questionRotation] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
       global.ARStorage.getAllAttempts(),
       global.ARStorage.getAllMockResults(),
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllChapterStates(),
-      global.ARStorage.getChapterTestResults(chapterId)
+      global.ARStorage.getChapterTestResults(chapterId),
+      global.ARStorage.getChapterQuestionRotation(chapterId)
     ]);
 
     if (!chapter || !section) {
@@ -257,6 +268,9 @@
 
     const chStat = stats.chapterStats[chapterId];
     const chQuestions = questions.filter((q) => q.chapter === chapterId);
+    const currentQuestionIds = new Set(chQuestions.map((q) => q.id));
+    const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
+    const unseenQuestionCount = chQuestions.length - usedQuestionIds.size;
     const chMistakes = mistakes.filter((m) => m.chapter === chapterId);
     const chState = chapterStates[chapterId] || {
       notesRead: false,
@@ -341,7 +355,7 @@
     } else if (activeTab === 'practice') {
       renderPracticeLauncherTab(panel, container, section, chapter, chQuestions);
     } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory);
+      renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory, questionRotation, unseenQuestionCount);
     } else {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
     }
@@ -449,17 +463,18 @@
     });
   }
 
-  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory) {
+  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, questionRotation, unseenQuestionCount) {
     const esc = global.ARAnalytics.escapeHtml;
+    const nextTestCount = Math.min(CHAPTER_TEST_QUESTION_COUNT, unseenQuestionCount || chQuestions.length);
     panel.innerHTML = `
       <div class="stack">
         <div class="card">
           <h2 class="section-heading">Chapter-wise Assessment Test</h2>
           ${chQuestions.length > 0 ? `
             <p class="small-note" style="margin-top:0;">
-              Attempt all <strong>${chQuestions.length}</strong> question(s) in this chapter in scored Test Mode (no explanations shown until you submit). Your score and accuracy are saved to this chapter's performance history.
+              Each test selects up to <strong>${CHAPTER_TEST_QUESTION_COUNT}</strong> unseen questions, shuffled from this chapter's bank. After all questions are used, a new round begins. Unseen questions remaining: <strong>${unseenQuestionCount}</strong>.
             </p>
-            <button type="button" class="btn btn-primary" id="cp-start-test">Start Chapter Test (${chQuestions.length} Qs)</button>
+            <button type="button" class="btn btn-primary" id="cp-start-test">Start Chapter Test (${nextTestCount} Qs)</button>
           ` : `
             <p class="small-note" style="margin:0;">Add MCQs to this chapter in Admin first to unlock its Chapter Test.</p>
           `}
@@ -497,7 +512,9 @@
 
     const startBtn = panel.querySelector('#cp-start-test');
     if (startBtn) {
-      startBtn.addEventListener('click', () => startChapterTestSession(rootContainer, section, chapter, chQuestions));
+      startBtn.addEventListener('click', async () => {
+        await startChapterTestSession(rootContainer, section, chapter, chQuestions, questionRotation);
+      });
     }
   }
 
@@ -553,11 +570,27 @@
   }
 
   // ---------------- Chapter Test Session ----------------
-  function startChapterTestSession(container, section, chapter, questions) {
+  async function startChapterTestSession(container, section, chapter, questions, questionRotation) {
+    const currentQuestionIds = new Set(questions.map((q) => q.id));
+    const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
+    const unseenQuestions = questions.filter((q) => !usedQuestionIds.has(q.id));
+    const startsNewCycle = unseenQuestions.length === 0;
+    const questionPool = startsNewCycle ? questions : unseenQuestions;
+    const selectedQuestions = shuffleArray(questionPool).slice(0, CHAPTER_TEST_QUESTION_COUNT);
+    const cycleNumber = Math.max(1, Number(questionRotation.cycleNumber) || 1) + (startsNewCycle ? 1 : 0);
+    const nextUsedQuestionIds = startsNewCycle
+      ? selectedQuestions.map((q) => q.id)
+      : [...usedQuestionIds, ...selectedQuestions.map((q) => q.id)];
+
+    await global.ARStorage.saveChapterQuestionRotation(chapter.id, {
+      cycleNumber,
+      usedQuestionIds: nextUsedQuestionIds
+    });
+
     activeChapterTest = {
       section,
       chapter,
-      questions,
+      questions: selectedQuestions,
       index: 0,
       answers: {},
       startedAt: Date.now()

@@ -807,6 +807,22 @@
     return chapterId ? sorted.filter((t) => t.chapterId === chapterId) : sorted;
   }
 
+  async function getChapterQuestionRotation(chapterId) {
+    const all = (await getKV('chapterQuestionRotation', {})) || {};
+    return all[chapterId] || { cycleNumber: 1, usedQuestionIds: [] };
+  }
+
+  async function saveChapterQuestionRotation(chapterId, rotation) {
+    const all = (await getKV('chapterQuestionRotation', {})) || {};
+    all[chapterId] = {
+      cycleNumber: Math.max(1, Number(rotation.cycleNumber) || 1),
+      usedQuestionIds: [...new Set(rotation.usedQuestionIds || [])]
+    };
+    await setKV('chapterQuestionRotation', all);
+    await enqueueSync('chapter_question_rotation_updated', { chapterId });
+    return all[chapterId];
+  }
+
   async function saveChapterTestResult(result) {
     const all = (await getKV('chapterTests', [])) || [];
     all.push(result);
@@ -840,7 +856,8 @@
       studyLog: await getAllStudyLogs(),
       dailyChallenges: await getAllDailyChallenges(),
       chapterStates: await getAllChapterStates(),
-      chapterTests: await getChapterTestResults()
+      chapterTests: await getChapterTestResults(),
+      chapterQuestionRotation: await getKV('chapterQuestionRotation', {})
     };
   }
 
@@ -869,6 +886,12 @@
     if (Array.isArray(backup.chapterTests)) {
       await setKV('chapterTests', backup.chapterTests);
     }
+    await setKV(
+      'chapterQuestionRotation',
+      backup.chapterQuestionRotation && typeof backup.chapterQuestionRotation === 'object'
+        ? backup.chapterQuestionRotation
+        : {}
+    );
     return true;
   }
 
@@ -881,6 +904,7 @@
     await setKV('dailyChallenges', {});
     await setKV('chapterStates', {});
     await setKV('chapterTests', []);
+    await setKV('chapterQuestionRotation', {});
     return true;
   }
 
@@ -914,6 +938,8 @@
     getChapterState,
     saveChapterState,
     getChapterTestResults,
+    getChapterQuestionRotation,
+    saveChapterQuestionRotation,
     saveChapterTestResult,
     verifyParentPin,
     getParentAuthMeta,
