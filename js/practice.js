@@ -10,6 +10,8 @@
 
   const LETTERS = ['A', 'B', 'C', 'D'];
   const CHAPTER_TEST_QUESTION_COUNT = 20;
+  const PRACTICE_BATCH_SIZE = 20;
+  const TARGET_ROTATION_POOL_SIZE = 500;
   let activeSession = null;
   let activeChapterTest = null;
   let currentSectionFilter = 'all';
@@ -40,6 +42,18 @@
     if (status === 'Weak — Needs Revision') return '<span class="badge badge-danger">Weak — Needs Revision</span>';
     if (status === 'In Progress') return '<span class="badge badge-sky">In Progress</span>';
     return '<span class="badge badge-neutral">Not Started</span>';
+  }
+
+  function getChapterFullPool(chapterId, subjectId, curatedQuestions) {
+    if (global.ARGenerator && typeof global.ARGenerator.buildChapterRotationalPool === 'function') {
+      return global.ARGenerator.buildChapterRotationalPool(
+        chapterId,
+        subjectId,
+        curatedQuestions,
+        TARGET_ROTATION_POOL_SIZE
+      );
+    }
+    return (curatedQuestions || []).filter((q) => q.chapter === chapterId);
   }
 
   function shuffleArray(items) {
@@ -240,7 +254,7 @@
   }
 
   async function renderChapterPage(container, chapterId, activeTab = 'notes') {
-    const [{ section, chapter, subjects }, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, questionRotation] = await Promise.all([
+    const [{ section, chapter, subjects }, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, questionRotation, practiceRotation] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
       global.ARStorage.getAllAttempts(),
@@ -248,7 +262,8 @@
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllChapterStates(),
       global.ARStorage.getChapterTestResults(chapterId),
-      global.ARStorage.getChapterQuestionRotation(chapterId)
+      global.ARStorage.getChapterQuestionRotation(chapterId),
+      global.ARStorage.getChapterPracticeRotation(chapterId)
     ]);
 
     if (!chapter || !section) {
@@ -267,10 +282,13 @@
     });
 
     const chStat = stats.chapterStats[chapterId];
-    const chQuestions = questions.filter((q) => q.chapter === chapterId);
+    const curatedQuestions = questions.filter((q) => q.chapter === chapterId);
+    const chQuestions = getChapterFullPool(chapterId, section.id, curatedQuestions);
     const currentQuestionIds = new Set(chQuestions.map((q) => q.id));
     const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
     const unseenQuestionCount = chQuestions.length - usedQuestionIds.size;
+    const usedPracticeIds = new Set((practiceRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
+    const unseenPracticeCount = chQuestions.length - usedPracticeIds.size;
     const chMistakes = mistakes.filter((m) => m.chapter === chapterId);
     const chState = chapterStates[chapterId] || {
       notesRead: false,
@@ -353,7 +371,7 @@
     } else if (activeTab === 'concepts') {
       renderConceptsTab(panel, container, chapter, chState);
     } else if (activeTab === 'practice') {
-      renderPracticeLauncherTab(panel, container, section, chapter, chQuestions);
+      renderPracticeLauncherTab(panel, container, section, chapter, chQuestions, practiceRotation, unseenPracticeCount);
     } else if (activeTab === 'test') {
       renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory, questionRotation, unseenQuestionCount);
     } else {
@@ -426,7 +444,7 @@
     });
   }
 
-  function renderPracticeLauncherTab(panel, rootContainer, section, chapter, chQuestions) {
+  function renderPracticeLauncherTab(panel, rootContainer, section, chapter, chQuestions, practiceRotation = { cycleNumber: 1 }, unseenPracticeCount = chQuestions.length) {
     const easy = chQuestions.filter((q) => q.difficulty === 'Easy').length;
     const mod = chQuestions.filter((q) => q.difficulty === 'Moderate').length;
     const diff = chQuestions.filter((q) => q.difficulty === 'Difficult').length;
@@ -446,9 +464,11 @@
     panel.innerHTML = `
       <div class="card">
         <h2 class="section-heading">MCQ Practice Mode (With Instant Explanations)</h2>
-        <p class="small-note" style="margin-top:0;">Choose a difficulty filter to practice ${chQuestions.length} MCQ(s) in this chapter. Wrong answers are automatically saved to your Mistake Notebook.</p>
+        <p class="small-note" style="margin-top:0;">
+          Rotational Practice selects up to <strong>${PRACTICE_BATCH_SIZE}</strong> unseen questions per set (with rotated A/B/C/D options). Pool size: <strong>${chQuestions.length}</strong> • Round: <strong>#${Math.max(1, Number(practiceRotation.cycleNumber) || 1)}</strong> • Unseen left: <strong>${unseenPracticeCount}</strong>.
+        </p>
         <div class="row-wrap">
-          <button type="button" class="btn btn-primary" data-cp-diff="All">All MCQs (${chQuestions.length})</button>
+          <button type="button" class="btn btn-primary" data-cp-diff="All">Start Rotational Practice (${Math.min(PRACTICE_BATCH_SIZE, unseenPracticeCount || chQuestions.length)} Qs)</button>
           <button type="button" class="btn btn-secondary" data-cp-diff="Easy" ${easy === 0 ? 'disabled' : ''}>Easy (${easy})</button>
           <button type="button" class="btn btn-secondary" data-cp-diff="Moderate" ${mod === 0 ? 'disabled' : ''}>Moderate (${mod})</button>
           <button type="button" class="btn btn-secondary" data-cp-diff="Difficult" ${diff === 0 ? 'disabled' : ''}>Difficult (${diff})</button>
@@ -472,7 +492,7 @@
           <h2 class="section-heading">Chapter-wise Assessment Test</h2>
           ${chQuestions.length > 0 ? `
             <p class="small-note" style="margin-top:0;">
-              Each test selects up to <strong>${CHAPTER_TEST_QUESTION_COUNT}</strong> unseen questions, shuffled from this chapter's bank. After all questions are used, a new round begins. Unseen questions remaining: <strong>${unseenQuestionCount}</strong>.
+              Each test selects up to <strong>${CHAPTER_TEST_QUESTION_COUNT}</strong> unseen questions in rotational order (with shuffled A/B/C/D options). Round <strong>#${Math.max(1, Number(questionRotation.cycleNumber) || 1)}</strong> • Pool: <strong>${chQuestions.length}</strong> • Unseen left: <strong>${unseenQuestionCount}</strong>.
             </p>
             <button type="button" class="btn btn-primary" id="cp-start-test">Start Chapter Test (${nextTestCount} Qs)</button>
           ` : `
@@ -571,20 +591,26 @@
 
   // ---------------- Chapter Test Session ----------------
   async function startChapterTestSession(container, section, chapter, questions, questionRotation) {
-    const currentQuestionIds = new Set(questions.map((q) => q.id));
-    const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
-    const unseenQuestions = questions.filter((q) => !usedQuestionIds.has(q.id));
-    const startsNewCycle = unseenQuestions.length === 0;
-    const questionPool = startsNewCycle ? questions : unseenQuestions;
-    const selectedQuestions = shuffleArray(questionPool).slice(0, CHAPTER_TEST_QUESTION_COUNT);
-    const cycleNumber = Math.max(1, Number(questionRotation.cycleNumber) || 1) + (startsNewCycle ? 1 : 0);
-    const nextUsedQuestionIds = startsNewCycle
-      ? selectedQuestions.map((q) => q.id)
-      : [...usedQuestionIds, ...selectedQuestions.map((q) => q.id)];
+    const batch = (global.ARGenerator && typeof global.ARGenerator.selectRotationalBatch === 'function')
+      ? global.ARGenerator.selectRotationalBatch(questions, questionRotation, CHAPTER_TEST_QUESTION_COUNT)
+      : (() => {
+          const currentQuestionIds = new Set(questions.map((q) => q.id));
+          const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
+          const unseenQuestions = questions.filter((q) => !usedQuestionIds.has(q.id));
+          const startsNewCycle = unseenQuestions.length === 0;
+          const questionPool = startsNewCycle ? questions : unseenQuestions;
+          const selected = shuffleArray(questionPool).slice(0, CHAPTER_TEST_QUESTION_COUNT);
+          return {
+            questions: selected,
+            cycleNumber: Math.max(1, Number(questionRotation.cycleNumber) || 1) + (startsNewCycle ? 1 : 0),
+            nextUsedQuestionIds: startsNewCycle ? selected.map((q) => q.id) : [...usedQuestionIds, ...selected.map((q) => q.id)]
+          };
+        })();
 
+    const selectedQuestions = batch.questions;
     await global.ARStorage.saveChapterQuestionRotation(chapter.id, {
-      cycleNumber,
-      usedQuestionIds: nextUsedQuestionIds
+      cycleNumber: batch.cycleNumber,
+      usedQuestionIds: batch.nextUsedQuestionIds
     });
 
     activeChapterTest = {
@@ -723,12 +749,13 @@
 
   // ---------------- Untimed MCQ Practice Mode ----------------
   async function startChapterPractice(container, chapterId, difficulty = 'All', customQuestions = null, customTitle = null) {
-    const [{ section, chapter }, allQuestions] = await Promise.all([
+    const [{ section, chapter }, allQuestions, practiceRotation] = await Promise.all([
       findChapterAndSection(chapterId),
-      global.ARStorage.getQuestions()
+      global.ARStorage.getQuestions(),
+      global.ARStorage.getChapterPracticeRotation(chapterId)
     ]);
 
-    let pool = customQuestions || allQuestions.filter((q) => q.chapter === chapterId);
+    let pool = customQuestions || getChapterFullPool(chapterId, section ? section.id : '', allQuestions);
     if (!customQuestions && difficulty !== 'All') {
       pool = pool.filter((q) => q.difficulty === difficulty);
     }
@@ -738,12 +765,26 @@
       return;
     }
 
+    let sessionQuestions = pool;
+    let roundLabel = '';
+    if (!customQuestions) {
+      const batch = (global.ARGenerator && typeof global.ARGenerator.selectRotationalBatch === 'function')
+        ? global.ARGenerator.selectRotationalBatch(pool, practiceRotation, PRACTICE_BATCH_SIZE)
+        : { questions: shuffleArray(pool).slice(0, PRACTICE_BATCH_SIZE), cycleNumber: 1, nextUsedQuestionIds: [] };
+      sessionQuestions = batch.questions;
+      roundLabel = ` • Rotation Round #${batch.cycleNumber}`;
+      await global.ARStorage.saveChapterPracticeRotation(chapterId, {
+        cycleNumber: batch.cycleNumber,
+        usedQuestionIds: batch.nextUsedQuestionIds
+      });
+    }
+
     activeSession = {
       title: customTitle || (chapter ? chapter.title : 'Practice Session'),
-      subtitle: section ? `${section.name} • Difficulty: ${difficulty}` : 'Mixed Revision Practice',
+      subtitle: section ? `${section.name} • Difficulty: ${difficulty}${roundLabel}` : 'Mixed Revision Practice',
       chapterId,
       difficulty,
-      questions: pool,
+      questions: sessionQuestions,
       index: 0,
       answers: {},
       checked: {},

@@ -10,7 +10,7 @@
 
   const DB_NAME = 'ali_raja_jmi_2027';
   const DB_VERSION = 1;
-  const QUESTION_BANK_VERSION = '2.1.0';
+  const QUESTION_BANK_VERSION = '2.2.0';
   const EXAM_BACKUP_KEY = 'ar_active_exam_backup_v1';
   const LS_FALLBACK_PREFIX = 'ar_ls_fallback_';
 
@@ -814,6 +814,22 @@
     return chapterId ? sorted.filter((t) => t.chapterId === chapterId) : sorted;
   }
 
+  async function getChapterPracticeRotation(chapterId) {
+    const all = (await getKV('chapterPracticeRotation', {})) || {};
+    return all[chapterId] || { cycleNumber: 1, usedQuestionIds: [] };
+  }
+
+  async function saveChapterPracticeRotation(chapterId, rotation) {
+    const all = (await getKV('chapterPracticeRotation', {})) || {};
+    all[chapterId] = {
+      cycleNumber: Math.max(1, Number(rotation.cycleNumber) || 1),
+      usedQuestionIds: [...new Set(rotation.usedQuestionIds || [])]
+    };
+    await setKV('chapterPracticeRotation', all);
+    await enqueueSync('chapter_practice_rotation_updated', { chapterId });
+    return all[chapterId];
+  }
+
   async function getChapterQuestionRotation(chapterId) {
     const all = (await getKV('chapterQuestionRotation', {})) || {};
     return all[chapterId] || { cycleNumber: 1, usedQuestionIds: [] };
@@ -864,7 +880,8 @@
       dailyChallenges: await getAllDailyChallenges(),
       chapterStates: await getAllChapterStates(),
       chapterTests: await getChapterTestResults(),
-      chapterQuestionRotation: await getKV('chapterQuestionRotation', {})
+      chapterQuestionRotation: await getKV('chapterQuestionRotation', {}),
+      chapterPracticeRotation: await getKV('chapterPracticeRotation', {})
     };
   }
 
@@ -894,6 +911,12 @@
       await setKV('chapterTests', backup.chapterTests);
     }
     await setKV(
+      'chapterPracticeRotation',
+      backup.chapterPracticeRotation && typeof backup.chapterPracticeRotation === 'object'
+        ? backup.chapterPracticeRotation
+        : {}
+    );
+    await setKV(
       'chapterQuestionRotation',
       backup.chapterQuestionRotation && typeof backup.chapterQuestionRotation === 'object'
         ? backup.chapterQuestionRotation
@@ -912,6 +935,7 @@
     await setKV('chapterStates', {});
     await setKV('chapterTests', []);
     await setKV('chapterQuestionRotation', {});
+    await setKV('chapterPracticeRotation', {});
     return true;
   }
 
@@ -947,6 +971,8 @@
     getChapterTestResults,
     getChapterQuestionRotation,
     saveChapterQuestionRotation,
+    getChapterPracticeRotation,
+    saveChapterPracticeRotation,
     saveChapterTestResult,
     verifyParentPin,
     getParentAuthMeta,
