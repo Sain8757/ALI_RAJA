@@ -1,0 +1,54 @@
+/* =========================================================
+   ALI RAJA | Responsive Layout (iPhone, iPad, Desktop)
+   ========================================================= */
+
+@media (max-width: 1024px) {
+  .desktop-nav { display: none; }
+  .bottom-nav { display: flex; }
+
+  .main-content {
+    padding-bottom: calc(var(--bottom-nav-height) + 28px + var(--safe-bottom));
+  }
+
+  .stats-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .nav-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .exam-layout { grid-template-columns: 1fr; }
+  .palette-card { position: static; }
+  .palette-card.is-collapsed-mobile .palette-drawer-body { display: none; }
+  .palette-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); max-height: 280px; }
+}
+
+@media (max-width: 820px) {
+  .hero-grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  .header-inner { height: 60px; }
+  .brand-sub { display: none; }
+  .status-pill .status-label { display: none; }
+  .status-pill { padding: 6px 8px; }
+
+  .main-content {
+    padding: 16px max(12px, var(--safe-right)) calc(var(--bottom-nav-height) + 24px + var(--safe-bottom)) max(12px, var(--safe-left));
+  }
+
+  .card { padding: 16px; border-radius: var(--radius-md); }
+  .hero-banner { padding: 20px 16px; }
+  .hero-title { font-size: 1.48rem; }
+  .page-title { font-size: 1.32rem; }
+  .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav-cards-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  .palette-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .question-text { font-size: 1.08rem; }
+  .option-btn { min-height: 52px; padding: 11px 13px; }
+  .exam-topbar { padding: 10px 12px; }
+  .exam-timer-pill { font-size: 1rem; padding: 6px 12px; }
+  .chapter-tab-btn { min-width: 100px; padding: 8px 10px; font-size: 0.84rem; }
+}
+
+@media (min-width: 1025px) {
+  .palette-toggle-btn { display: none !important; }
+}

@@ -1,0 +1,2241 @@
+{
+  "meta": {
+    "version": "2.0.0",
+    "notice": "Preserved all 105 original MCQs mapped to the 10-section Meer Academic Press syllabus + sample questions for new sections.",
+    "totalQuestions": 124
+  },
+  "questions": [
+    {
+      "id": "math-rn-001",
+      "subject": "math-old",
+      "chapter": "math-old-01",
+      "topic": "Additive & Multiplicative Inverse",
+      "difficulty": "Easy",
+      "question": "What is the additive inverse of -7/12?",
+      "options": [
+        "-12/7",
+        "7/12",
+        "12/7",
+        "0"
+      ],
+      "correctIndex": 1,
+      "explanation": "The additive inverse of a rational number is the number you add to get 0. Since (-7/12) + (7/12) = 0, the additive inverse is 7/12.",
+      "concept": "Additive inverse of -a/b is +a/b.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-rn-002",
+      "subject": "math-old",
+      "chapter": "math-old-01",
+      "topic": "Additive & Multiplicative Inverse",
+      "difficulty": "Easy",
+      "question": "What is the multiplicative inverse (reciprocal) of -5/8?",
+      "options": [
+        "5/8",
+        "8/5",
+        "-8/5",
+        "1"
+      ],
+      "correctIndex": 2,
+      "explanation": "Multiplying -5/8 by -8/5 gives (-5 x -8)/(8 x 5) = 40/40 = 1. A reciprocal keeps the same negative sign.",
+      "concept": "Multiplicative inverse of a/b is b/a, preserving the sign.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-rn-003",
+      "subject": "math-old",
+      "chapter": "math-old-01",
+      "topic": "Properties of Rational Numbers",
+      "difficulty": "Moderate",
+      "question": "Simplify: (3/5) x (-2/7) + (3/5) x (9/7) using the distributive property.",
+      "options": [
+        "3/5",
+        "6/35",
+        "21/35",
+        "9/5"
+      ],
+      "correctIndex": 0,
+      "explanation": "Factor out 3/5: (3/5) x (-2/7 + 9/7) = (3/5) x (7/7) = (3/5) x 1 = 3/5.",
+      "concept": "Distributive property: a(b + c) = ab + ac.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-rn-004",
+      "subject": "math-old",
+      "chapter": "math-old-01",
+      "topic": "Number Line & Betweenness",
+      "difficulty": "Moderate",
+      "question": "Which rational number lies exactly halfway between 1/4 and 1/2?",
+      "options": [
+        "1/3",
+        "3/8",
+        "2/6",
+        "5/8"
+      ],
+      "correctIndex": 1,
+      "explanation": "The midpoint of two numbers is their average: (1/4 + 1/2) / 2 = (3/4) / 2 = 3/8.",
+      "concept": "Midpoint between a and b is (a + b) / 2.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-rn-005",
+      "subject": "math-old",
+      "chapter": "math-old-01",
+      "topic": "Properties of Rational Numbers",
+      "difficulty": "Difficult",
+      "question": "If x = -3/4 and y = 5/6, what is the value of (x + y) / (x - y)?",
+      "options": [
+        "-1/19",
+        "1/19",
+        "-1/12",
+        "19/12"
+      ],
+      "correctIndex": 0,
+      "explanation": "x + y = -9/12 + 10/12 = 1/12. x - y = -9/12 - 10/12 = -19/12. Dividing gives (1/12) / (-19/12) = -1/19.",
+      "concept": "Convert to a common denominator before adding or subtracting fractions.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-le-001",
+      "subject": "math-old",
+      "chapter": "math-old-02",
+      "topic": "Solving Linear Equations",
+      "difficulty": "Easy",
+      "question": "Solve for x: 3x - 7 = 14",
+      "options": [
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "correctIndex": 2,
+      "explanation": "Add 7 to both sides: 3x = 14 + 7 = 21. Divide by 3: x = 21 / 3 = 7.",
+      "concept": "Transpose constants to one side and divide by the coefficient of x.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-le-002",
+      "subject": "math-old",
+      "chapter": "math-old-02",
+      "topic": "Word Problems on Numbers & Ages",
+      "difficulty": "Moderate",
+      "question": "The sum of three consecutive integers is 72. What is the largest of the three integers?",
+      "options": [
+        "23",
+        "24",
+        "25",
+        "26"
+      ],
+      "correctIndex": 2,
+      "explanation": "Let the integers be x, x+1, x+2. Then 3x + 3 = 72 => 3x = 69 => x = 23. The largest is 23 + 2 = 25.",
+      "concept": "Consecutive integers can be written as x, x + 1, x + 2.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-le-003",
+      "subject": "math-old",
+      "chapter": "math-old-02",
+      "topic": "Cross-Multiplication Equations",
+      "difficulty": "Moderate",
+      "question": "If (x + 3) / 5 = (x - 1) / 3, find the value of x.",
+      "options": [
+        "5",
+        "7",
+        "9",
+        "11"
+      ],
+      "correctIndex": 1,
+      "explanation": "Cross-multiplying gives 3(x + 3) = 5(x - 1) => 3x + 9 = 5x - 5 => 14 = 2x => x = 7.",
+      "concept": "For a/b = c/d, cross-multiply to get ad = bc.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-le-004",
+      "subject": "math-old",
+      "chapter": "math-old-02",
+      "topic": "Word Problems on Numbers & Ages",
+      "difficulty": "Difficult",
+      "question": "A father is 4 times as old as his son. After 10 years, he will be twice as old as his son. What is the son's present age?",
+      "options": [
+        "4 years",
+        "5 years",
+        "6 years",
+        "8 years"
+      ],
+      "correctIndex": 1,
+      "explanation": "Let son's age be x, father's = 4x. After 10 years: 4x + 10 = 2(x + 10) => 4x + 10 = 2x + 20 => 2x = 10 => x = 5.",
+      "concept": "Add the same number of years to both ages when writing future-age equations.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-le-005",
+      "subject": "math-old",
+      "chapter": "math-old-02",
+      "topic": "Solving Linear Equations",
+      "difficulty": "Moderate",
+      "question": "Solve for m: m - (m - 1)/2 = 1 - (m - 2)/3",
+      "options": [
+        "5/7",
+        "7/5",
+        "3/5",
+        "2/5"
+      ],
+      "correctIndex": 1,
+      "explanation": "Multiply the entire equation by 6: 6m - 3(m - 1) = 6 - 2(m - 2) => 3m + 3 = 10 - 2m => 5m = 7 => m = 7/5.",
+      "concept": "Multiply every term by the LCM of denominators to clear fractions cleanly.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-gm-001",
+      "subject": "math-old",
+      "chapter": "math-old-03",
+      "topic": "Understanding Quadrilaterals",
+      "difficulty": "Easy",
+      "question": "What is the sum of all interior angles of a regular hexagon (6 sides)?",
+      "options": [
+        "540 degrees",
+        "720 degrees",
+        "360 degrees",
+        "900 degrees"
+      ],
+      "correctIndex": 1,
+      "explanation": "Sum of interior angles = (n - 2) x 180 = (6 - 2) x 180 = 4 x 180 = 720 degrees.",
+      "concept": "Interior angle sum of an n-gon = (n - 2) x 180 degrees.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-cq-002",
+      "subject": "math-old",
+      "chapter": "math-old-08",
+      "topic": "Percentage, Profit & Loss",
+      "difficulty": "Moderate",
+      "question": "A bicycle was bought for Rs. 4,000 and sold at a profit of 15%. What was the selling price?",
+      "options": [
+        "Rs. 4,400",
+        "Rs. 4,500",
+        "Rs. 4,600",
+        "Rs. 4,150"
+      ],
+      "correctIndex": 2,
+      "explanation": "Profit = 15% of 4000 = Rs. 600. Selling price = 4000 + 600 = Rs. 4,600.",
+      "concept": "SP = CP + Profit, where Profit = (Profit% / 100) x CP.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-cq-003",
+      "subject": "math-old",
+      "chapter": "math-old-08",
+      "topic": "Simple & Compound Interest",
+      "difficulty": "Moderate",
+      "question": "Find the Simple Interest on Rs. 5,000 at 8% per annum for 3 years.",
+      "options": [
+        "Rs. 1,000",
+        "Rs. 1,200",
+        "Rs. 1,400",
+        "Rs. 800"
+      ],
+      "correctIndex": 1,
+      "explanation": "SI = (P x R x T) / 100 = (5000 x 8 x 3) / 100 = Rs. 1,200.",
+      "concept": "SI = (P x R x T) / 100.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-cq-005",
+      "subject": "math-old",
+      "chapter": "math-old-08",
+      "topic": "Simple & Compound Interest",
+      "difficulty": "Difficult",
+      "question": "What is the compound amount on Rs. 10,000 for 2 years at 10% per annum compounded annually?",
+      "options": [
+        "Rs. 12,000",
+        "Rs. 12,100",
+        "Rs. 11,000",
+        "Rs. 12,200"
+      ],
+      "correctIndex": 1,
+      "explanation": "A = P(1 + R/100)^n = 10000 x (1.1)^2 = 10000 x 1.21 = Rs. 12,100.",
+      "concept": "Compound Amount A = P(1 + R/100)^n.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-ai-001",
+      "subject": "math-old",
+      "chapter": "math-old-09",
+      "topic": "Standard Algebraic Identities",
+      "difficulty": "Easy",
+      "question": "Expand (2x + 3)^2 using a standard algebraic identity.",
+      "options": [
+        "4x^2 + 9",
+        "4x^2 + 6x + 9",
+        "4x^2 + 12x + 9",
+        "2x^2 + 12x + 9"
+      ],
+      "correctIndex": 2,
+      "explanation": "Using (a + b)^2 = a^2 + 2ab + b^2 with a = 2x and b = 3: 4x^2 + 12x + 9.",
+      "concept": "(a + b)^2 = a^2 + 2ab + b^2.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-ai-002",
+      "subject": "math-old",
+      "chapter": "math-old-09",
+      "topic": "Standard Algebraic Identities",
+      "difficulty": "Moderate",
+      "question": "Using a^2 - b^2 = (a + b)(a - b), find the value of 103^2 - 97^2.",
+      "options": [
+        "600",
+        "1200",
+        "1000",
+        "120"
+      ],
+      "correctIndex": 1,
+      "explanation": "103^2 - 97^2 = (103 + 97)(103 - 97) = 200 x 6 = 1200.",
+      "concept": "Difference of squares: a^2 - b^2 = (a + b)(a - b).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-ai-004",
+      "subject": "math-old",
+      "chapter": "math-old-09",
+      "topic": "Addition & Subtraction of Polynomials",
+      "difficulty": "Easy",
+      "question": "What must be subtracted from 5x^2 - 3x + 7 to get 2x^2 + x - 1?",
+      "options": [
+        "3x^2 - 4x + 8",
+        "3x^2 - 2x + 6",
+        "7x^2 - 2x + 6",
+        "3x^2 - 4x + 6"
+      ],
+      "correctIndex": 0,
+      "explanation": "(5x^2 - 3x + 7) - (2x^2 + x - 1) = 3x^2 - 4x + 8.",
+      "concept": "When subtracting a polynomial, flip the sign of every term being subtracted.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-ai-005",
+      "subject": "math-old",
+      "chapter": "math-old-09",
+      "topic": "Standard Algebraic Identities",
+      "difficulty": "Difficult",
+      "question": "If x + 1/x = 5, what is the value of x^2 + 1/x^2?",
+      "options": [
+        "25",
+        "23",
+        "27",
+        "21"
+      ],
+      "correctIndex": 1,
+      "explanation": "(x + 1/x)^2 = 25 => x^2 + 2 + 1/x^2 = 25 => x^2 + 1/x^2 = 23.",
+      "concept": "(x + 1/x)^2 = x^2 + 1/x^2 + 2.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-gm-002",
+      "subject": "math-old",
+      "chapter": "math-old-11",
+      "topic": "Area of Trapezium",
+      "difficulty": "Moderate",
+      "question": "The parallel sides of a trapezium are 14 cm and 10 cm, and the distance between them is 6 cm. Find its area.",
+      "options": [
+        "72 sq cm",
+        "144 sq cm",
+        "60 sq cm",
+        "84 sq cm"
+      ],
+      "correctIndex": 0,
+      "explanation": "Area of trapezium = 1/2 x (14 + 10) x 6 = 72 sq cm.",
+      "concept": "Area of trapezium = 1/2 x (a + b) x h.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-gm-003",
+      "subject": "math-old",
+      "chapter": "math-old-11",
+      "topic": "Volume of Solids",
+      "difficulty": "Moderate",
+      "question": "If the side of a cube is doubled, how many times does its volume increase?",
+      "options": [
+        "2 times",
+        "4 times",
+        "6 times",
+        "8 times"
+      ],
+      "correctIndex": 3,
+      "explanation": "Original volume = a^3. New volume = (2a)^3 = 8a^3.",
+      "concept": "Scaling every edge by k scales volume by k^3.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-gm-004",
+      "subject": "math-old",
+      "chapter": "math-old-11",
+      "topic": "Area of Rhombus",
+      "difficulty": "Moderate",
+      "question": "The diagonals of a rhombus are 16 cm and 12 cm. Find its area.",
+      "options": [
+        "192 sq cm",
+        "96 sq cm",
+        "48 sq cm",
+        "28 sq cm"
+      ],
+      "correctIndex": 1,
+      "explanation": "Area of a rhombus = 1/2 x d1 x d2 = 1/2 x 16 x 12 = 96 sq cm.",
+      "concept": "Area of rhombus = 1/2 x product of diagonals.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-gm-005",
+      "subject": "math-old",
+      "chapter": "math-old-11",
+      "topic": "Surface Area of Cylinder",
+      "difficulty": "Difficult",
+      "question": "A right circular cylinder has radius 7 cm and height 10 cm. Taking pi = 22/7, what is its curved surface area?",
+      "options": [
+        "220 sq cm",
+        "440 sq cm",
+        "1540 sq cm",
+        "748 sq cm"
+      ],
+      "correctIndex": 1,
+      "explanation": "Curved surface area = 2 x (22/7) x 7 x 10 = 440 sq cm.",
+      "concept": "Cylinder CSA = 2 * pi * r * h.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-cq-001",
+      "subject": "math-old",
+      "chapter": "math-old-12",
+      "topic": "Laws of Exponents & Powers",
+      "difficulty": "Easy",
+      "question": "What is the value of (3^0 + 5^0) x 2^3?",
+      "options": [
+        "8",
+        "16",
+        "12",
+        "64"
+      ],
+      "correctIndex": 1,
+      "explanation": "(1 + 1) x 8 = 2 x 8 = 16.",
+      "concept": "a^0 = 1 for any non-zero number a.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-cq-004",
+      "subject": "math-old",
+      "chapter": "math-old-12",
+      "topic": "Laws of Exponents & Powers",
+      "difficulty": "Difficult",
+      "question": "Find x if 2^(x+1) = 32.",
+      "options": [
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "correctIndex": 1,
+      "explanation": "32 = 2^5, so x + 1 = 5 => x = 4.",
+      "concept": "When bases are equal (and not 0, 1, -1), exponents are equal.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-ai-003",
+      "subject": "math-old",
+      "chapter": "math-old-14",
+      "topic": "Factorisation",
+      "difficulty": "Moderate",
+      "question": "Factorise completely: x^2 - 9x + 20",
+      "options": [
+        "(x - 4)(x - 5)",
+        "(x + 4)(x + 5)",
+        "(x - 2)(x - 10)",
+        "(x - 4)(x + 5)"
+      ],
+      "correctIndex": 0,
+      "explanation": "Find two numbers whose sum is -9 and product is +20: -4 and -5, giving (x - 4)(x - 5).",
+      "concept": "To factorise x^2 + bx + c, find p + q = b and pq = c.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-new-q01",
+      "subject": "math-new",
+      "chapter": "math-new-01",
+      "topic": "A Square and A Cube (Part I)",
+      "difficulty": "Easy",
+      "question": "Which of the following numbers can NEVER be the unit digit of a perfect square?",
+      "options": [
+        "4",
+        "6",
+        "7",
+        "9"
+      ],
+      "correctIndex": 2,
+      "explanation": "Perfect squares only end in 0, 1, 4, 5, 6, or 9; they never end in 2, 3, 7, or 8.",
+      "concept": "Unit digits 2, 3, 7, 8 rule out a perfect square immediately.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-new-q02",
+      "subject": "math-new",
+      "chapter": "math-new-02",
+      "topic": "Power Play (Part I)",
+      "difficulty": "Moderate",
+      "question": "Express 5^(-2) x 5^5 as a single power of 5.",
+      "options": [
+        "5^7",
+        "5^3",
+        "5^(-10)",
+        "5^(-3)"
+      ],
+      "correctIndex": 1,
+      "explanation": "When multiplying with the same base, add exponents: -2 + 5 = 3, giving 5^3.",
+      "concept": "a^m x a^n = a^(m+n).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-new-q03",
+      "subject": "math-new",
+      "chapter": "math-new-04",
+      "topic": "Quadrilaterals (Part I)",
+      "difficulty": "Moderate",
+      "question": "In which quadrilateral do the diagonals always bisect each other at 90 degrees AND have equal lengths?",
+      "options": [
+        "Parallelogram",
+        "Rectangle",
+        "Rhombus",
+        "Square"
+      ],
+      "correctIndex": 3,
+      "explanation": "A square combines rectangle (equal diagonals) and rhombus (perpendicular bisecting diagonals).",
+      "concept": "Square diagonals are equal and bisect at right angles.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-new-q04",
+      "subject": "math-new",
+      "chapter": "math-new-06",
+      "topic": "We Distribute, Yet Things Multiply (Part I)",
+      "difficulty": "Easy",
+      "question": "Use the distributive law to evaluate 98 x 15 + 2 x 15 quickly.",
+      "options": [
+        "1470",
+        "1500",
+        "1530",
+        "1450"
+      ],
+      "correctIndex": 1,
+      "explanation": "(98 + 2) x 15 = 100 x 15 = 1500.",
+      "concept": "ac + bc = (a + b)c.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-new-q05",
+      "subject": "math-new",
+      "chapter": "math-new-09",
+      "topic": "The Baudhayana-Pythagoras Theorem (Part II)",
+      "difficulty": "Moderate",
+      "question": "A right-angled triangle has legs of 9 cm and 12 cm. What is the length of its hypotenuse?",
+      "options": [
+        "13 cm",
+        "15 cm",
+        "18 cm",
+        "21 cm"
+      ],
+      "correctIndex": 1,
+      "explanation": "Hypotenuse^2 = 9^2 + 12^2 = 81 + 144 = 225, so hypotenuse = sqrt(225) = 15 cm.",
+      "concept": "a^2 + b^2 = c^2 in a right-angled triangle.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "math-new-q06",
+      "subject": "math-new",
+      "chapter": "math-new-13",
+      "topic": "Algebra Play (Part II)",
+      "difficulty": "Moderate",
+      "question": "If 3n + 4 = 25, what is the value of 2n - 1?",
+      "options": [
+        "11",
+        "13",
+        "14",
+        "15"
+      ],
+      "correctIndex": 1,
+      "explanation": "3n = 21 => n = 7. Then 2n - 1 = 2(7) - 1 = 13.",
+      "concept": "Solve for the variable first, then substitute into the target expression.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-cm-002",
+      "subject": "science-old",
+      "chapter": "sci-old-02",
+      "topic": "Microorganisms: Friend and Foe",
+      "difficulty": "Easy",
+      "question": "Which microorganism helps convert milk into curd?",
+      "options": [
+        "Yeast",
+        "Lactobacillus",
+        "Amoeba",
+        "Penicillium"
+      ],
+      "correctIndex": 1,
+      "explanation": "Lactobacillus bacteria convert lactose into lactic acid, setting milk into curd.",
+      "concept": "Lactobacillus is a helpful bacterium used in curd formation.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-cm-003",
+      "subject": "science-old",
+      "chapter": "sci-old-02",
+      "topic": "Microorganisms: Friend and Foe",
+      "difficulty": "Moderate",
+      "question": "Who discovered the first antibiotic, Penicillin, in 1929?",
+      "options": [
+        "Edward Jenner",
+        "Louis Pasteur",
+        "Alexander Fleming",
+        "Robert Koch"
+      ],
+      "correctIndex": 2,
+      "explanation": "Alexander Fleming discovered Penicillin from Penicillium notatum.",
+      "concept": "Alexander Fleming discovered Penicillin.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-cm-006",
+      "subject": "science-old",
+      "chapter": "sci-old-02",
+      "topic": "Microorganisms: Friend and Foe",
+      "difficulty": "Difficult",
+      "question": "Which bacterium lives in the root nodules of leguminous plants like peas and beans to fix atmospheric nitrogen?",
+      "options": [
+        "Streptococcus",
+        "Rhizobium",
+        "Vibrio",
+        "Salmonella"
+      ],
+      "correctIndex": 1,
+      "explanation": "Rhizobium forms a symbiotic relationship with legumes to fix nitrogen.",
+      "concept": "Rhizobium fixes nitrogen in legume root nodules.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-mc-003",
+      "subject": "science-old",
+      "chapter": "sci-old-04",
+      "topic": "Combustion and Flame",
+      "difficulty": "Moderate",
+      "question": "Which zone of a candle flame do goldsmiths blow air onto to melt gold and silver?",
+      "options": [
+        "Innermost dark zone",
+        "Middle luminous yellow zone",
+        "Outermost non-luminous blue zone",
+        "Wick base"
+      ],
+      "correctIndex": 2,
+      "explanation": "The outermost zone undergoes complete combustion and is the hottest part of the flame.",
+      "concept": "Outermost blue zone = complete combustion = hottest zone.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-mc-004",
+      "subject": "science-old",
+      "chapter": "sci-old-04",
+      "topic": "Combustion and Flame",
+      "difficulty": "Easy",
+      "question": "Which gas is commonly used in fire extinguishers because it is heavier than oxygen and does not support combustion?",
+      "options": [
+        "Hydrogen",
+        "Nitrogen",
+        "Carbon dioxide",
+        "Methane"
+      ],
+      "correctIndex": 2,
+      "explanation": "Carbon dioxide blankets the fire and cuts off the oxygen supply.",
+      "concept": "CO2 cuts off oxygen supply to stop combustion.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-mc-005",
+      "subject": "science-old",
+      "chapter": "sci-old-04",
+      "topic": "Combustion and Flame",
+      "difficulty": "Moderate",
+      "question": "Which fuel has the highest calorific value among the following?",
+      "options": [
+        "Wood",
+        "Coal",
+        "LPG",
+        "Hydrogen"
+      ],
+      "correctIndex": 3,
+      "explanation": "Hydrogen produces about 150,000 kJ/kg of heat, the highest among common fuels.",
+      "concept": "Calorific value = heat produced by 1 kg of fuel.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-cm-005",
+      "subject": "science-old",
+      "chapter": "sci-old-05",
+      "topic": "Conservation of Plants and Animals",
+      "difficulty": "Easy",
+      "question": "What is the purpose of the Red Data Book?",
+      "options": [
+        "Listing all medicinal plants",
+        "Maintaining records of all endangered animals and plants",
+        "Recording annual rainfall",
+        "Tracking soil fertility"
+      ],
+      "correctIndex": 1,
+      "explanation": "The Red Data Book keeps an international record of endangered species.",
+      "concept": "Red Data Book records endangered plants and animals.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-fp-001",
+      "subject": "science-old",
+      "chapter": "sci-old-08",
+      "topic": "Force and Pressure",
+      "difficulty": "Easy",
+      "question": "What is the SI unit of pressure?",
+      "options": [
+        "Newton",
+        "Joule",
+        "Pascal",
+        "Watt"
+      ],
+      "correctIndex": 2,
+      "explanation": "Pressure is Force per unit Area (N/m^2), called Pascal (Pa).",
+      "concept": "1 Pascal (Pa) = 1 N / 1 m^2.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-fp-002",
+      "subject": "science-old",
+      "chapter": "sci-old-08",
+      "topic": "Force and Pressure",
+      "difficulty": "Easy",
+      "question": "Which of the following is a non-contact force?",
+      "options": [
+        "Muscular force",
+        "Frictional force",
+        "Magnetic force",
+        "Tension in a rope"
+      ],
+      "correctIndex": 2,
+      "explanation": "Magnetic, electrostatic, and gravitational forces act at a distance without physical contact.",
+      "concept": "Non-contact forces act without touching.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-fp-003",
+      "subject": "science-old",
+      "chapter": "sci-old-08",
+      "topic": "Force and Pressure",
+      "difficulty": "Moderate",
+      "question": "A force of 200 N acts on an area of 4 m^2. Calculate the pressure exerted.",
+      "options": [
+        "50 Pa",
+        "800 Pa",
+        "25 Pa",
+        "40 Pa"
+      ],
+      "correctIndex": 0,
+      "explanation": "Pressure = Force / Area = 200 / 4 = 50 Pa.",
+      "concept": "Pressure = Force / Area.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-fp-005",
+      "subject": "science-old",
+      "chapter": "sci-old-08",
+      "topic": "Force and Pressure",
+      "difficulty": "Moderate",
+      "question": "Why do porters place a round piece of cloth on their heads when carrying heavy loads?",
+      "options": [
+        "To reduce the weight of the load",
+        "To increase the area of contact and reduce pressure",
+        "To decrease friction",
+        "To increase atmospheric pressure"
+      ],
+      "correctIndex": 1,
+      "explanation": "Increasing the contact area lowers pressure on the head for the same force.",
+      "concept": "Larger contact area lowers pressure.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-fp-004",
+      "subject": "science-old",
+      "chapter": "sci-old-09",
+      "topic": "Friction",
+      "difficulty": "Moderate",
+      "question": "Why are ball bearings used in bicycle axles and ceiling fans?",
+      "options": [
+        "To increase static friction",
+        "To replace sliding friction with smaller rolling friction",
+        "To increase heat generation",
+        "To make parts heavier"
+      ],
+      "correctIndex": 1,
+      "explanation": "Rolling friction is much smaller than sliding friction.",
+      "concept": "Rolling friction < Sliding friction < Static friction.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-fp-006",
+      "subject": "science-old",
+      "chapter": "sci-old-09",
+      "topic": "Friction",
+      "difficulty": "Difficult",
+      "question": "In which of the following media does fluid friction (drag) depend on?",
+      "options": [
+        "Speed of the object only",
+        "Shape of the object only",
+        "Nature of the fluid only",
+        "Speed, shape of the object, and nature of the fluid"
+      ],
+      "correctIndex": 3,
+      "explanation": "Fluid drag depends on speed, streamlined shape, and fluid nature/viscosity.",
+      "concept": "Streamlined shapes reduce fluid drag.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-ls-002",
+      "subject": "science-old",
+      "chapter": "sci-old-10",
+      "topic": "Sound",
+      "difficulty": "Easy",
+      "question": "Which characteristic of a sound wave determines its pitch (shrillness)?",
+      "options": [
+        "Amplitude",
+        "Frequency",
+        "Speed",
+        "Loudness"
+      ],
+      "correctIndex": 1,
+      "explanation": "Pitch depends on frequency; loudness depends on amplitude.",
+      "concept": "Frequency controls pitch; Amplitude controls loudness.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-ls-003",
+      "subject": "science-old",
+      "chapter": "sci-old-10",
+      "topic": "Sound",
+      "difficulty": "Moderate",
+      "question": "A pendulum makes 40 oscillations in 4 seconds. What is its frequency?",
+      "options": [
+        "160 Hz",
+        "10 Hz",
+        "0.1 Hz",
+        "40 Hz"
+      ],
+      "correctIndex": 1,
+      "explanation": "Frequency = 40 / 4 = 10 Hz.",
+      "concept": "Frequency (Hz) = Oscillations / Time (s).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-ls-005",
+      "subject": "science-old",
+      "chapter": "sci-old-11",
+      "topic": "Chemical Effects of Electric Current",
+      "difficulty": "Moderate",
+      "question": "Which liquid among the following is a poor conductor of electricity?",
+      "options": [
+        "Tap water",
+        "Lemon juice",
+        "Distilled water",
+        "Vinegar"
+      ],
+      "correctIndex": 2,
+      "explanation": "Distilled water lacks dissolved salts/ions, so it conducts poorly.",
+      "concept": "Liquids need dissolved ions to conduct electricity well.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-ls-001",
+      "subject": "science-old",
+      "chapter": "sci-old-13",
+      "topic": "Light",
+      "difficulty": "Easy",
+      "question": "If the angle between an incident ray and the normal to a plane mirror is 35 degrees, what is the angle of reflection?",
+      "options": [
+        "55 degrees",
+        "35 degrees",
+        "70 degrees",
+        "90 degrees"
+      ],
+      "correctIndex": 1,
+      "explanation": "Angle of incidence equals angle of reflection (35 degrees).",
+      "concept": "i = r.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-ls-004",
+      "subject": "science-old",
+      "chapter": "sci-old-13",
+      "topic": "Light",
+      "difficulty": "Moderate",
+      "question": "Which part of the human eye acts as a screen on which images are formed?",
+      "options": [
+        "Cornea",
+        "Iris",
+        "Retina",
+        "Pupil"
+      ],
+      "correctIndex": 2,
+      "explanation": "The lens focuses light onto the retina.",
+      "concept": "Retina receives the image and sends signals to the brain.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-ls-006",
+      "subject": "science-old",
+      "chapter": "sci-old-13",
+      "topic": "Light",
+      "difficulty": "Difficult",
+      "question": "Two plane mirrors are placed at an angle of 60 degrees to each other. How many images of an object placed between them will be formed?",
+      "options": [
+        "4",
+        "5",
+        "6",
+        "3"
+      ],
+      "correctIndex": 1,
+      "explanation": "Number of images = (360 / 60) - 1 = 5.",
+      "concept": "Images = (360 / theta) - 1 when 360/theta is even.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ss-002",
+      "subject": "science-new",
+      "chapter": "sci-new-03",
+      "topic": "Health: The Ultimate Treasure",
+      "difficulty": "Easy",
+      "question": "Deficiency of Vitamin C causes which disease?",
+      "options": [
+        "Rickets",
+        "Scurvy",
+        "Beriberi",
+        "Goitre"
+      ],
+      "correctIndex": 1,
+      "explanation": "Vitamin C deficiency causes scurvy (bleeding gums).",
+      "concept": "Vitamin C -> Scurvy; Vitamin D -> Rickets; Iodine -> Goitre.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ss-006",
+      "subject": "science-new",
+      "chapter": "sci-new-03",
+      "topic": "Health: The Ultimate Treasure",
+      "difficulty": "Moderate",
+      "question": "What is the normal resting body temperature of a healthy human being in Celsius?",
+      "options": [
+        "35 degrees C",
+        "37 degrees C",
+        "39 degrees C",
+        "98.6 degrees C"
+      ],
+      "correctIndex": 1,
+      "explanation": "Normal human body temperature is 37 degrees Celsius (98.6 degrees F).",
+      "concept": "37 degrees C = 98.6 degrees F.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-new-q01",
+      "subject": "science-new",
+      "chapter": "sci-new-04",
+      "topic": "Electricity: Magnetic and Heating Effects",
+      "difficulty": "Easy",
+      "question": "Which heating element wire material is commonly used in electric irons and toasters because of its high resistance and high melting point?",
+      "options": [
+        "Copper",
+        "Silver",
+        "Nichrome",
+        "Aluminium"
+      ],
+      "correctIndex": 2,
+      "explanation": "Nichrome (alloy of nickel and chromium) has high resistance and resists oxidation when red-hot.",
+      "concept": "Heating coils use Nichrome; connecting wires use Copper.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ss-001",
+      "subject": "science-new",
+      "chapter": "sci-new-06",
+      "topic": "Pressure, Winds, Storms, and Cyclones",
+      "difficulty": "Easy",
+      "question": "Which instrument is used to measure atmospheric pressure?",
+      "options": [
+        "Thermometer",
+        "Barometer",
+        "Anemometer",
+        "Hygrometer"
+      ],
+      "correctIndex": 1,
+      "explanation": "A barometer measures atmospheric pressure; an anemometer measures wind speed.",
+      "concept": "Barometer = atmospheric pressure.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-new-q02",
+      "subject": "science-new",
+      "chapter": "sci-new-08",
+      "topic": "Nature of Matter: Elements, Compounds, and Mixtures",
+      "difficulty": "Moderate",
+      "question": "Which of the following is a compound rather than a mixture?",
+      "options": [
+        "Air",
+        "Sea water",
+        "Pure water (H2O)",
+        "Brass"
+      ],
+      "correctIndex": 2,
+      "explanation": "Pure water has hydrogen and oxygen chemically combined in a fixed 1:8 mass ratio.",
+      "concept": "Compounds have fixed composition and chemical bonds.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-new-q03",
+      "subject": "science-new",
+      "chapter": "sci-new-09",
+      "topic": "The Amazing World of Solutes, Solvents, and Solutions",
+      "difficulty": "Easy",
+      "question": "In a sugar-water solution, what is the sugar called?",
+      "options": [
+        "Solvent",
+        "Solute",
+        "Precipitate",
+        "Catalyst"
+      ],
+      "correctIndex": 1,
+      "explanation": "The dissolved substance is the solute (sugar) and the dissolving medium is the solvent (water).",
+      "concept": "Solute dissolves in Solvent to form a Solution.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-new-q04",
+      "subject": "science-new",
+      "chapter": "sci-new-10",
+      "topic": "Light: Mirrors and Lenses",
+      "difficulty": "Moderate",
+      "question": "Which mirror is commonly used as a rear-view mirror in vehicles because it gives a wider field of view and always forms erect images?",
+      "options": [
+        "Concave mirror",
+        "Plane mirror",
+        "Convex mirror",
+        "Cylindrical mirror"
+      ],
+      "correctIndex": 2,
+      "explanation": "A convex mirror diverges light to give a wide field of view with diminished, erect images.",
+      "concept": "Convex mirror = rear-view; Concave mirror = headlights/dentists.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ss-003",
+      "subject": "science-new",
+      "chapter": "sci-new-11",
+      "topic": "Keeping Time with the Skies",
+      "difficulty": "Easy",
+      "question": "Where is the headquarters of ISRO (Indian Space Research Organisation) located?",
+      "options": [
+        "Hyderabad",
+        "Bengaluru",
+        "Sriharikota",
+        "Thiruvananthapuram"
+      ],
+      "correctIndex": 1,
+      "explanation": "ISRO headquarters is in Bengaluru.",
+      "concept": "ISRO HQ = Bengaluru.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ss-004",
+      "subject": "science-new",
+      "chapter": "sci-new-11",
+      "topic": "Keeping Time with the Skies",
+      "difficulty": "Moderate",
+      "question": "What was the name of the lander of India's Chandrayaan-3 mission that landed near the Moon's south pole in 2023?",
+      "options": [
+        "Pragyan",
+        "Vikram",
+        "Aditya",
+        "Gaganyaan"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Vikram' was the lander and 'Pragyan' was the rover.",
+      "concept": "Chandrayaan-3: Vikram = lander, Pragyan = rover.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ss-005",
+      "subject": "science-new",
+      "chapter": "sci-new-13",
+      "topic": "Our Home: Earth, a Unique Life Sustaining Planet",
+      "difficulty": "Moderate",
+      "question": "Which planet in our solar system is known as the 'Morning Star' and 'Evening Star' because of its brightness?",
+      "options": [
+        "Mars",
+        "Venus",
+        "Mercury",
+        "Jupiter"
+      ],
+      "correctIndex": 1,
+      "explanation": "Venus is the brightest planet seen before sunrise or after sunset.",
+      "concept": "Venus is the brightest and hottest planet.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ws-001",
+      "subject": "science-new",
+      "chapter": "sci-new-13",
+      "topic": "Our Home: Earth, a Unique Life Sustaining Planet",
+      "difficulty": "Easy",
+      "question": "Which is the largest and deepest ocean on Earth?",
+      "options": [
+        "Atlantic Ocean",
+        "Indian Ocean",
+        "Pacific Ocean",
+        "Arctic Ocean"
+      ],
+      "correctIndex": 2,
+      "explanation": "The Pacific Ocean is Earth's largest and deepest ocean.",
+      "concept": "Pacific Ocean = largest and deepest ocean.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-003",
+      "subject": "english-grammar",
+      "chapter": "eng-03",
+      "topic": "Articles",
+      "difficulty": "Moderate",
+      "question": "Choose the correct article: He is _____ honest student who always helps others.",
+      "options": [
+        "a",
+        "an",
+        "the",
+        "no article"
+      ],
+      "correctIndex": 1,
+      "explanation": "The 'h' in 'honest' is silent, so it starts with a vowel sound, requiring 'an'.",
+      "concept": "Use 'a'/'an' by starting sound, not letter.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-002",
+      "subject": "english-grammar",
+      "chapter": "eng-05",
+      "topic": "Verbs and Tenses",
+      "difficulty": "Easy",
+      "question": "Fill in the blank: She has been studying in this school _____ 2021.",
+      "options": [
+        "for",
+        "from",
+        "since",
+        "by"
+      ],
+      "correctIndex": 2,
+      "explanation": "Use 'since' for a specific starting point in time.",
+      "concept": "'Since' = point in time; 'For' = duration.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-006",
+      "subject": "english-grammar",
+      "chapter": "eng-05",
+      "topic": "Verbs and Tenses",
+      "difficulty": "Difficult",
+      "question": "Choose the correct form: By the time we reached the stadium, the match _____ already _____.",
+      "options": [
+        "has, started",
+        "had, started",
+        "was, starting",
+        "will, start"
+      ],
+      "correctIndex": 1,
+      "explanation": "The earlier of two past actions takes Past Perfect ('had started').",
+      "concept": "Earlier past action = had + V3.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-001",
+      "subject": "english-grammar",
+      "chapter": "eng-06",
+      "topic": "Subject-Verb Agreement",
+      "difficulty": "Easy",
+      "question": "Choose the correct verb: Neither Ali nor his friends _____ present at the rehearsal yesterday.",
+      "options": [
+        "was",
+        "were",
+        "is",
+        "has been"
+      ],
+      "correctIndex": 1,
+      "explanation": "The verb agrees with the nearer subject ('friends', plural) in past tense ('were').",
+      "concept": "Neither...nor agrees with the nearer subject.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-004",
+      "subject": "english-grammar",
+      "chapter": "eng-06",
+      "topic": "Subject-Verb Agreement",
+      "difficulty": "Moderate",
+      "question": "Select the correct option: The quality of these apples _____ very good.",
+      "options": [
+        "are",
+        "were",
+        "is",
+        "have been"
+      ],
+      "correctIndex": 2,
+      "explanation": "The head noun is 'quality' (singular), so 'is' is correct.",
+      "concept": "Match the verb to the main subject before 'of ...'.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-007",
+      "subject": "english-grammar",
+      "chapter": "eng-06",
+      "topic": "Subject-Verb Agreement",
+      "difficulty": "Difficult",
+      "question": "Choose the grammatically correct sentence:",
+      "options": [
+        "Each of the boys have submitted his notebook.",
+        "Each of the boys has submitted his notebook.",
+        "Each of the boy has submitted their notebook.",
+        "Each of the boys are submitting his notebook."
+      ],
+      "correctIndex": 1,
+      "explanation": "'Each' is singular and takes a singular verb ('has').",
+      "concept": "'Each' and 'every' take singular verbs.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-gt-005",
+      "subject": "english-grammar",
+      "chapter": "eng-08",
+      "topic": "Prepositions",
+      "difficulty": "Moderate",
+      "question": "Choose the correct preposition: The train arrived _____ the platform on time.",
+      "options": [
+        "in",
+        "at",
+        "into",
+        "over"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Arrive at' is used for stations, platforms, and specific locations.",
+      "concept": "Arrive 'at' a place/station; arrive 'in' a city/country.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vn-001",
+      "subject": "english-grammar",
+      "chapter": "eng-11",
+      "topic": "Active and Passive Voice",
+      "difficulty": "Easy",
+      "question": "Change into passive voice: 'The teacher praised the student.'",
+      "options": [
+        "The student is praised by the teacher.",
+        "The student was praised by the teacher.",
+        "The student has been praised by the teacher.",
+        "The teacher was praised by the student."
+      ],
+      "correctIndex": 1,
+      "explanation": "Simple Past Active becomes 'was/were + V3'.",
+      "concept": "Simple Past Passive = was/were + V3.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vn-002",
+      "subject": "english-grammar",
+      "chapter": "eng-11",
+      "topic": "Active and Passive Voice",
+      "difficulty": "Moderate",
+      "question": "Change into passive voice: 'Who broke the window?'",
+      "options": [
+        "By whom was the window broken?",
+        "Who was broken the window?",
+        "By who the window was broken?",
+        "Whom did the window break?"
+      ],
+      "correctIndex": 0,
+      "explanation": "'Who' changes to 'By whom' followed by 'was + subject + V3'.",
+      "concept": "Who -> By whom in passive questions.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vn-005",
+      "subject": "english-grammar",
+      "chapter": "eng-11",
+      "topic": "Active and Passive Voice",
+      "difficulty": "Moderate",
+      "question": "Change into passive voice: 'Someone is knocking at the door.'",
+      "options": [
+        "The door is knocked at.",
+        "The door is being knocked at.",
+        "The door was being knocked at.",
+        "The door has been knocked at."
+      ],
+      "correctIndex": 1,
+      "explanation": "Present Continuous Passive uses 'is being + V3'.",
+      "concept": "Continuous passive includes 'being + V3'.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vn-003",
+      "subject": "english-grammar",
+      "chapter": "eng-12",
+      "topic": "Direct and Indirect Speech",
+      "difficulty": "Easy",
+      "question": "Convert into indirect speech: He said, 'I am reading a book.'",
+      "options": [
+        "He said that he is reading a book.",
+        "He said that he was reading a book.",
+        "He said that I was reading a book.",
+        "He told that he was reading a book."
+      ],
+      "correctIndex": 1,
+      "explanation": "Present Continuous shifts to Past Continuous when reporting verb is past.",
+      "concept": "am/is reading -> was reading.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vn-004",
+      "subject": "english-grammar",
+      "chapter": "eng-12",
+      "topic": "Direct and Indirect Speech",
+      "difficulty": "Moderate",
+      "question": "Convert into indirect speech: The teacher said, 'The earth revolves around the sun.'",
+      "options": [
+        "The teacher said that the earth revolved around the sun.",
+        "The teacher said that the earth revolves around the sun.",
+        "The teacher asked if the earth revolves around the sun.",
+        "The teacher said that the earth had revolved around the sun."
+      ],
+      "correctIndex": 1,
+      "explanation": "Universal truths stay in Simple Present tense.",
+      "concept": "Universal truths do not backshift.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vn-006",
+      "subject": "english-grammar",
+      "chapter": "eng-12",
+      "topic": "Direct and Indirect Speech",
+      "difficulty": "Difficult",
+      "question": "Convert into indirect speech: Sara said to me, 'Where do you live?'",
+      "options": [
+        "Sara asked me where did I live.",
+        "Sara asked me where I lived.",
+        "Sara asked me that where I lived.",
+        "Sara told me where do you live."
+      ],
+      "correctIndex": 1,
+      "explanation": "Reported questions drop 'that' and 'do/did', using statement word order.",
+      "concept": "Reported wh-questions keep subject before verb.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-001",
+      "subject": "english-grammar",
+      "chapter": "eng-13",
+      "topic": "Synonyms and Antonyms",
+      "difficulty": "Easy",
+      "question": "Choose the synonym (similar meaning) of 'DILIGENT':",
+      "options": [
+        "Lazy",
+        "Hardworking",
+        "Careless",
+        "Timid"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Diligent' means hardworking and careful.",
+      "concept": "Diligent = hardworking.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-002",
+      "subject": "english-grammar",
+      "chapter": "eng-13",
+      "topic": "Synonyms and Antonyms",
+      "difficulty": "Easy",
+      "question": "Choose the antonym (opposite meaning) of 'ABUNDANT':",
+      "options": [
+        "Plentiful",
+        "Scarce",
+        "Generous",
+        "Massive"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Scarce' is the opposite of 'abundant'.",
+      "concept": "Abundant <-> Scarce.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-003",
+      "subject": "english-grammar",
+      "chapter": "eng-14",
+      "topic": "One-Word Substitution, Idioms and Phrases",
+      "difficulty": "Moderate",
+      "question": "What does the idiom 'to burn the midnight oil' mean?",
+      "options": [
+        "To waste fuel",
+        "To work or study late into the night",
+        "To start a fire",
+        "To wake up very early"
+      ],
+      "correctIndex": 1,
+      "explanation": "It means working or studying late at night.",
+      "concept": "Burn the midnight oil = study/work late.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-004",
+      "subject": "english-grammar",
+      "chapter": "eng-14",
+      "topic": "One-Word Substitution, Idioms and Phrases",
+      "difficulty": "Moderate",
+      "question": "Select the one-word substitution for 'A person who loves books':",
+      "options": [
+        "Optimist",
+        "Bibliophile",
+        "Philanthropist",
+        "Cartographer"
+      ],
+      "correctIndex": 1,
+      "explanation": "A bibliophile is a lover of books.",
+      "concept": "Biblio = book; phile = lover.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-006",
+      "subject": "english-grammar",
+      "chapter": "eng-14",
+      "topic": "One-Word Substitution, Idioms and Phrases",
+      "difficulty": "Moderate",
+      "question": "What does 'a blessing in disguise' mean?",
+      "options": [
+        "A hidden danger",
+        "Something that seems bad at first but turns out to be good",
+        "An unexpected gift",
+        "A secret plan"
+      ],
+      "correctIndex": 1,
+      "explanation": "An apparent difficulty that leads to a good result.",
+      "concept": "Blessing in disguise = hidden good outcome.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-005",
+      "subject": "english-grammar",
+      "chapter": "eng-15",
+      "topic": "Spotting Errors, Sentence Rearrangement and Unseen Passages",
+      "difficulty": "Easy",
+      "question": "Identify the correctly spelt word:",
+      "options": [
+        "Accomodation",
+        "Accommodation",
+        "Acommodation",
+        "Accommadation"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Accommodation' has double 'c' and double 'm'.",
+      "concept": "Two c's, two m's in accommodation.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "eng-vi-007",
+      "subject": "english-grammar",
+      "chapter": "eng-15",
+      "topic": "Spotting Errors, Sentence Rearrangement and Unseen Passages",
+      "difficulty": "Difficult",
+      "question": "Choose the right word: 'The heavy rain _____ the crops badly.'",
+      "options": [
+        "effected",
+        "affected",
+        "accept",
+        "except"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Affect' is a verb meaning to influence; 'effect' is usually a noun.",
+      "concept": "Affect (verb) vs Effect (noun).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-mh-001",
+      "subject": "history",
+      "chapter": "his-05",
+      "topic": "When People Revolt: 1857 and After",
+      "difficulty": "Easy",
+      "question": "From which town did the Revolt of 1857 begin on 10 May 1857?",
+      "options": [
+        "Kanpur",
+        "Meerut",
+        "Jhansi",
+        "Lucknow"
+      ],
+      "correctIndex": 1,
+      "explanation": "Sepoys in Meerut rose in revolt on 10 May 1857.",
+      "concept": "The 1857 uprising started at Meerut.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ih-001",
+      "subject": "history",
+      "chapter": "his-06",
+      "topic": "Civilising the Native, Educating the Nation",
+      "difficulty": "Easy",
+      "question": "In which year was Jamia Millia Islamia originally founded?",
+      "options": [
+        "1915",
+        "1920",
+        "1935",
+        "1947"
+      ],
+      "correctIndex": 1,
+      "explanation": "Jamia Millia Islamia was founded in 1920 as a nationalist institution.",
+      "concept": "Jamia Millia Islamia was founded in 1920.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ih-006",
+      "subject": "history",
+      "chapter": "his-06",
+      "topic": "Civilising the Native, Educating the Nation",
+      "difficulty": "Moderate",
+      "question": "Who was the first Education Minister of independent India, whose birthday (11 November) is celebrated as National Education Day?",
+      "options": [
+        "Dr. Zakir Husain",
+        "Maulana Abul Kalam Azad",
+        "Dr. S. Radhakrishnan",
+        "C. Rajagopalachari"
+      ],
+      "correctIndex": 1,
+      "explanation": "Maulana Abul Kalam Azad was India's first Education Minister.",
+      "concept": "11 November = National Education Day.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-mh-002",
+      "subject": "history",
+      "chapter": "his-07",
+      "topic": "Women, Caste and Reform",
+      "difficulty": "Easy",
+      "question": "Who founded the Brahmo Samaj in 1828 to promote social and religious reform?",
+      "options": [
+        "Swami Dayananda Saraswati",
+        "Raja Ram Mohan Roy",
+        "Jyotirao Phule",
+        "Swami Vivekananda"
+      ],
+      "correctIndex": 1,
+      "explanation": "Raja Ram Mohan Roy founded Brahmo Samaj in 1828.",
+      "concept": "Raja Ram Mohan Roy founded Brahmo Samaj.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-mh-005",
+      "subject": "history",
+      "chapter": "his-07",
+      "topic": "Women, Caste and Reform",
+      "difficulty": "Moderate",
+      "question": "Who wrote the book 'Gulamgiri' and founded the Satyashodhak Samaj?",
+      "options": [
+        "B.R. Ambedkar",
+        "Jyotirao Phule",
+        "Ishwar Chandra Vidyasagar",
+        "Periyar"
+      ],
+      "correctIndex": 1,
+      "explanation": "Jyotirao Phule founded Satyashodhak Samaj and wrote 'Gulamgiri'.",
+      "concept": "Jyotirao Phule -> Satyashodhak Samaj & Gulamgiri.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-mh-003",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "The Making of the National Movement: 1870s-1947",
+      "difficulty": "Moderate",
+      "question": "In which year was the Indian National Congress founded?",
+      "options": [
+        "1857",
+        "1885",
+        "1905",
+        "1919"
+      ],
+      "correctIndex": 1,
+      "explanation": "INC was founded in December 1885 in Bombay.",
+      "concept": "INC founded in 1885.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-mh-004",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "The Making of the National Movement: 1870s-1947",
+      "difficulty": "Moderate",
+      "question": "The Dandi March of 1930, led by Mahatma Gandhi, marked the beginning of which movement?",
+      "options": [
+        "Non-Cooperation Movement",
+        "Civil Disobedience Movement",
+        "Quit India Movement",
+        "Swadeshi Movement"
+      ],
+      "correctIndex": 1,
+      "explanation": "The Dandi March (1930) launched the Civil Disobedience Movement.",
+      "concept": "Dandi March (1930) -> Civil Disobedience.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-mh-006",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "The Making of the National Movement: 1870s-1947",
+      "difficulty": "Difficult",
+      "question": "Who gave the slogan 'Do or Die' during the Quit India Movement in August 1942?",
+      "options": [
+        "Subhas Chandra Bose",
+        "Bhagat Singh",
+        "Mahatma Gandhi",
+        "Jawaharlal Nehru"
+      ],
+      "correctIndex": 2,
+      "explanation": "Mahatma Gandhi gave the 'Do or Die' call in August 1942.",
+      "concept": "Quit India Movement (1942) -> 'Do or Die'.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ih-003",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "National Symbols & Heritage",
+      "difficulty": "Easy",
+      "question": "Who designed the Indian National Flag (Tiranga) in its current basic form?",
+      "options": [
+        "Bankim Chandra Chatterjee",
+        "Pingali Venkayya",
+        "Rabindranath Tagore",
+        "Sarojini Naidu"
+      ],
+      "correctIndex": 1,
+      "explanation": "Pingali Venkayya designed the flag that evolved into India's National Flag.",
+      "concept": "Pingali Venkayya designed the Indian National Flag.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ws-002",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "Books & Authors",
+      "difficulty": "Easy",
+      "question": "Who is the author of the autobiography 'Wings of Fire'?",
+      "options": [
+        "Jawaharlal Nehru",
+        "Dr. A.P.J. Abdul Kalam",
+        "Rabindranath Tagore",
+        "R.K. Narayan"
+      ],
+      "correctIndex": 1,
+      "explanation": "'Wings of Fire' is the autobiography of Dr. A.P.J. Abdul Kalam.",
+      "concept": "Wings of Fire = Dr. A.P.J. Abdul Kalam.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ws-005",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "Nobel Laureates",
+      "difficulty": "Moderate",
+      "question": "Who was the first Indian citizen to win a Nobel Prize?",
+      "options": [
+        "C.V. Raman",
+        "Rabindranath Tagore",
+        "Amartya Sen",
+        "Mother Teresa"
+      ],
+      "correctIndex": 1,
+      "explanation": "Rabindranath Tagore won the Nobel Prize in Literature in 1913.",
+      "concept": "Rabindranath Tagore (1913, Literature).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ih-002",
+      "subject": "history",
+      "chapter": "his-08",
+      "topic": "National Days",
+      "difficulty": "Easy",
+      "question": "On which date is National Science Day celebrated in India every year?",
+      "options": [
+        "15 January",
+        "28 February",
+        "5 September",
+        "14 November"
+      ],
+      "correctIndex": 1,
+      "explanation": "28 February commemorates C.V. Raman's discovery of the Raman Effect.",
+      "concept": "28 February = National Science Day.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-gr-005",
+      "subject": "geography",
+      "chapter": "geo-01",
+      "topic": "Resources",
+      "difficulty": "Easy",
+      "question": "Which of the following is an example of a non-renewable resource?",
+      "options": [
+        "Solar energy",
+        "Wind energy",
+        "Coal",
+        "Water"
+      ],
+      "correctIndex": 2,
+      "explanation": "Coal takes millions of years to form and is non-renewable.",
+      "concept": "Fossil fuels are non-renewable resources.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-gr-002",
+      "subject": "geography",
+      "chapter": "geo-02",
+      "topic": "Land, Soil, Water, Natural Vegetation and Wildlife Resources",
+      "difficulty": "Easy",
+      "question": "Which soil type is known as 'Regur' and is especially suited for cotton cultivation?",
+      "options": [
+        "Alluvial soil",
+        "Black soil",
+        "Laterite soil",
+        "Desert soil"
+      ],
+      "correctIndex": 1,
+      "explanation": "Black soil (Regur) retains moisture and suits cotton.",
+      "concept": "Black soil (Regur) = ideal for cotton.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-gr-003",
+      "subject": "geography",
+      "chapter": "geo-02",
+      "topic": "Land, Soil, Water, Natural Vegetation and Wildlife Resources",
+      "difficulty": "Moderate",
+      "question": "Which method helps prevent soil erosion on steep mountain slopes?",
+      "options": [
+        "Deforestation",
+        "Terrace farming",
+        "Overgrazing",
+        "Open mining"
+      ],
+      "correctIndex": 1,
+      "explanation": "Terrace farming slows water runoff on steep slopes.",
+      "concept": "Terrace farming conserves soil on slopes.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ws-004",
+      "subject": "geography",
+      "chapter": "geo-02",
+      "topic": "Indian Rivers",
+      "difficulty": "Moderate",
+      "question": "Which is the longest river flowing entirely or mostly through India?",
+      "options": [
+        "Yamuna",
+        "Ganga",
+        "Godavari",
+        "Narmada"
+      ],
+      "correctIndex": 1,
+      "explanation": "The Ganga is India's longest river.",
+      "concept": "Ganga = longest river of India.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-gr-001",
+      "subject": "geography",
+      "chapter": "geo-04",
+      "topic": "Agriculture",
+      "difficulty": "Easy",
+      "question": "Which of the following is a Rabi (winter) crop in India?",
+      "options": [
+        "Rice",
+        "Cotton",
+        "Wheat",
+        "Maize"
+      ],
+      "correctIndex": 2,
+      "explanation": "Wheat is a Rabi crop sown in winter.",
+      "concept": "Rabi = winter (wheat); Kharif = monsoon (rice).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-gr-004",
+      "subject": "geography",
+      "chapter": "geo-05",
+      "topic": "Industries",
+      "difficulty": "Moderate",
+      "question": "Which city is often called the 'Manchester of India' for its historic cotton textile industry?",
+      "options": [
+        "Jamshedpur",
+        "Ahmedabad",
+        "Bengaluru",
+        "Jaipur"
+      ],
+      "correctIndex": 1,
+      "explanation": "Ahmedabad is a major historic cotton textile hub.",
+      "concept": "Ahmedabad = cotton textile hub.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-gr-006",
+      "subject": "geography",
+      "chapter": "geo-05",
+      "topic": "Industries",
+      "difficulty": "Difficult",
+      "question": "TISCO (Tata Iron and Steel Company), started in 1907, is located at Sakchi—now known as:",
+      "options": [
+        "Bhilai",
+        "Rourkela",
+        "Jamshedpur",
+        "Durgapur"
+      ],
+      "correctIndex": 2,
+      "explanation": "Sakchi grew into Jamshedpur.",
+      "concept": "TISCO (1907) was founded at Jamshedpur.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-cc-001",
+      "subject": "civics",
+      "chapter": "civ-01",
+      "topic": "The Indian Constitution",
+      "difficulty": "Easy",
+      "question": "Who served as the Chairman of the Drafting Committee of the Indian Constitution?",
+      "options": [
+        "Dr. Rajendra Prasad",
+        "Dr. B.R. Ambedkar",
+        "Sardar Patel",
+        "Maulana Abul Kalam Azad"
+      ],
+      "correctIndex": 1,
+      "explanation": "Dr. B.R. Ambedkar chaired the Drafting Committee.",
+      "concept": "Dr. B.R. Ambedkar = Drafting Committee Chairman.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-cc-002",
+      "subject": "civics",
+      "chapter": "civ-01",
+      "topic": "The Indian Constitution",
+      "difficulty": "Easy",
+      "question": "Which Fundamental Right allows citizens to move the court if any of their Fundamental Rights are violated?",
+      "options": [
+        "Right to Freedom",
+        "Right to Equality",
+        "Right to Constitutional Remedies",
+        "Cultural and Educational Rights"
+      ],
+      "correctIndex": 2,
+      "explanation": "Right to Constitutional Remedies (Article 32) enforces Fundamental Rights.",
+      "concept": "Article 32 = Right to Constitutional Remedies.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ih-005",
+      "subject": "civics",
+      "chapter": "civ-01",
+      "topic": "National Emblem",
+      "difficulty": "Moderate",
+      "question": "From which monument is India's National Emblem adapted?",
+      "options": [
+        "Sanchi Stupa",
+        "Ashoka's Lion Capital at Sarnath",
+        "Qutub Minar",
+        "Konark Sun Temple"
+      ],
+      "correctIndex": 1,
+      "explanation": "Adapted from the Lion Capital of Ashoka at Sarnath.",
+      "concept": "National Emblem = Lion Capital at Sarnath.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-cc-006",
+      "subject": "civics",
+      "chapter": "civ-02",
+      "topic": "Understanding Secularism",
+      "difficulty": "Easy",
+      "question": "What does 'Secularism' in the Indian Constitution mean?",
+      "options": [
+        "The state follows one official religion",
+        "Religion is banned in public",
+        "The state treats all religions equally and has no official religion",
+        "Only majority citizens can vote"
+      ],
+      "correctIndex": 2,
+      "explanation": "A secular state has no official religion and respects all religions equally.",
+      "concept": "Secularism = equal respect for all faiths.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-cc-003",
+      "subject": "civics",
+      "chapter": "civ-03",
+      "topic": "Parliament and the Making of Laws",
+      "difficulty": "Moderate",
+      "question": "What is the minimum age required to become a member of the Lok Sabha?",
+      "options": [
+        "21 years",
+        "25 years",
+        "30 years",
+        "35 years"
+      ],
+      "correctIndex": 1,
+      "explanation": "Minimum age for Lok Sabha is 25 years.",
+      "concept": "Lok Sabha = 25; Rajya Sabha = 30.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-cc-004",
+      "subject": "civics",
+      "chapter": "civ-03",
+      "topic": "Parliament and the Making of Laws",
+      "difficulty": "Moderate",
+      "question": "Who presides over the meetings of the Rajya Sabha as its ex-officio Chairman?",
+      "options": [
+        "The Prime Minister",
+        "The Speaker",
+        "The Vice-President of India",
+        "The Chief Justice of India"
+      ],
+      "correctIndex": 2,
+      "explanation": "The Vice-President of India chairs the Rajya Sabha.",
+      "concept": "Vice-President = ex-officio Chairman of Rajya Sabha.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "soc-cc-005",
+      "subject": "civics",
+      "chapter": "civ-04",
+      "topic": "Judiciary",
+      "difficulty": "Moderate",
+      "question": "What does 'Judicial Review' mean in India?",
+      "options": [
+        "Judges making new taxes",
+        "Power of courts to strike down laws that violate the Constitution",
+        "Parliament appointing judges directly",
+        "Only criminal cases being heard in courts"
+      ],
+      "correctIndex": 1,
+      "explanation": "Courts can strike down laws violating the Constitution.",
+      "concept": "Judicial Review upholds the Constitution.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "exp-q01",
+      "subject": "exploring-society",
+      "chapter": "exp-01",
+      "topic": "Natural Resources and Their Use",
+      "difficulty": "Easy",
+      "question": "Using natural resources carefully so future generations can also meet their needs is called:",
+      "options": [
+        "Industrialisation",
+        "Sustainable development",
+        "Urbanisation",
+        "Deforestation"
+      ],
+      "correctIndex": 1,
+      "explanation": "Sustainable development balances current resource use with conservation for the future.",
+      "concept": "Sustainable development protects resources for future generations.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ih-004",
+      "subject": "exploring-society",
+      "chapter": "exp-02",
+      "topic": "Heritage & Political Map",
+      "difficulty": "Moderate",
+      "question": "Where are the Ajanta and Ellora Caves located?",
+      "options": [
+        "Madhya Pradesh",
+        "Maharashtra",
+        "Karnataka",
+        "Rajasthan"
+      ],
+      "correctIndex": 1,
+      "explanation": "The UNESCO World Heritage Ajanta and Ellora Caves are in Maharashtra.",
+      "concept": "Ajanta & Ellora Caves = Maharashtra.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ws-003",
+      "subject": "exploring-society",
+      "chapter": "exp-02",
+      "topic": "India & Culture",
+      "difficulty": "Easy",
+      "question": "The Santosh Trophy in India is associated with which sport?",
+      "options": [
+        "Cricket",
+        "Hockey",
+        "Football",
+        "Badminton"
+      ],
+      "correctIndex": 2,
+      "explanation": "Santosh Trophy is India's national football tournament.",
+      "concept": "Santosh Trophy = Football.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "gk-ws-006",
+      "subject": "exploring-society",
+      "chapter": "exp-02",
+      "topic": "India & Culture",
+      "difficulty": "Moderate",
+      "question": "In whose honour is India's National Sports Day celebrated on 29 August?",
+      "options": [
+        "Milkha Singh",
+        "Major Dhyan Chand",
+        "Kapil Dev",
+        "P.T. Usha"
+      ],
+      "correctIndex": 1,
+      "explanation": "29 August honours hockey legend Major Dhyan Chand.",
+      "concept": "29 August = National Sports Day.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "exp-q02",
+      "subject": "exploring-society",
+      "chapter": "exp-03",
+      "topic": "The Rise of the Marathas",
+      "difficulty": "Easy",
+      "question": "Who founded the Maratha Empire and was crowned Chhatrapati at Raigad in 1674?",
+      "options": [
+        "Peshwa Baji Rao I",
+        "Chhatrapati Shivaji Maharaj",
+        "Mahadji Shinde",
+        "Sambhaji"
+      ],
+      "correctIndex": 1,
+      "explanation": "Chhatrapati Shivaji Maharaj established Swarajya and was crowned at Raigad Fort in 1674.",
+      "concept": "Shivaji Maharaj was crowned at Raigad in 1674.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "exp-q03",
+      "subject": "exploring-society",
+      "chapter": "exp-05",
+      "topic": "Universal Franchise and India's Electoral System",
+      "difficulty": "Easy",
+      "question": "What is the minimum voting age in general elections in India today?",
+      "options": [
+        "16 years",
+        "18 years",
+        "21 years",
+        "25 years"
+      ],
+      "correctIndex": 1,
+      "explanation": "Under Universal Adult Franchise (61st Amendment), every citizen aged 18 or above has the right to vote.",
+      "concept": "Minimum voting age in India = 18 years.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "exp-q04",
+      "subject": "exploring-society",
+      "chapter": "exp-07",
+      "topic": "Factors of Production",
+      "difficulty": "Easy",
+      "question": "Which of the following are the classical four factors of production in economics?",
+      "options": [
+        "Land, Labour, Capital, Entrepreneurship",
+        "Water, Electricity, Roads, Taxes",
+        "Gold, Silver, Paper, Banks",
+        "Imports, Exports, Tariffs, Quotas"
+      ],
+      "correctIndex": 0,
+      "explanation": "Production combines Land (natural resources), Labour (human effort), Capital (tools/money), and Entrepreneurship.",
+      "concept": "Four factors of production: Land, Labour, Capital, Enterprise.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sup-q01",
+      "subject": "supplementary",
+      "chapter": "sup-01",
+      "topic": "Clauses, Kinds of Sentences and Transformation",
+      "difficulty": "Moderate",
+      "question": "Identify the underlined clause type in: 'I know that he is honest.'",
+      "options": [
+        "Adjective clause",
+        "Noun clause",
+        "Adverb clause",
+        "Coordinate clause"
+      ],
+      "correctIndex": 1,
+      "explanation": "'that he is honest' acts as the object of the verb 'know', so it is a Noun clause.",
+      "concept": "A noun clause functions as subject or object of a verb.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sup-q02",
+      "subject": "supplementary",
+      "chapter": "sup-02",
+      "topic": "Non-finite Verbs and Conditional Sentences",
+      "difficulty": "Moderate",
+      "question": "Choose the correct conditional completion: 'If it rains tomorrow, we _____ at home.'",
+      "options": [
+        "stayed",
+        "will stay",
+        "would have stayed",
+        "staying"
+      ],
+      "correctIndex": 1,
+      "explanation": "First Conditional (real future possibility): If + Simple Present, will + base verb.",
+      "concept": "First Conditional: If + V1, will + V1.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sup-q03",
+      "subject": "supplementary",
+      "chapter": "sup-04",
+      "topic": "Poetry and Literary Devices",
+      "difficulty": "Easy",
+      "question": "Which literary device is used in 'Her smile was as bright as the sun'?",
+      "options": [
+        "Metaphor",
+        "Simile",
+        "Alliteration",
+        "Personification"
+      ],
+      "correctIndex": 1,
+      "explanation": "A simile compares two unlike things using 'like' or 'as'.",
+      "concept": "Simile uses 'like' or 'as'; Metaphor states one thing IS another.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-cm-001",
+      "subject": "supplementary",
+      "chapter": "sup-07",
+      "topic": "Cell - Structure and Functions",
+      "difficulty": "Easy",
+      "question": "Which structure is present in plant cells but absent in animal cells?",
+      "options": [
+        "Nucleus",
+        "Cell membrane",
+        "Cell wall",
+        "Cytoplasm"
+      ],
+      "correctIndex": 2,
+      "explanation": "Plant cells have a rigid cell wall outside the cell membrane.",
+      "concept": "Cell wall and chloroplasts are present in plant cells.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-cm-004",
+      "subject": "supplementary",
+      "chapter": "sup-07",
+      "topic": "Cell - Structure and Functions",
+      "difficulty": "Moderate",
+      "question": "Which organelle is called the 'powerhouse of the cell' because it releases energy during respiration?",
+      "options": [
+        "Golgi body",
+        "Mitochondria",
+        "Ribosome",
+        "Vacuole"
+      ],
+      "correctIndex": 1,
+      "explanation": "Mitochondria produce ATP energy through cellular respiration.",
+      "concept": "Mitochondria = powerhouse of the cell.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-mc-001",
+      "subject": "supplementary",
+      "chapter": "sup-08",
+      "topic": "Materials - Metals and Non-metals",
+      "difficulty": "Easy",
+      "question": "Which metal is liquid at room temperature?",
+      "options": [
+        "Sodium",
+        "Mercury",
+        "Iron",
+        "Aluminium"
+      ],
+      "correctIndex": 1,
+      "explanation": "Mercury is liquid at room temperature.",
+      "concept": "Mercury is a liquid metal; bromine is a liquid non-metal.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-mc-002",
+      "subject": "supplementary",
+      "chapter": "sup-08",
+      "topic": "Materials - Metals and Non-metals",
+      "difficulty": "Moderate",
+      "question": "When magnesium ribbon burns in air and the ash is dissolved in water, what happens to red litmus paper dipped in the solution?",
+      "options": [
+        "Remains red",
+        "Turns blue",
+        "Turns green",
+        "Becomes colourless"
+      ],
+      "correctIndex": 1,
+      "explanation": "Magnesium oxide forms a basic solution in water, turning red litmus blue.",
+      "concept": "Metal oxides are generally basic.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sci-mc-006",
+      "subject": "supplementary",
+      "chapter": "sup-08",
+      "topic": "Materials - Metals and Non-metals",
+      "difficulty": "Difficult",
+      "question": "Why is sodium stored under kerosene oil?",
+      "options": [
+        "To keep it shiny",
+        "Because it reacts vigorously with both oxygen and moisture in air",
+        "To make it softer",
+        "Because it dissolves in water slowly"
+      ],
+      "correctIndex": 1,
+      "explanation": "Sodium reacts vigorously with air and water, so kerosene prevents contact.",
+      "concept": "Reactive metals like sodium are stored under kerosene.",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sup-q04",
+      "subject": "supplementary",
+      "chapter": "sup-09",
+      "topic": "Synthetic Fibres and Plastics",
+      "difficulty": "Easy",
+      "question": "Which synthetic fibre is also known as 'artificial silk' because it resembles silk and is made from wood pulp?",
+      "options": [
+        "Nylon",
+        "Rayon",
+        "Polyester",
+        "Acrylic"
+      ],
+      "correctIndex": 1,
+      "explanation": "Rayon is produced from cellulose (wood pulp) and resembles silk.",
+      "concept": "Rayon = artificial silk (semi-synthetic from wood pulp).",
+      "source": "Sample Practice Material (Editable)"
+    },
+    {
+      "id": "sup-q05",
+      "subject": "supplementary",
+      "chapter": "sup-10",
+      "topic": "Pollution of Air and Water",
+      "difficulty": "Easy",
+      "question": "Which gas is mainly responsible for the enhanced greenhouse effect and global warming?",
+      "options": [
+        "Nitrogen",
+        "Oxygen",
+        "Carbon dioxide",
+        "Argon"
+      ],
+      "correctIndex": 2,
+      "explanation": "Excess carbon dioxide traps outgoing infrared heat in Earth's atmosphere.",
+      "concept": "CO2 and methane are major greenhouse gases.",
+      "source": "Sample Practice Material (Editable)"
+    }
+  ]
+}

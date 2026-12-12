@@ -1,0 +1,2542 @@
+{
+  "meta": {
+    "version": "2.0.0",
+    "referenceSource": "Meer Academic Press JMI and AMU Entrance Guide 2027–28 (Pages v–vii)",
+    "notice": "The supplied book contents are the reference syllabus for this application, not proof of the official JMI 2027 examination syllabus. Chapter importance/frequency must be verified from official previous-year papers.",
+    "totalSections": 10,
+    "totalChapters": 110,
+    "lastUpdated": "2026-12-12"
+  },
+  "subjects": [
+    {
+      "id": "math-old",
+      "sectionNumber": 9,
+      "name": "Mathematics - Old NCERT",
+      "shortName": "Maths (Old NCERT)",
+      "examSubjectGroup": "math",
+      "bookHeading": "9. Mathematics: Old NCERT – Notes, Practice Questions and MCQs (16 Chapters)",
+      "pageRange": "1–49",
+      "description": "Old NCERT Class 8 Mathematics chapters from Meer Academic Press JMI & AMU Entrance Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "math-old-01",
+          "subjectId": "math-old",
+          "bookCode": "9.1",
+          "title": "Chapter 1: Rational Numbers",
+          "pages": "1–4",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Rational numbers are expressible as p/q (p, q integers, q != 0). Focus on closure, commutativity, associativity, additive identity (0), multiplicative identity (1), additive inverse (-p/q), multiplicative inverse (q/p), and finding rational numbers between two given numbers.",
+          "introduction": "Chapter 1: Rational Numbers — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 1–4).",
+          "importantConcepts": [
+            "Additive inverse of a/b is -a/b; sum is 0.",
+            "Multiplicative inverse of a/b is b/a (a != 0); product is 1.",
+            "Distributivity: a(b + c) = ab + ac.",
+            "Midpoint between a and b is (a + b)/2."
+          ],
+          "topics": [
+            "Rational Numbers"
+          ]
+        },
+        {
+          "id": "math-old-02",
+          "subjectId": "math-old",
+          "bookCode": "9.2",
+          "title": "Chapter 2: Linear Equations in One Variable",
+          "pages": "4–7",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Linear equations in one variable take the form ax + b = 0 (a != 0). Solve by balancing or transposing terms, clearing denominators using the LCM, and translating word problems on ages, digits, and perimeters.",
+          "introduction": "Chapter 2: Linear Equations in One Variable — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 4–7).",
+          "importantConcepts": [
+            "Transposing flips + to - and x to /.",
+            "Cross-multiply a/b = c/d to get ad = bc.",
+            "Always substitute x back to check LHS = RHS."
+          ],
+          "topics": [
+            "Linear Equations in One Variable"
+          ]
+        },
+        {
+          "id": "math-old-03",
+          "subjectId": "math-old",
+          "bookCode": "9.3",
+          "title": "Chapter 3: Understanding Quadrilaterals",
+          "pages": "7–10",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Understand polygons, convex vs concave shapes, angle-sum properties, and special quadrilaterals (trapezium, kite, parallelogram, rhombus, rectangle, square) along with diagonal properties.",
+          "introduction": "Chapter 3: Understanding Quadrilaterals — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 7–10).",
+          "importantConcepts": [
+            "Sum of interior angles of an n-gon = (n - 2) x 180 deg.",
+            "Sum of exterior angles of any convex polygon = 360 deg.",
+            "Diagonals of a rhombus bisect at 90 deg; rectangle diagonals are equal."
+          ],
+          "topics": [
+            "Understanding Quadrilaterals"
+          ]
+        },
+        {
+          "id": "math-old-04",
+          "subjectId": "math-old",
+          "bookCode": "9.4",
+          "title": "Chapter 4: Practical Geometry",
+          "pages": "10–13",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 4: Practical Geometry (Mathematics - Old NCERT, Guide pp. 10–13). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 4: Practical Geometry — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 10–13).",
+          "importantConcepts": [
+            "Review key definitions and rules for Practical Geometry.",
+            "Practise solved examples from Guide pages 10–13 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Practical Geometry"
+          ]
+        },
+        {
+          "id": "math-old-05",
+          "subjectId": "math-old",
+          "bookCode": "9.5",
+          "title": "Chapter 5: Data Handling",
+          "pages": "13–16",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 5: Data Handling (Mathematics - Old NCERT, Guide pp. 13–16). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 5: Data Handling — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 13–16).",
+          "importantConcepts": [
+            "Review key definitions and rules for Data Handling.",
+            "Practise solved examples from Guide pages 13–16 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Data Handling"
+          ]
+        },
+        {
+          "id": "math-old-06",
+          "subjectId": "math-old",
+          "bookCode": "9.6",
+          "title": "Chapter 6: Squares and Square Roots",
+          "pages": "16–19",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Squares of integers, Pythagorean triplets, properties of unit digits of squares, and finding square roots via prime factorisation and long division.",
+          "introduction": "Chapter 6: Squares and Square Roots — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 16–19).",
+          "importantConcepts": [
+            "Numbers ending in 2, 3, 7, or 8 are never perfect squares.",
+            "Sum of first n odd natural numbers equals n^2.",
+            "For Pythagorean triplet (2m, m^2 - 1, m^2 + 1) when m > 1."
+          ],
+          "topics": [
+            "Squares and Square Roots"
+          ]
+        },
+        {
+          "id": "math-old-07",
+          "subjectId": "math-old",
+          "bookCode": "9.7",
+          "title": "Chapter 7: Cubes and Cube Roots",
+          "pages": "19–22",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 7: Cubes and Cube Roots (Mathematics - Old NCERT, Guide pp. 19–22). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 7: Cubes and Cube Roots — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 19–22).",
+          "importantConcepts": [
+            "Review key definitions and rules for Cubes and Cube Roots.",
+            "Practise solved examples from Guide pages 19–22 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Cubes and Cube Roots"
+          ]
+        },
+        {
+          "id": "math-old-08",
+          "subjectId": "math-old",
+          "bookCode": "9.8",
+          "title": "Chapter 8: Comparing Quantities",
+          "pages": "22–25",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Ratios, percentages, percentage increase/decrease, discount on marked price, profit/loss on cost price, GST/tax, and Simple vs Compound Interest.",
+          "introduction": "Chapter 8: Comparing Quantities — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 22–25).",
+          "importantConcepts": [
+            "Profit % = (Profit / CP) x 100.",
+            "Discount = Marked Price - Selling Price.",
+            "SI = (P x R x T)/100; Compound Amount A = P(1 + R/100)^n."
+          ],
+          "topics": [
+            "Comparing Quantities"
+          ]
+        },
+        {
+          "id": "math-old-09",
+          "subjectId": "math-old",
+          "bookCode": "9.9",
+          "title": "Chapter 9: Algebraic Expressions and Identities",
+          "pages": "25–28",
+          "order": 9,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Terms, coefficients, monomials, binomials, polynomials, multiplication of algebraic expressions, and the standard identities.",
+          "introduction": "Chapter 9: Algebraic Expressions and Identities — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 25–28).",
+          "importantConcepts": [
+            "(a + b)^2 = a^2 + 2ab + b^2",
+            "(a - b)^2 = a^2 - 2ab + b^2",
+            "a^2 - b^2 = (a + b)(a - b)",
+            "(x + a)(x + b) = x^2 + (a + b)x + ab"
+          ],
+          "topics": [
+            "Algebraic Expressions and Identities"
+          ]
+        },
+        {
+          "id": "math-old-10",
+          "subjectId": "math-old",
+          "bookCode": "9.10",
+          "title": "Chapter 10: Visualising Solid Shapes",
+          "pages": "28–31",
+          "order": 10,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 10: Visualising Solid Shapes (Mathematics - Old NCERT, Guide pp. 28–31). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 10: Visualising Solid Shapes — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 28–31).",
+          "importantConcepts": [
+            "Review key definitions and rules for Visualising Solid Shapes.",
+            "Practise solved examples from Guide pages 28–31 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Visualising Solid Shapes"
+          ]
+        },
+        {
+          "id": "math-old-11",
+          "subjectId": "math-old",
+          "bookCode": "9.11",
+          "title": "Chapter 11: Mensuration",
+          "pages": "31–34",
+          "order": 11,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Perimeter and area of triangles, quadrilaterals, trapeziums, rhombuses, and surface area & volume of cubes, cuboids, and cylinders.",
+          "introduction": "Chapter 11: Mensuration — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 31–34).",
+          "importantConcepts": [
+            "Area of trapezium = 1/2 x (a + b) x h.",
+            "Area of rhombus = 1/2 x d1 x d2.",
+            "Cylinder CSA = 2*pi*r*h; Volume = pi*r^2*h.",
+            "Cube TSA = 6a^2; Volume = a^3."
+          ],
+          "topics": [
+            "Mensuration"
+          ]
+        },
+        {
+          "id": "math-old-12",
+          "subjectId": "math-old",
+          "bookCode": "9.12",
+          "title": "Chapter 12: Exponents and Powers",
+          "pages": "34–37",
+          "order": 12,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Negative exponents, laws of exponents with integer powers, and expressing very large or very small numbers in standard scientific notation.",
+          "introduction": "Chapter 12: Exponents and Powers — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 34–37).",
+          "importantConcepts": [
+            "a^m x a^n = a^(m+n)",
+            "a^m / a^n = a^(m-n)",
+            "a^(-m) = 1 / a^m",
+            "a^0 = 1 (a != 0)"
+          ],
+          "topics": [
+            "Exponents and Powers"
+          ]
+        },
+        {
+          "id": "math-old-13",
+          "subjectId": "math-old",
+          "bookCode": "9.13",
+          "title": "Chapter 13: Direct and Inverse Proportions",
+          "pages": "37–40",
+          "order": 13,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 13: Direct and Inverse Proportions (Mathematics - Old NCERT, Guide pp. 37–40). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 13: Direct and Inverse Proportions — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 37–40).",
+          "importantConcepts": [
+            "Review key definitions and rules for Direct and Inverse Proportions.",
+            "Practise solved examples from Guide pages 37–40 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Direct and Inverse Proportions"
+          ]
+        },
+        {
+          "id": "math-old-14",
+          "subjectId": "math-old",
+          "bookCode": "9.14",
+          "title": "Chapter 14: Factorisation",
+          "pages": "40–43",
+          "order": 14,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Factorisation by taking common factors, regrouping terms, applying algebraic identities, splitting the middle term, and dividing algebraic expressions.",
+          "introduction": "Chapter 14: Factorisation — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 40–43).",
+          "importantConcepts": [
+            "Check for a common monomial factor first.",
+            "Use a^2 - b^2 = (a + b)(a - b) for difference of two squares.",
+            "For x^2 + bx + c, find p + q = b and pq = c."
+          ],
+          "topics": [
+            "Factorisation"
+          ]
+        },
+        {
+          "id": "math-old-15",
+          "subjectId": "math-old",
+          "bookCode": "9.15",
+          "title": "Chapter 15: Introduction to Graphs",
+          "pages": "43–46",
+          "order": 15,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 15: Introduction to Graphs (Mathematics - Old NCERT, Guide pp. 43–46). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 15: Introduction to Graphs — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 43–46).",
+          "importantConcepts": [
+            "Review key definitions and rules for Introduction to Graphs.",
+            "Practise solved examples from Guide pages 43–46 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Introduction to Graphs"
+          ]
+        },
+        {
+          "id": "math-old-16",
+          "subjectId": "math-old",
+          "bookCode": "9.16",
+          "title": "Chapter 16: Playing with Numbers",
+          "pages": "46–49",
+          "order": 16,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 16: Playing with Numbers (Mathematics - Old NCERT, Guide pp. 46–49). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 16: Playing with Numbers — Reference Section: Mathematics - Old NCERT (Meer Academic Press Guide, pp. 46–49).",
+          "importantConcepts": [
+            "Review key definitions and rules for Playing with Numbers.",
+            "Practise solved examples from Guide pages 46–49 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Playing with Numbers"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "math-new",
+      "sectionNumber": 10,
+      "name": "Mathematics - Ganita Prakash New NCERT",
+      "shortName": "Maths (Ganita Prakash)",
+      "examSubjectGroup": "math",
+      "bookHeading": "10. Mathematics: Ganita Prakash (New NCERT) – Notes and MCQs (14 Chapters)",
+      "pageRange": "49–88",
+      "description": "Ganita Prakash (New NCERT) Mathematics chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "math-new-01",
+          "subjectId": "math-new",
+          "bookCode": "10.1",
+          "title": "Chapter 1: A Square and A Cube (Part I)",
+          "pages": "50–52",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 1: A Square and A Cube (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 50–52). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 1: A Square and A Cube (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 50–52).",
+          "importantConcepts": [
+            "Review key definitions and rules for A Square and A Cube (Part I).",
+            "Practise solved examples from Guide pages 50–52 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "A Square and A Cube (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-02",
+          "subjectId": "math-new",
+          "bookCode": "10.2",
+          "title": "Chapter 2: Power Play (Part I)",
+          "pages": "53–55",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 2: Power Play (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 53–55). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 2: Power Play (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 53–55).",
+          "importantConcepts": [
+            "Review key definitions and rules for Power Play (Part I).",
+            "Practise solved examples from Guide pages 53–55 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Power Play (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-03",
+          "subjectId": "math-new",
+          "bookCode": "10.3",
+          "title": "Chapter 3: A Story of Numbers (Part I)",
+          "pages": "55–58",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 3: A Story of Numbers (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 55–58). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 3: A Story of Numbers (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 55–58).",
+          "importantConcepts": [
+            "Review key definitions and rules for A Story of Numbers (Part I).",
+            "Practise solved examples from Guide pages 55–58 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "A Story of Numbers (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-04",
+          "subjectId": "math-new",
+          "bookCode": "10.4",
+          "title": "Chapter 4: Quadrilaterals (Part I)",
+          "pages": "58–61",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 4: Quadrilaterals (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 58–61). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 4: Quadrilaterals (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 58–61).",
+          "importantConcepts": [
+            "Review key definitions and rules for Quadrilaterals (Part I).",
+            "Practise solved examples from Guide pages 58–61 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Quadrilaterals (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-05",
+          "subjectId": "math-new",
+          "bookCode": "10.5",
+          "title": "Chapter 5: Number Play (Part I)",
+          "pages": "61–64",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 5: Number Play (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 61–64). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 5: Number Play (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 61–64).",
+          "importantConcepts": [
+            "Review key definitions and rules for Number Play (Part I).",
+            "Practise solved examples from Guide pages 61–64 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Number Play (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-06",
+          "subjectId": "math-new",
+          "bookCode": "10.6",
+          "title": "Chapter 6: We Distribute, Yet Things Multiply (Part I)",
+          "pages": "64–67",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: We Distribute, Yet Things Multiply (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 64–67). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: We Distribute, Yet Things Multiply (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 64–67).",
+          "importantConcepts": [
+            "Review key definitions and rules for We Distribute, Yet Things Multiply (Part I).",
+            "Practise solved examples from Guide pages 64–67 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "We Distribute, Yet Things Multiply (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-07",
+          "subjectId": "math-new",
+          "bookCode": "10.7",
+          "title": "Chapter 7: Proportional Reasoning-1 (Part I)",
+          "pages": "67–69",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 7: Proportional Reasoning-1 (Part I) (Mathematics - Ganita Prakash New NCERT, Guide pp. 67–69). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 7: Proportional Reasoning-1 (Part I) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 67–69).",
+          "importantConcepts": [
+            "Review key definitions and rules for Proportional Reasoning-1 (Part I).",
+            "Practise solved examples from Guide pages 67–69 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Proportional Reasoning-1 (Part I)"
+          ]
+        },
+        {
+          "id": "math-new-08",
+          "subjectId": "math-new",
+          "bookCode": "10.8",
+          "title": "Chapter 8: Fractions in Disguise (Part II)",
+          "pages": "69–72",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 8: Fractions in Disguise (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 69–72). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 8: Fractions in Disguise (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 69–72).",
+          "importantConcepts": [
+            "Review key definitions and rules for Fractions in Disguise (Part II).",
+            "Practise solved examples from Guide pages 69–72 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Fractions in Disguise (Part II)"
+          ]
+        },
+        {
+          "id": "math-new-09",
+          "subjectId": "math-new",
+          "bookCode": "10.9",
+          "title": "Chapter 9: The Baudhayana-Pythagoras Theorem (Part II)",
+          "pages": "72–75",
+          "order": 9,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 9: The Baudhayana-Pythagoras Theorem (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 72–75). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 9: The Baudhayana-Pythagoras Theorem (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 72–75).",
+          "importantConcepts": [
+            "Review key definitions and rules for The Baudhayana-Pythagoras Theorem (Part II).",
+            "Practise solved examples from Guide pages 72–75 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "The Baudhayana-Pythagoras Theorem (Part II)"
+          ]
+        },
+        {
+          "id": "math-new-10",
+          "subjectId": "math-new",
+          "bookCode": "10.10",
+          "title": "Chapter 10: Proportional Reasoning-2 (Part II)",
+          "pages": "75–77",
+          "order": 10,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 10: Proportional Reasoning-2 (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 75–77). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 10: Proportional Reasoning-2 (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 75–77).",
+          "importantConcepts": [
+            "Review key definitions and rules for Proportional Reasoning-2 (Part II).",
+            "Practise solved examples from Guide pages 75–77 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Proportional Reasoning-2 (Part II)"
+          ]
+        },
+        {
+          "id": "math-new-11",
+          "subjectId": "math-new",
+          "bookCode": "10.11",
+          "title": "Chapter 11: Exploring Some Geometric Themes (Part II)",
+          "pages": "77–80",
+          "order": 11,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 11: Exploring Some Geometric Themes (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 77–80). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 11: Exploring Some Geometric Themes (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 77–80).",
+          "importantConcepts": [
+            "Review key definitions and rules for Exploring Some Geometric Themes (Part II).",
+            "Practise solved examples from Guide pages 77–80 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Exploring Some Geometric Themes (Part II)"
+          ]
+        },
+        {
+          "id": "math-new-12",
+          "subjectId": "math-new",
+          "bookCode": "10.12",
+          "title": "Chapter 12: Tales by Dots and Lines (Part II)",
+          "pages": "80–83",
+          "order": 12,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 12: Tales by Dots and Lines (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 80–83). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 12: Tales by Dots and Lines (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 80–83).",
+          "importantConcepts": [
+            "Review key definitions and rules for Tales by Dots and Lines (Part II).",
+            "Practise solved examples from Guide pages 80–83 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Tales by Dots and Lines (Part II)"
+          ]
+        },
+        {
+          "id": "math-new-13",
+          "subjectId": "math-new",
+          "bookCode": "10.13",
+          "title": "Chapter 13: Algebra Play (Part II)",
+          "pages": "83–86",
+          "order": 13,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 13: Algebra Play (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 83–86). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 13: Algebra Play (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 83–86).",
+          "importantConcepts": [
+            "Review key definitions and rules for Algebra Play (Part II).",
+            "Practise solved examples from Guide pages 83–86 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Algebra Play (Part II)"
+          ]
+        },
+        {
+          "id": "math-new-14",
+          "subjectId": "math-new",
+          "bookCode": "10.14",
+          "title": "Chapter 14: Area (Part II)",
+          "pages": "86–88",
+          "order": 14,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 14: Area (Part II) (Mathematics - Ganita Prakash New NCERT, Guide pp. 86–88). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 14: Area (Part II) — Reference Section: Mathematics - Ganita Prakash New NCERT (Meer Academic Press Guide, pp. 86–88).",
+          "importantConcepts": [
+            "Review key definitions and rules for Area (Part II).",
+            "Practise solved examples from Guide pages 86–88 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Area (Part II)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "science-old",
+      "sectionNumber": 11,
+      "name": "Science - Old NCERT",
+      "shortName": "Science (Old NCERT)",
+      "examSubjectGroup": "science",
+      "bookHeading": "11. Science: Old NCERT – Notes, Practice Questions and MCQs (13 Chapters)",
+      "pageRange": "88–127",
+      "description": "Old NCERT Class 8 Science chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "sci-old-01",
+          "subjectId": "science-old",
+          "bookCode": "11.1",
+          "title": "Chapter 1: Crop Production and Management",
+          "pages": "89–92",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 1: Crop Production and Management (Science - Old NCERT, Guide pp. 89–92). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 1: Crop Production and Management — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 89–92).",
+          "importantConcepts": [
+            "Review key definitions and rules for Crop Production and Management.",
+            "Practise solved examples from Guide pages 89–92 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Crop Production and Management"
+          ]
+        },
+        {
+          "id": "sci-old-02",
+          "subjectId": "science-old",
+          "bookCode": "11.2",
+          "title": "Chapter 2: Microorganisms: Friend and Foe",
+          "pages": "92–95",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Major groups of microorganisms (bacteria, fungi, protozoa, algae, viruses), friendly roles in curd/bread/antibiotics/nitrogen fixation, disease-causing microbes, and food preservation.",
+          "introduction": "Chapter 2: Microorganisms: Friend and Foe — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 92–95).",
+          "importantConcepts": [
+            "Lactobacillus turns milk to curd; Yeast helps fermentation.",
+            "Alexander Fleming discovered Penicillin (1929).",
+            "Rhizobium fixes nitrogen in legume root nodules."
+          ],
+          "topics": [
+            "Microorganisms: Friend and Foe"
+          ]
+        },
+        {
+          "id": "sci-old-03",
+          "subjectId": "science-old",
+          "bookCode": "11.3",
+          "title": "Chapter 3: Coal and Petroleum",
+          "pages": "95–98",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 3: Coal and Petroleum (Science - Old NCERT, Guide pp. 95–98). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 3: Coal and Petroleum — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 95–98).",
+          "importantConcepts": [
+            "Review key definitions and rules for Coal and Petroleum.",
+            "Practise solved examples from Guide pages 95–98 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Coal and Petroleum"
+          ]
+        },
+        {
+          "id": "sci-old-04",
+          "subjectId": "science-old",
+          "bookCode": "11.4",
+          "title": "Chapter 4: Combustion and Flame",
+          "pages": "98–102",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Conditions necessary for combustion (fuel, oxygen, ignition temperature), types of combustion, flame zones of a candle, and calorific value of fuels.",
+          "introduction": "Chapter 4: Combustion and Flame — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 98–102).",
+          "importantConcepts": [
+            "Outermost blue zone = complete combustion = hottest zone.",
+            "CO2 fire extinguishers cut off oxygen and cool fuel.",
+            "Calorific value is measured in kJ/kg."
+          ],
+          "topics": [
+            "Combustion and Flame"
+          ]
+        },
+        {
+          "id": "sci-old-05",
+          "subjectId": "science-old",
+          "bookCode": "11.5",
+          "title": "Chapter 5: Conservation of Plants and Animals",
+          "pages": "102–105",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Deforestation causes and consequences, biosphere reserves, wildlife sanctuaries, national parks, endemic species, Red Data Book, and migration.",
+          "introduction": "Chapter 5: Conservation of Plants and Animals — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 102–105).",
+          "importantConcepts": [
+            "Red Data Book tracks endangered plants and animals.",
+            "Endemic species live naturally only in a specific region.",
+            "Reforestation restores destroyed forest cover."
+          ],
+          "topics": [
+            "Conservation of Plants and Animals"
+          ]
+        },
+        {
+          "id": "sci-old-06",
+          "subjectId": "science-old",
+          "bookCode": "11.6",
+          "title": "Chapter 6: Reproduction in Animals",
+          "pages": "105–107",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: Reproduction in Animals (Science - Old NCERT, Guide pp. 105–107). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: Reproduction in Animals — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 105–107).",
+          "importantConcepts": [
+            "Review key definitions and rules for Reproduction in Animals.",
+            "Practise solved examples from Guide pages 105–107 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Reproduction in Animals"
+          ]
+        },
+        {
+          "id": "sci-old-07",
+          "subjectId": "science-old",
+          "bookCode": "11.7",
+          "title": "Chapter 7: Reaching the Age of Adolescence",
+          "pages": "107–110",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 7: Reaching the Age of Adolescence (Science - Old NCERT, Guide pp. 107–110). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 7: Reaching the Age of Adolescence — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 107–110).",
+          "importantConcepts": [
+            "Review key definitions and rules for Reaching the Age of Adolescence.",
+            "Practise solved examples from Guide pages 107–110 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Reaching the Age of Adolescence"
+          ]
+        },
+        {
+          "id": "sci-old-08",
+          "subjectId": "science-old",
+          "bookCode": "11.8",
+          "title": "Chapter 8: Force and Pressure",
+          "pages": "110–113",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Contact and non-contact forces, pressure = force/area, pressure exerted by liquids and gases, and atmospheric pressure.",
+          "introduction": "Chapter 8: Force and Pressure — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 110–113).",
+          "importantConcepts": [
+            "Pressure = Force / Area (SI unit: Pascal, Pa).",
+            "Smaller contact area creates higher pressure for equal force.",
+            "Liquid pressure increases with depth."
+          ],
+          "topics": [
+            "Force and Pressure"
+          ]
+        },
+        {
+          "id": "sci-old-09",
+          "subjectId": "science-old",
+          "bookCode": "11.9",
+          "title": "Chapter 9: Friction",
+          "pages": "113–115",
+          "order": 9,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Causes of friction (surface irregularities), static vs sliding vs rolling friction, ways to increase/reduce friction, and fluid drag.",
+          "introduction": "Chapter 9: Friction — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 113–115).",
+          "importantConcepts": [
+            "Rolling friction < Sliding friction < Static friction.",
+            "Ball bearings and lubricants reduce friction.",
+            "Streamlined shapes reduce fluid drag."
+          ],
+          "topics": [
+            "Friction"
+          ]
+        },
+        {
+          "id": "sci-old-10",
+          "subjectId": "science-old",
+          "bookCode": "11.10",
+          "title": "Chapter 10: Sound",
+          "pages": "116–118",
+          "order": 10,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Production of sound by vibrating bodies, medium requirement, amplitude, frequency, time period, loudness, pitch, audible range (20 Hz–20,000 Hz), and noise pollution.",
+          "introduction": "Chapter 10: Sound — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 116–118).",
+          "importantConcepts": [
+            "Frequency (Hz) = Oscillations / Time (s).",
+            "Higher frequency = higher pitch; larger amplitude = louder sound.",
+            "Sound cannot travel through vacuum."
+          ],
+          "topics": [
+            "Sound"
+          ]
+        },
+        {
+          "id": "sci-old-11",
+          "subjectId": "science-old",
+          "bookCode": "11.11",
+          "title": "Chapter 11: Chemical Effects of Electric Current",
+          "pages": "118–121",
+          "order": 11,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Good and poor conducting liquids, chemical effects of electric current, LED testing, and electroplating applications.",
+          "introduction": "Chapter 11: Chemical Effects of Electric Current — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 118–121).",
+          "importantConcepts": [
+            "Distilled water is a poor conductor unless salts/acids/bases are dissolved.",
+            "Electroplating coats a desired metal using electric current."
+          ],
+          "topics": [
+            "Chemical Effects of Electric Current"
+          ]
+        },
+        {
+          "id": "sci-old-12",
+          "subjectId": "science-old",
+          "bookCode": "11.12",
+          "title": "Chapter 12: Some Natural Phenomena",
+          "pages": "121–124",
+          "order": 12,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 12: Some Natural Phenomena (Science - Old NCERT, Guide pp. 121–124). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 12: Some Natural Phenomena — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 121–124).",
+          "importantConcepts": [
+            "Review key definitions and rules for Some Natural Phenomena.",
+            "Practise solved examples from Guide pages 121–124 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Some Natural Phenomena"
+          ]
+        },
+        {
+          "id": "sci-old-13",
+          "subjectId": "science-old",
+          "bookCode": "11.13",
+          "title": "Chapter 13: Light",
+          "pages": "124–127",
+          "order": 13,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Laws of reflection, regular vs diffused reflection, multiple images in plane mirrors, dispersion, structure of the human eye, and Braille system.",
+          "introduction": "Chapter 13: Light — Reference Section: Science - Old NCERT (Meer Academic Press Guide, pp. 124–127).",
+          "importantConcepts": [
+            "Angle of incidence (i) = Angle of reflection (r).",
+            "Image count for mirrors at angle theta = (360/theta) - 1 (when even).",
+            "Retina acts as the light-sensitive screen of the eye."
+          ],
+          "topics": [
+            "Light"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "science-new",
+      "sectionNumber": 12,
+      "name": "Science - Curiosity New NCERT",
+      "shortName": "Science (Curiosity)",
+      "examSubjectGroup": "science",
+      "bookHeading": "12. Science: Curiosity (New NCERT) – Notes and MCQs (13 Chapters)",
+      "pageRange": "127–168",
+      "description": "Curiosity (New NCERT) Science chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "sci-new-01",
+          "subjectId": "science-new",
+          "bookCode": "12.1",
+          "title": "Chapter 1: Exploring the Investigative World of Science",
+          "pages": "128–131",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 1: Exploring the Investigative World of Science (Science - Curiosity New NCERT, Guide pp. 128–131). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 1: Exploring the Investigative World of Science — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 128–131).",
+          "importantConcepts": [
+            "Review key definitions and rules for Exploring the Investigative World of Science.",
+            "Practise solved examples from Guide pages 128–131 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Exploring the Investigative World of Science"
+          ]
+        },
+        {
+          "id": "sci-new-02",
+          "subjectId": "science-new",
+          "bookCode": "12.2",
+          "title": "Chapter 2: The Invisible Living World: Beyond Our Naked Eye",
+          "pages": "131–134",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 2: The Invisible Living World: Beyond Our Naked Eye (Science - Curiosity New NCERT, Guide pp. 131–134). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 2: The Invisible Living World: Beyond Our Naked Eye — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 131–134).",
+          "importantConcepts": [
+            "Review key definitions and rules for The Invisible Living World: Beyond Our Naked Eye.",
+            "Practise solved examples from Guide pages 131–134 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "The Invisible Living World: Beyond Our Naked Eye"
+          ]
+        },
+        {
+          "id": "sci-new-03",
+          "subjectId": "science-new",
+          "bookCode": "12.3",
+          "title": "Chapter 3: Health: The Ultimate Treasure",
+          "pages": "134–137",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 3: Health: The Ultimate Treasure (Science - Curiosity New NCERT, Guide pp. 134–137). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 3: Health: The Ultimate Treasure — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 134–137).",
+          "importantConcepts": [
+            "Review key definitions and rules for Health: The Ultimate Treasure.",
+            "Practise solved examples from Guide pages 134–137 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Health: The Ultimate Treasure"
+          ]
+        },
+        {
+          "id": "sci-new-04",
+          "subjectId": "science-new",
+          "bookCode": "12.4",
+          "title": "Chapter 4: Electricity: Magnetic and Heating Effects",
+          "pages": "137–140",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 4: Electricity: Magnetic and Heating Effects (Science - Curiosity New NCERT, Guide pp. 137–140). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 4: Electricity: Magnetic and Heating Effects — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 137–140).",
+          "importantConcepts": [
+            "Review key definitions and rules for Electricity: Magnetic and Heating Effects.",
+            "Practise solved examples from Guide pages 137–140 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Electricity: Magnetic and Heating Effects"
+          ]
+        },
+        {
+          "id": "sci-new-05",
+          "subjectId": "science-new",
+          "bookCode": "12.5",
+          "title": "Chapter 5: Exploring Forces",
+          "pages": "140–143",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 5: Exploring Forces (Science - Curiosity New NCERT, Guide pp. 140–143). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 5: Exploring Forces — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 140–143).",
+          "importantConcepts": [
+            "Review key definitions and rules for Exploring Forces.",
+            "Practise solved examples from Guide pages 140–143 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Exploring Forces"
+          ]
+        },
+        {
+          "id": "sci-new-06",
+          "subjectId": "science-new",
+          "bookCode": "12.6",
+          "title": "Chapter 6: Pressure, Winds, Storms, and Cyclones",
+          "pages": "143–146",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: Pressure, Winds, Storms, and Cyclones (Science - Curiosity New NCERT, Guide pp. 143–146). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: Pressure, Winds, Storms, and Cyclones — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 143–146).",
+          "importantConcepts": [
+            "Review key definitions and rules for Pressure, Winds, Storms, and Cyclones.",
+            "Practise solved examples from Guide pages 143–146 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Pressure, Winds, Storms, and Cyclones"
+          ]
+        },
+        {
+          "id": "sci-new-07",
+          "subjectId": "science-new",
+          "bookCode": "12.7",
+          "title": "Chapter 7: Particulate Nature of Matter",
+          "pages": "146–149",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 7: Particulate Nature of Matter (Science - Curiosity New NCERT, Guide pp. 146–149). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 7: Particulate Nature of Matter — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 146–149).",
+          "importantConcepts": [
+            "Review key definitions and rules for Particulate Nature of Matter.",
+            "Practise solved examples from Guide pages 146–149 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Particulate Nature of Matter"
+          ]
+        },
+        {
+          "id": "sci-new-08",
+          "subjectId": "science-new",
+          "bookCode": "12.8",
+          "title": "Chapter 8: Nature of Matter: Elements, Compounds, and Mixtures",
+          "pages": "149–152",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 8: Nature of Matter: Elements, Compounds, and Mixtures (Science - Curiosity New NCERT, Guide pp. 149–152). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 8: Nature of Matter: Elements, Compounds, and Mixtures — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 149–152).",
+          "importantConcepts": [
+            "Review key definitions and rules for Nature of Matter: Elements, Compounds, and Mixtures.",
+            "Practise solved examples from Guide pages 149–152 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Nature of Matter: Elements, Compounds, and Mixtures"
+          ]
+        },
+        {
+          "id": "sci-new-09",
+          "subjectId": "science-new",
+          "bookCode": "12.9",
+          "title": "Chapter 9: The Amazing World of Solutes, Solvents, and Solutions",
+          "pages": "153–156",
+          "order": 9,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 9: The Amazing World of Solutes, Solvents, and Solutions (Science - Curiosity New NCERT, Guide pp. 153–156). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 9: The Amazing World of Solutes, Solvents, and Solutions — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 153–156).",
+          "importantConcepts": [
+            "Review key definitions and rules for The Amazing World of Solutes, Solvents, and Solutions.",
+            "Practise solved examples from Guide pages 153–156 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "The Amazing World of Solutes, Solvents, and Solutions"
+          ]
+        },
+        {
+          "id": "sci-new-10",
+          "subjectId": "science-new",
+          "bookCode": "12.10",
+          "title": "Chapter 10: Light: Mirrors and Lenses",
+          "pages": "156–159",
+          "order": 10,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 10: Light: Mirrors and Lenses (Science - Curiosity New NCERT, Guide pp. 156–159). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 10: Light: Mirrors and Lenses — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 156–159).",
+          "importantConcepts": [
+            "Review key definitions and rules for Light: Mirrors and Lenses.",
+            "Practise solved examples from Guide pages 156–159 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Light: Mirrors and Lenses"
+          ]
+        },
+        {
+          "id": "sci-new-11",
+          "subjectId": "science-new",
+          "bookCode": "12.11",
+          "title": "Chapter 11: Keeping Time with the Skies",
+          "pages": "159–162",
+          "order": 11,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 11: Keeping Time with the Skies (Science - Curiosity New NCERT, Guide pp. 159–162). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 11: Keeping Time with the Skies — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 159–162).",
+          "importantConcepts": [
+            "Review key definitions and rules for Keeping Time with the Skies.",
+            "Practise solved examples from Guide pages 159–162 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Keeping Time with the Skies"
+          ]
+        },
+        {
+          "id": "sci-new-12",
+          "subjectId": "science-new",
+          "bookCode": "12.12",
+          "title": "Chapter 12: How Nature Works in Harmony",
+          "pages": "162–165",
+          "order": 12,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 12: How Nature Works in Harmony (Science - Curiosity New NCERT, Guide pp. 162–165). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 12: How Nature Works in Harmony — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 162–165).",
+          "importantConcepts": [
+            "Review key definitions and rules for How Nature Works in Harmony.",
+            "Practise solved examples from Guide pages 162–165 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "How Nature Works in Harmony"
+          ]
+        },
+        {
+          "id": "sci-new-13",
+          "subjectId": "science-new",
+          "bookCode": "12.13",
+          "title": "Chapter 13: Our Home: Earth, a Unique Life Sustaining Planet",
+          "pages": "165–168",
+          "order": 13,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 13: Our Home: Earth, a Unique Life Sustaining Planet (Science - Curiosity New NCERT, Guide pp. 165–168). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 13: Our Home: Earth, a Unique Life Sustaining Planet — Reference Section: Science - Curiosity New NCERT (Meer Academic Press Guide, pp. 165–168).",
+          "importantConcepts": [
+            "Review key definitions and rules for Our Home: Earth, a Unique Life Sustaining Planet.",
+            "Practise solved examples from Guide pages 165–168 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Our Home: Earth, a Unique Life Sustaining Planet"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "english-grammar",
+      "sectionNumber": 13,
+      "name": "English Grammar",
+      "shortName": "English Grammar",
+      "examSubjectGroup": "english",
+      "bookHeading": "13. English Grammar: Notes, Practice Questions and MCQs (15 Topics)",
+      "pageRange": "168–214",
+      "description": "English Grammar topics from Meer Academic Press JMI & AMU Entrance Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "eng-01",
+          "subjectId": "english-grammar",
+          "bookCode": "13.1",
+          "title": "Topic 1: Parts of Speech and Nouns",
+          "pages": "169–172",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 1: Parts of Speech and Nouns (English Grammar, Guide pp. 169–172). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 1: Parts of Speech and Nouns — Reference Section: English Grammar (Meer Academic Press Guide, pp. 169–172).",
+          "importantConcepts": [
+            "Review key definitions and rules for Parts of Speech and Nouns.",
+            "Practise solved examples from Guide pages 169–172 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Parts of Speech and Nouns"
+          ]
+        },
+        {
+          "id": "eng-02",
+          "subjectId": "english-grammar",
+          "bookCode": "13.2",
+          "title": "Topic 2: Pronouns",
+          "pages": "172–175",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 2: Pronouns (English Grammar, Guide pp. 172–175). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 2: Pronouns — Reference Section: English Grammar (Meer Academic Press Guide, pp. 172–175).",
+          "importantConcepts": [
+            "Review key definitions and rules for Pronouns.",
+            "Practise solved examples from Guide pages 172–175 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Pronouns"
+          ]
+        },
+        {
+          "id": "eng-03",
+          "subjectId": "english-grammar",
+          "bookCode": "13.3",
+          "title": "Topic 3: Articles",
+          "pages": "175–178",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Definite article 'the' and indefinite articles 'a' and 'an' based on initial sound, specific vs general nouns, and zero-article rules.",
+          "introduction": "Topic 3: Articles — Reference Section: English Grammar (Meer Academic Press Guide, pp. 175–178).",
+          "importantConcepts": [
+            "Use 'an' before vowel sounds (an honest man, an hour, an MBA).",
+            "Use 'a' before consonant sounds (a university, a one-rupee note).",
+            "Use 'the' for unique, specific, or previously mentioned nouns."
+          ],
+          "topics": [
+            "Articles"
+          ]
+        },
+        {
+          "id": "eng-04",
+          "subjectId": "english-grammar",
+          "bookCode": "13.4",
+          "title": "Topic 4: Adjectives and Degrees of Comparison",
+          "pages": "178–181",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 4: Adjectives and Degrees of Comparison (English Grammar, Guide pp. 178–181). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 4: Adjectives and Degrees of Comparison — Reference Section: English Grammar (Meer Academic Press Guide, pp. 178–181).",
+          "importantConcepts": [
+            "Review key definitions and rules for Adjectives and Degrees of Comparison.",
+            "Practise solved examples from Guide pages 178–181 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Adjectives and Degrees of Comparison"
+          ]
+        },
+        {
+          "id": "eng-05",
+          "subjectId": "english-grammar",
+          "bookCode": "13.5",
+          "title": "Topic 5: Verbs and Tenses",
+          "pages": "181–184",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "All 12 tense forms (Simple, Continuous, Perfect, Perfect Continuous in Present, Past, Future), signal words like 'since/for', and sequence of tenses.",
+          "introduction": "Topic 5: Verbs and Tenses — Reference Section: English Grammar (Meer Academic Press Guide, pp. 181–184).",
+          "importantConcepts": [
+            "Use 'since' for point in time, 'for' for duration.",
+            "Earlier of two past actions uses Past Perfect (had + V3).",
+            "Universal truths remain in Simple Present."
+          ],
+          "topics": [
+            "Verbs and Tenses"
+          ]
+        },
+        {
+          "id": "eng-06",
+          "subjectId": "english-grammar",
+          "bookCode": "13.6",
+          "title": "Topic 6: Subject–Verb Agreement",
+          "pages": "184–187",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Agreement of verb with singular/plural subjects, collective nouns, 'either...or / neither...nor', 'each/every', and phrases starting with 'of'.",
+          "introduction": "Topic 6: Subject–Verb Agreement — Reference Section: English Grammar (Meer Academic Press Guide, pp. 184–187).",
+          "importantConcepts": [
+            "'Each', 'every', 'everyone' always take singular verbs.",
+            "With 'neither...nor', verb agrees with the nearer subject.",
+            "Match verb to head noun before 'of...' (The quality of apples is...)."
+          ],
+          "topics": [
+            "Subject–Verb Agreement"
+          ]
+        },
+        {
+          "id": "eng-07",
+          "subjectId": "english-grammar",
+          "bookCode": "13.7",
+          "title": "Topic 7: Modals",
+          "pages": "187–189",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 7: Modals (English Grammar, Guide pp. 187–189). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 7: Modals — Reference Section: English Grammar (Meer Academic Press Guide, pp. 187–189).",
+          "importantConcepts": [
+            "Review key definitions and rules for Modals.",
+            "Practise solved examples from Guide pages 187–189 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Modals"
+          ]
+        },
+        {
+          "id": "eng-08",
+          "subjectId": "english-grammar",
+          "bookCode": "13.8",
+          "title": "Topic 8: Prepositions",
+          "pages": "189–192",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 8: Prepositions (English Grammar, Guide pp. 189–192). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 8: Prepositions — Reference Section: English Grammar (Meer Academic Press Guide, pp. 189–192).",
+          "importantConcepts": [
+            "Review key definitions and rules for Prepositions.",
+            "Practise solved examples from Guide pages 189–192 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Prepositions"
+          ]
+        },
+        {
+          "id": "eng-09",
+          "subjectId": "english-grammar",
+          "bookCode": "13.9",
+          "title": "Topic 9: Conjunctions and Adverbs",
+          "pages": "192–195",
+          "order": 9,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 9: Conjunctions and Adverbs (English Grammar, Guide pp. 192–195). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 9: Conjunctions and Adverbs — Reference Section: English Grammar (Meer Academic Press Guide, pp. 192–195).",
+          "importantConcepts": [
+            "Review key definitions and rules for Conjunctions and Adverbs.",
+            "Practise solved examples from Guide pages 192–195 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Conjunctions and Adverbs"
+          ]
+        },
+        {
+          "id": "eng-10",
+          "subjectId": "english-grammar",
+          "bookCode": "13.10",
+          "title": "Topic 10: Kinds of Sentences and Question Tags",
+          "pages": "195–198",
+          "order": 10,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 10: Kinds of Sentences and Question Tags (English Grammar, Guide pp. 195–198). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 10: Kinds of Sentences and Question Tags — Reference Section: English Grammar (Meer Academic Press Guide, pp. 195–198).",
+          "importantConcepts": [
+            "Review key definitions and rules for Kinds of Sentences and Question Tags.",
+            "Practise solved examples from Guide pages 195–198 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Kinds of Sentences and Question Tags"
+          ]
+        },
+        {
+          "id": "eng-11",
+          "subjectId": "english-grammar",
+          "bookCode": "13.11",
+          "title": "Topic 11: Active and Passive Voice",
+          "pages": "198–201",
+          "order": 11,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Rules for converting Active Voice to Passive Voice across tenses, modal verbs, imperatives, and 'Who...' questions.",
+          "introduction": "Topic 11: Active and Passive Voice — Reference Section: English Grammar (Meer Academic Press Guide, pp. 198–201).",
+          "importantConcepts": [
+            "Object becomes subject + appropriate 'be' form + Past Participle (V3).",
+            "Continuous passive uses 'being + V3'.",
+            "'Who' becomes 'By whom' in passive questions."
+          ],
+          "topics": [
+            "Active and Passive Voice"
+          ]
+        },
+        {
+          "id": "eng-12",
+          "subjectId": "english-grammar",
+          "bookCode": "13.12",
+          "title": "Topic 12: Direct and Indirect Speech",
+          "pages": "201–204",
+          "order": 12,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Reporting statements, questions, commands, and exclamations, backshifting tenses when the reporting verb is past, and changing time/place words.",
+          "introduction": "Topic 12: Direct and Indirect Speech — Reference Section: English Grammar (Meer Academic Press Guide, pp. 201–204).",
+          "importantConcepts": [
+            "Universal truths do not backshift in indirect speech.",
+            "Reported wh-questions use statement word order (subject before verb).",
+            "'Today' -> 'that day', 'tomorrow' -> 'the next day'."
+          ],
+          "topics": [
+            "Direct and Indirect Speech"
+          ]
+        },
+        {
+          "id": "eng-13",
+          "subjectId": "english-grammar",
+          "bookCode": "13.13",
+          "title": "Topic 13: Synonyms and Antonyms",
+          "pages": "204–207",
+          "order": 13,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 13: Synonyms and Antonyms (English Grammar, Guide pp. 204–207). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 13: Synonyms and Antonyms — Reference Section: English Grammar (Meer Academic Press Guide, pp. 204–207).",
+          "importantConcepts": [
+            "Review key definitions and rules for Synonyms and Antonyms.",
+            "Practise solved examples from Guide pages 204–207 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Synonyms and Antonyms"
+          ]
+        },
+        {
+          "id": "eng-14",
+          "subjectId": "english-grammar",
+          "bookCode": "13.14",
+          "title": "Topic 14: One-Word Substitution, Idioms and Phrases",
+          "pages": "207–211",
+          "order": 14,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 14: One-Word Substitution, Idioms and Phrases (English Grammar, Guide pp. 207–211). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 14: One-Word Substitution, Idioms and Phrases — Reference Section: English Grammar (Meer Academic Press Guide, pp. 207–211).",
+          "importantConcepts": [
+            "Review key definitions and rules for One-Word Substitution, Idioms and Phrases.",
+            "Practise solved examples from Guide pages 207–211 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "One-Word Substitution, Idioms and Phrases"
+          ]
+        },
+        {
+          "id": "eng-15",
+          "subjectId": "english-grammar",
+          "bookCode": "13.15",
+          "title": "Topic 15: Spotting Errors, Sentence Rearrangement and Unseen Passages",
+          "pages": "211–214",
+          "order": 15,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 15: Spotting Errors, Sentence Rearrangement and Unseen Passages (English Grammar, Guide pp. 211–214). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 15: Spotting Errors, Sentence Rearrangement and Unseen Passages — Reference Section: English Grammar (Meer Academic Press Guide, pp. 211–214).",
+          "importantConcepts": [
+            "Review key definitions and rules for Spotting Errors, Sentence Rearrangement and Unseen Passages.",
+            "Practise solved examples from Guide pages 211–214 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Spotting Errors, Sentence Rearrangement and Unseen Passages"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "sectionNumber": 14,
+      "name": "History - Our Pasts III",
+      "shortName": "History (Our Pasts III)",
+      "examSubjectGroup": "social",
+      "bookHeading": "14. History: Our Pasts – III – Notes and MCQs (8 Chapters)",
+      "pageRange": "214–242",
+      "description": "Our Pasts – III History chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "his-01",
+          "subjectId": "history",
+          "bookCode": "14.1",
+          "title": "Chapter 1: How, When and Where",
+          "pages": "214–217",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 1: How, When and Where (History - Our Pasts III, Guide pp. 214–217). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 1: How, When and Where — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 214–217).",
+          "importantConcepts": [
+            "Review key definitions and rules for How, When and Where.",
+            "Practise solved examples from Guide pages 214–217 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "How, When and Where"
+          ]
+        },
+        {
+          "id": "his-02",
+          "subjectId": "history",
+          "bookCode": "14.2",
+          "title": "Chapter 2: From Trade to Territory: The Company Establishes Power",
+          "pages": "217–221",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 2: From Trade to Territory: The Company Establishes Power (History - Our Pasts III, Guide pp. 217–221). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 2: From Trade to Territory: The Company Establishes Power — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 217–221).",
+          "importantConcepts": [
+            "Review key definitions and rules for From Trade to Territory: The Company Establishes Power.",
+            "Practise solved examples from Guide pages 217–221 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "From Trade to Territory: The Company Establishes Power"
+          ]
+        },
+        {
+          "id": "his-03",
+          "subjectId": "history",
+          "bookCode": "14.3",
+          "title": "Chapter 3: Ruling the Countryside",
+          "pages": "221–224",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 3: Ruling the Countryside (History - Our Pasts III, Guide pp. 221–224). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 3: Ruling the Countryside — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 221–224).",
+          "importantConcepts": [
+            "Review key definitions and rules for Ruling the Countryside.",
+            "Practise solved examples from Guide pages 221–224 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Ruling the Countryside"
+          ]
+        },
+        {
+          "id": "his-04",
+          "subjectId": "history",
+          "bookCode": "14.4",
+          "title": "Chapter 4: Tribals, Dikus and the Vision of a Golden Age",
+          "pages": "224–227",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 4: Tribals, Dikus and the Vision of a Golden Age (History - Our Pasts III, Guide pp. 224–227). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 4: Tribals, Dikus and the Vision of a Golden Age — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 224–227).",
+          "importantConcepts": [
+            "Review key definitions and rules for Tribals, Dikus and the Vision of a Golden Age.",
+            "Practise solved examples from Guide pages 224–227 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Tribals, Dikus and the Vision of a Golden Age"
+          ]
+        },
+        {
+          "id": "his-05",
+          "subjectId": "history",
+          "bookCode": "14.5",
+          "title": "Chapter 5: When People Revolt: 1857 and After",
+          "pages": "227–230",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Causes and spread of the 1857 uprising from Meerut to Delhi, key leaders (Bahadur Shah Zafar, Rani Lakshmibai, Kunwar Singh, Nana Saheb), and 1858 administrative changes.",
+          "introduction": "Chapter 5: When People Revolt: 1857 and After — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 227–230).",
+          "importantConcepts": [
+            "Revolt began at Meerut on 10 May 1857.",
+            "Crown took over governance from East India Company in 1858."
+          ],
+          "topics": [
+            "When People Revolt: 1857 and After"
+          ]
+        },
+        {
+          "id": "his-06",
+          "subjectId": "history",
+          "bookCode": "14.6",
+          "title": "Chapter 6: Civilising the \"Native\", Educating the Nation",
+          "pages": "231–234",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: Civilising the \"Native\", Educating the Nation (History - Our Pasts III, Guide pp. 231–234). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: Civilising the \"Native\", Educating the Nation — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 231–234).",
+          "importantConcepts": [
+            "Review key definitions and rules for Civilising the \"Native\", Educating the Nation.",
+            "Practise solved examples from Guide pages 231–234 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Civilising the \"Native\", Educating the Nation"
+          ]
+        },
+        {
+          "id": "his-07",
+          "subjectId": "history",
+          "bookCode": "14.7",
+          "title": "Chapter 7: Women, Caste and Reform",
+          "pages": "234–238",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Social reform movements against caste discrimination and for women's education, led by Raja Ram Mohan Roy, Vidyasagar, Jyotirao Phule, and others.",
+          "introduction": "Chapter 7: Women, Caste and Reform — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 234–238).",
+          "importantConcepts": [
+            "Raja Ram Mohan Roy founded Brahmo Samaj (1828).",
+            "Jyotirao Phule founded Satyashodhak Samaj (1873) and wrote 'Gulamgiri'."
+          ],
+          "topics": [
+            "Women, Caste and Reform"
+          ]
+        },
+        {
+          "id": "his-08",
+          "subjectId": "history",
+          "bookCode": "14.8",
+          "title": "Chapter 8: The Making of the National Movement: 1870s–1947",
+          "pages": "238–242",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Rise of nationalism, INC founding (1885), Swadeshi, Non-Cooperation, Dandi March (1930), Quit India (1942), and Independence (1947).",
+          "introduction": "Chapter 8: The Making of the National Movement: 1870s–1947 — Reference Section: History - Our Pasts III (Meer Academic Press Guide, pp. 238–242).",
+          "importantConcepts": [
+            "Indian National Congress founded in 1885.",
+            "Dandi March (1930) launched Civil Disobedience Movement.",
+            "Gandhi gave 'Do or Die' during Quit India (1942)."
+          ],
+          "topics": [
+            "The Making of the National Movement: 1870s–1947"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geography",
+      "sectionNumber": 15,
+      "name": "Geography - Resources and Development",
+      "shortName": "Geography",
+      "examSubjectGroup": "social",
+      "bookHeading": "15. Geography: Resources and Development – Notes and MCQs (6 Chapters)",
+      "pageRange": "242–265",
+      "description": "Resources and Development Geography chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "geo-01",
+          "subjectId": "geography",
+          "bookCode": "15.1",
+          "title": "Chapter 1: Resources",
+          "pages": "243–246",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Types of resources (natural, human-made, human), renewable vs non-renewable, ubiquitous vs localised, and sustainable development.",
+          "introduction": "Chapter 1: Resources — Reference Section: Geography - Resources and Development (Meer Academic Press Guide, pp. 243–246).",
+          "importantConcepts": [
+            "Fossil fuels (coal, petroleum) are non-renewable.",
+            "Sustainable development balances present needs and future conservation."
+          ],
+          "topics": [
+            "Resources"
+          ]
+        },
+        {
+          "id": "geo-02",
+          "subjectId": "geography",
+          "bookCode": "15.2",
+          "title": "Chapter 2: Land, Soil, Water, Natural Vegetation and Wildlife Resources",
+          "pages": "246–250",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Land use, soil profile, soil conservation methods (terrace farming, contour ploughing, shelter belts), water scarcity, and natural vegetation.",
+          "introduction": "Chapter 2: Land, Soil, Water, Natural Vegetation and Wildlife Resources — Reference Section: Geography - Resources and Development (Meer Academic Press Guide, pp. 246–250).",
+          "importantConcepts": [
+            "Terrace farming reduces soil erosion on steep slopes.",
+            "Black soil (Regur) is ideal for cotton."
+          ],
+          "topics": [
+            "Land, Soil, Water, Natural Vegetation and Wildlife Resources"
+          ]
+        },
+        {
+          "id": "geo-03",
+          "subjectId": "geography",
+          "bookCode": "15.3",
+          "title": "Chapter 3: Mineral and Power Resources",
+          "pages": "250–253",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 3: Mineral and Power Resources (Geography - Resources and Development, Guide pp. 250–253). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 3: Mineral and Power Resources — Reference Section: Geography - Resources and Development (Meer Academic Press Guide, pp. 250–253).",
+          "importantConcepts": [
+            "Review key definitions and rules for Mineral and Power Resources.",
+            "Practise solved examples from Guide pages 250–253 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Mineral and Power Resources"
+          ]
+        },
+        {
+          "id": "geo-04",
+          "subjectId": "geography",
+          "bookCode": "15.4",
+          "title": "Chapter 4: Agriculture",
+          "pages": "253–258",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Primary/secondary/tertiary activities, subsistence vs commercial farming, Kharif vs Rabi crops, and major crops of India.",
+          "introduction": "Chapter 4: Agriculture — Reference Section: Geography - Resources and Development (Meer Academic Press Guide, pp. 253–258).",
+          "importantConcepts": [
+            "Kharif = monsoon (rice, cotton, maize); Rabi = winter (wheat, gram, mustard).",
+            "Millet, jute, tea, and coffee distribution."
+          ],
+          "topics": [
+            "Agriculture"
+          ]
+        },
+        {
+          "id": "geo-05",
+          "subjectId": "geography",
+          "bookCode": "15.5",
+          "title": "Chapter 5: Industries",
+          "pages": "258–262",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Classification of industries, factors of industrial location, iron & steel (TISCO at Jamshedpur), cotton textiles (Ahmedabad), and IT hubs.",
+          "introduction": "Chapter 5: Industries — Reference Section: Geography - Resources and Development (Meer Academic Press Guide, pp. 258–262).",
+          "importantConcepts": [
+            "TISCO (1907) was set up at Sakchi (Jamshedpur).",
+            "Ahmedabad is famous for cotton textiles."
+          ],
+          "topics": [
+            "Industries"
+          ]
+        },
+        {
+          "id": "geo-06",
+          "subjectId": "geography",
+          "bookCode": "15.6",
+          "title": "Chapter 6: Human Resources",
+          "pages": "262–265",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: Human Resources (Geography - Resources and Development, Guide pp. 262–265). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: Human Resources — Reference Section: Geography - Resources and Development (Meer Academic Press Guide, pp. 262–265).",
+          "importantConcepts": [
+            "Review key definitions and rules for Human Resources.",
+            "Practise solved examples from Guide pages 262–265 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Human Resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "civics",
+      "sectionNumber": 16,
+      "name": "Civics - Social and Political Life III",
+      "shortName": "Civics",
+      "examSubjectGroup": "social",
+      "bookHeading": "16. Civics: Social and Political Life – III – Notes and MCQs (8 Chapters)",
+      "pageRange": "265–291",
+      "description": "Social and Political Life – III Civics chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "civ-01",
+          "subjectId": "civics",
+          "bookCode": "16.1",
+          "title": "Chapter 1: The Indian Constitution",
+          "pages": "266–269",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Key features of the Indian Constitution: Federalism, Parliamentary system, Separation of Powers, Fundamental Rights, and Secularism.",
+          "introduction": "Chapter 1: The Indian Constitution — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 266–269).",
+          "importantConcepts": [
+            "Dr. B.R. Ambedkar chaired the Drafting Committee.",
+            "Article 32 (Constitutional Remedies) protects Fundamental Rights."
+          ],
+          "topics": [
+            "The Indian Constitution"
+          ]
+        },
+        {
+          "id": "civ-02",
+          "subjectId": "civics",
+          "bookCode": "16.2",
+          "title": "Chapter 2: Understanding Secularism",
+          "pages": "269–272",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Meaning of Indian Secularism—no official state religion, equal respect for all faiths, and prevention of religious domination.",
+          "introduction": "Chapter 2: Understanding Secularism — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 269–272).",
+          "importantConcepts": [
+            "Secularism separates state power from religion while protecting freedom of belief."
+          ],
+          "topics": [
+            "Understanding Secularism"
+          ]
+        },
+        {
+          "id": "civ-03",
+          "subjectId": "civics",
+          "bookCode": "16.3",
+          "title": "Chapter 3: Parliament and the Making of Laws",
+          "pages": "272–275",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Composition of Parliament (President, Rajya Sabha, Lok Sabha), how bills become laws, and executive accountability.",
+          "introduction": "Chapter 3: Parliament and the Making of Laws — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 272–275).",
+          "importantConcepts": [
+            "Lok Sabha minimum age = 25; Rajya Sabha = 30.",
+            "Vice-President is ex-officio Chairman of Rajya Sabha."
+          ],
+          "topics": [
+            "Parliament and the Making of Laws"
+          ]
+        },
+        {
+          "id": "civ-04",
+          "subjectId": "civics",
+          "bookCode": "16.4",
+          "title": "Chapter 4: Judiciary",
+          "pages": "275–278",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Role of courts, Judicial Review, independent judiciary, Supreme Court / High Courts / District Courts, and PIL.",
+          "introduction": "Chapter 4: Judiciary — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 275–278).",
+          "importantConcepts": [
+            "Judicial Review lets courts strike down unconstitutional laws.",
+            "Supreme Court is the highest court of appeal."
+          ],
+          "topics": [
+            "Judiciary"
+          ]
+        },
+        {
+          "id": "civ-05",
+          "subjectId": "civics",
+          "bookCode": "16.5",
+          "title": "Chapter 5: Understanding Marginalisation",
+          "pages": "279–282",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 5: Understanding Marginalisation (Civics - Social and Political Life III, Guide pp. 279–282). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 5: Understanding Marginalisation — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 279–282).",
+          "importantConcepts": [
+            "Review key definitions and rules for Understanding Marginalisation.",
+            "Practise solved examples from Guide pages 279–282 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Understanding Marginalisation"
+          ]
+        },
+        {
+          "id": "civ-06",
+          "subjectId": "civics",
+          "bookCode": "16.6",
+          "title": "Chapter 6: Confronting Marginalisation",
+          "pages": "282–285",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: Confronting Marginalisation (Civics - Social and Political Life III, Guide pp. 282–285). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: Confronting Marginalisation — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 282–285).",
+          "importantConcepts": [
+            "Review key definitions and rules for Confronting Marginalisation.",
+            "Practise solved examples from Guide pages 282–285 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Confronting Marginalisation"
+          ]
+        },
+        {
+          "id": "civ-07",
+          "subjectId": "civics",
+          "bookCode": "16.7",
+          "title": "Chapter 7: Public Facilities",
+          "pages": "285–288",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 7: Public Facilities (Civics - Social and Political Life III, Guide pp. 285–288). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 7: Public Facilities — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 285–288).",
+          "importantConcepts": [
+            "Review key definitions and rules for Public Facilities.",
+            "Practise solved examples from Guide pages 285–288 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Public Facilities"
+          ]
+        },
+        {
+          "id": "civ-08",
+          "subjectId": "civics",
+          "bookCode": "16.8",
+          "title": "Chapter 8: Law and Social Justice",
+          "pages": "288–291",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 8: Law and Social Justice (Civics - Social and Political Life III, Guide pp. 288–291). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 8: Law and Social Justice — Reference Section: Civics - Social and Political Life III (Meer Academic Press Guide, pp. 288–291).",
+          "importantConcepts": [
+            "Review key definitions and rules for Law and Social Justice.",
+            "Practise solved examples from Guide pages 288–291 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Law and Social Justice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "exploring-society",
+      "sectionNumber": 17,
+      "name": "Exploring Society New NCERT",
+      "shortName": "Exploring Society (New)",
+      "examSubjectGroup": "social",
+      "bookHeading": "17. Exploring Society (New NCERT), Part 1 – Notes and MCQs (7 Chapters)",
+      "pageRange": "291–315",
+      "description": "Exploring Society (New NCERT), Part 1 chapters from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "exp-01",
+          "subjectId": "exploring-society",
+          "bookCode": "17.1",
+          "title": "Chapter 1: Natural Resources and Their Use",
+          "pages": "292–295",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 1: Natural Resources and Their Use (Exploring Society New NCERT, Guide pp. 292–295). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 1: Natural Resources and Their Use — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 292–295).",
+          "importantConcepts": [
+            "Review key definitions and rules for Natural Resources and Their Use.",
+            "Practise solved examples from Guide pages 292–295 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Natural Resources and Their Use"
+          ]
+        },
+        {
+          "id": "exp-02",
+          "subjectId": "exploring-society",
+          "bookCode": "17.2",
+          "title": "Chapter 2: Reshaping India's Political Map",
+          "pages": "295–299",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 2: Reshaping India's Political Map (Exploring Society New NCERT, Guide pp. 295–299). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 2: Reshaping India's Political Map — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 295–299).",
+          "importantConcepts": [
+            "Review key definitions and rules for Reshaping India's Political Map.",
+            "Practise solved examples from Guide pages 295–299 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Reshaping India's Political Map"
+          ]
+        },
+        {
+          "id": "exp-03",
+          "subjectId": "exploring-society",
+          "bookCode": "17.3",
+          "title": "Chapter 3: The Rise of the Marathas",
+          "pages": "299–302",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 3: The Rise of the Marathas (Exploring Society New NCERT, Guide pp. 299–302). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 3: The Rise of the Marathas — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 299–302).",
+          "importantConcepts": [
+            "Review key definitions and rules for The Rise of the Marathas.",
+            "Practise solved examples from Guide pages 299–302 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "The Rise of the Marathas"
+          ]
+        },
+        {
+          "id": "exp-04",
+          "subjectId": "exploring-society",
+          "bookCode": "17.4",
+          "title": "Chapter 4: The Colonial Era in India",
+          "pages": "302–305",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 4: The Colonial Era in India (Exploring Society New NCERT, Guide pp. 302–305). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 4: The Colonial Era in India — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 302–305).",
+          "importantConcepts": [
+            "Review key definitions and rules for The Colonial Era in India.",
+            "Practise solved examples from Guide pages 302–305 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "The Colonial Era in India"
+          ]
+        },
+        {
+          "id": "exp-05",
+          "subjectId": "exploring-society",
+          "bookCode": "17.5",
+          "title": "Chapter 5: Universal Franchise and India's Electoral System",
+          "pages": "305–309",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 5: Universal Franchise and India's Electoral System (Exploring Society New NCERT, Guide pp. 305–309). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 5: Universal Franchise and India's Electoral System — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 305–309).",
+          "importantConcepts": [
+            "Review key definitions and rules for Universal Franchise and India's Electoral System.",
+            "Practise solved examples from Guide pages 305–309 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Universal Franchise and India's Electoral System"
+          ]
+        },
+        {
+          "id": "exp-06",
+          "subjectId": "exploring-society",
+          "bookCode": "17.6",
+          "title": "Chapter 6: The Parliamentary System: Legislature and Executive",
+          "pages": "309–312",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 6: The Parliamentary System: Legislature and Executive (Exploring Society New NCERT, Guide pp. 309–312). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 6: The Parliamentary System: Legislature and Executive — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 309–312).",
+          "importantConcepts": [
+            "Review key definitions and rules for The Parliamentary System: Legislature and Executive.",
+            "Practise solved examples from Guide pages 309–312 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "The Parliamentary System: Legislature and Executive"
+          ]
+        },
+        {
+          "id": "exp-07",
+          "subjectId": "exploring-society",
+          "bookCode": "17.7",
+          "title": "Chapter 7: Factors of Production",
+          "pages": "312–315",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Chapter 7: Factors of Production (Exploring Society New NCERT, Guide pp. 312–315). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Chapter 7: Factors of Production — Reference Section: Exploring Society New NCERT (Meer Academic Press Guide, pp. 312–315).",
+          "importantConcepts": [
+            "Review key definitions and rules for Factors of Production.",
+            "Practise solved examples from Guide pages 312–315 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Factors of Production"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "supplementary",
+      "sectionNumber": 18,
+      "name": "Supplementary Notes - English and Science",
+      "shortName": "Supplementary Notes",
+      "examSubjectGroup": "supplementary",
+      "bookHeading": "18. Supplementary Notes: English and Science (10 Topics)",
+      "pageRange": "315–346",
+      "description": "Additional English & Science supplementary topics from Meer Academic Press Guide 2027–28.",
+      "chapters": [
+        {
+          "id": "sup-01",
+          "subjectId": "supplementary",
+          "bookCode": "18.1",
+          "title": "Topic 1: English: Clauses, Kinds of Sentences and Transformation",
+          "pages": "316–319",
+          "order": 1,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 1: English: Clauses, Kinds of Sentences and Transformation (Supplementary Notes - English and Science, Guide pp. 316–319). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 1: English: Clauses, Kinds of Sentences and Transformation — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 316–319).",
+          "importantConcepts": [
+            "Review key definitions and rules for English: Clauses, Kinds of Sentences and Transformation.",
+            "Practise solved examples from Guide pages 316–319 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "English: Clauses, Kinds of Sentences and Transformation"
+          ]
+        },
+        {
+          "id": "sup-02",
+          "subjectId": "supplementary",
+          "bookCode": "18.2",
+          "title": "Topic 2: English: Non-finite Verbs and Conditional Sentences",
+          "pages": "319–321",
+          "order": 2,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Difficult",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 2: English: Non-finite Verbs and Conditional Sentences (Supplementary Notes - English and Science, Guide pp. 319–321). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 2: English: Non-finite Verbs and Conditional Sentences — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 319–321).",
+          "importantConcepts": [
+            "Review key definitions and rules for English: Non-finite Verbs and Conditional Sentences.",
+            "Practise solved examples from Guide pages 319–321 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "English: Non-finite Verbs and Conditional Sentences"
+          ]
+        },
+        {
+          "id": "sup-03",
+          "subjectId": "supplementary",
+          "bookCode": "18.3",
+          "title": "Topic 3: English: Reading Comprehension and Précis Writing",
+          "pages": "322–325",
+          "order": 3,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 3: English: Reading Comprehension and Précis Writing (Supplementary Notes - English and Science, Guide pp. 322–325). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 3: English: Reading Comprehension and Précis Writing — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 322–325).",
+          "importantConcepts": [
+            "Review key definitions and rules for English: Reading Comprehension and Précis Writing.",
+            "Practise solved examples from Guide pages 322–325 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "English: Reading Comprehension and Précis Writing"
+          ]
+        },
+        {
+          "id": "sup-04",
+          "subjectId": "supplementary",
+          "bookCode": "18.4",
+          "title": "Topic 4: English: Poetry and Literary Devices",
+          "pages": "325–327",
+          "order": 4,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 4: English: Poetry and Literary Devices (Supplementary Notes - English and Science, Guide pp. 325–327). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 4: English: Poetry and Literary Devices — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 325–327).",
+          "importantConcepts": [
+            "Review key definitions and rules for English: Poetry and Literary Devices.",
+            "Practise solved examples from Guide pages 325–327 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "English: Poetry and Literary Devices"
+          ]
+        },
+        {
+          "id": "sup-05",
+          "subjectId": "supplementary",
+          "bookCode": "18.5",
+          "title": "Topic 5: English Writing Skills: Letters and Email",
+          "pages": "327–330",
+          "order": 5,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 5: English Writing Skills: Letters and Email (Supplementary Notes - English and Science, Guide pp. 327–330). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 5: English Writing Skills: Letters and Email — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 327–330).",
+          "importantConcepts": [
+            "Review key definitions and rules for English Writing Skills: Letters and Email.",
+            "Practise solved examples from Guide pages 327–330 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "English Writing Skills: Letters and Email"
+          ]
+        },
+        {
+          "id": "sup-06",
+          "subjectId": "supplementary",
+          "bookCode": "18.6",
+          "title": "Topic 6: English Writing Skills: Notice, Message, Story and Essay",
+          "pages": "330–333",
+          "order": 6,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 6: English Writing Skills: Notice, Message, Story and Essay (Supplementary Notes - English and Science, Guide pp. 330–333). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 6: English Writing Skills: Notice, Message, Story and Essay — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 330–333).",
+          "importantConcepts": [
+            "Review key definitions and rules for English Writing Skills: Notice, Message, Story and Essay.",
+            "Practise solved examples from Guide pages 330–333 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "English Writing Skills: Notice, Message, Story and Essay"
+          ]
+        },
+        {
+          "id": "sup-07",
+          "subjectId": "supplementary",
+          "bookCode": "18.7",
+          "title": "Topic 7: Science: Cell – Structure and Functions",
+          "pages": "334–337",
+          "order": 7,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Discovery of the cell (Robert Hooke, 1665), prokaryotic vs eukaryotic cells, cell organelles (nucleus, mitochondria, plastids, vacuole), and plant vs animal cells.",
+          "introduction": "Topic 7: Science: Cell – Structure and Functions — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 334–337).",
+          "importantConcepts": [
+            "Plant cells have a cell wall and chloroplasts; animal cells do not.",
+            "Mitochondria are the powerhouse of the cell."
+          ],
+          "topics": [
+            "Science: Cell – Structure and Functions"
+          ]
+        },
+        {
+          "id": "sup-08",
+          "subjectId": "supplementary",
+          "bookCode": "18.8",
+          "title": "Topic 8: Science: Materials – Metals and Non-metals",
+          "pages": "337–340",
+          "order": 8,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Moderate",
+          "estimatedMinutes": 25,
+          "notes": "Physical and chemical properties of metals and non-metals, reactions with oxygen/water/acids, displacement reactions, and uses.",
+          "introduction": "Topic 8: Science: Materials – Metals and Non-metals — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 337–340).",
+          "importantConcepts": [
+            "Mercury is a liquid metal; sodium is stored in kerosene.",
+            "Metal oxides are generally basic; non-metal oxides are acidic."
+          ],
+          "topics": [
+            "Science: Materials – Metals and Non-metals"
+          ]
+        },
+        {
+          "id": "sup-09",
+          "subjectId": "supplementary",
+          "bookCode": "18.9",
+          "title": "Topic 9: Science: Synthetic Fibres and Plastics",
+          "pages": "340–343",
+          "order": 9,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 9: Science: Synthetic Fibres and Plastics (Supplementary Notes - English and Science, Guide pp. 340–343). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 9: Science: Synthetic Fibres and Plastics — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 340–343).",
+          "importantConcepts": [
+            "Review key definitions and rules for Science: Synthetic Fibres and Plastics.",
+            "Practise solved examples from Guide pages 340–343 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Science: Synthetic Fibres and Plastics"
+          ]
+        },
+        {
+          "id": "sup-10",
+          "subjectId": "supplementary",
+          "bookCode": "18.10",
+          "title": "Topic 10: Science: Pollution of Air and Water",
+          "pages": "343–346",
+          "order": 10,
+          "syllabusStatus": "reference_book",
+          "examImportance": "unverified",
+          "difficulty": "Easy",
+          "estimatedMinutes": 25,
+          "notes": "Master reference notes for Topic 10: Science: Pollution of Air and Water (Supplementary Notes - English and Science, Guide pp. 343–346). Read the core definitions, solved examples, and exceptions in your Meer Academic Press guide, and add your own summary points below.",
+          "introduction": "Topic 10: Science: Pollution of Air and Water — Reference Section: Supplementary Notes - English and Science (Meer Academic Press Guide, pp. 343–346).",
+          "importantConcepts": [
+            "Review key definitions and rules for Science: Pollution of Air and Water.",
+            "Practise solved examples from Guide pages 343–346 before attempting the Chapter Test.",
+            "Use the Revision tab to log tricky questions into your Mistake Notebook."
+          ],
+          "topics": [
+            "Science: Pollution of Air and Water"
+          ]
+        }
+      ]
+    }
+  ]
+}

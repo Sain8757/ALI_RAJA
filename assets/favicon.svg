@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E4682"/>
+      <stop offset="55%" stop-color="#0F2547"/>
+      <stop offset="100%" stop-color="#091832"/>
+    </linearGradient>
+    <linearGradient id="glossGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bgGrad)"/>
+  <path d="M124 24 H388 C444 24 488 68 488 124 V210 C390 250 130 250 24 205 V124 C24 68 68 24 124 24 Z" fill="url(#glossGrad)"/>
+  <rect x="34" y="34" width="444" height="444" rx="92" fill="none" stroke="url(#ringGrad)" stroke-width="4"/>
+  <path d="M150 374 Q256 418 362 374" fill="none" stroke="#38BDF8" stroke-width="5" stroke-linecap="round" opacity="0.65"/>
+  <circle cx="256" cy="396" r="5" fill="#7DD3FC"/>
+  <path d="M116 334 L179 156 C183 145 192 140 202 140 C212 140 221 145 225 156 L288 334 H254 L239 288 H165 L150 334 Z M175 258 H229 L202 178 Z" fill="url(#accentGrad)"/>
+  <path d="M276 142 H346 C382 142 406 164 406 196 C406 221 391 240 367 247 L409 334 H372 L334 252 H309 V334 H276 Z M309 170 V224 H343 C362 224 373 214 373 197 C373 180 362 170 343 170 Z" fill="#FFFFFF"/>
+  <rect x="177" y="258" width="50" height="8" rx="4" fill="#38BDF8" opacity="0.9"/>
+</svg>
