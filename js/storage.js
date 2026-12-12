@@ -10,6 +10,7 @@
 
   const DB_NAME = 'ali_raja_jmi_2027';
   const DB_VERSION = 1;
+  const QUESTION_BANK_VERSION = '2.1.0';
   const EXAM_BACKUP_KEY = 'ar_active_exam_backup_v1';
   const LS_FALLBACK_PREFIX = 'ar_ls_fallback_';
 
@@ -453,7 +454,12 @@
     }
 
     let questionsData = await getKV('questions');
-    if (!Array.isArray(questionsData) || questionsData.length === 0 || needsMasterUpgrade) {
+    const savedQuestionBankVersion = await getKV('questionBankVersion');
+    const needsQuestionBankUpgrade = !Array.isArray(questionsData)
+      || questionsData.length === 0
+      || needsMasterUpgrade
+      || savedQuestionBankVersion !== QUESTION_BANK_VERSION;
+    if (needsQuestionBankUpgrade) {
       try {
         const res = await fetch('data/questions.json');
         if (res.ok) {
@@ -472,6 +478,7 @@
             questionsData = Array.from(merged.values());
           }
           await setKV('questions', questionsData);
+          await setKV('questionBankVersion', QUESTION_BANK_VERSION);
         }
       } catch (_err) {
         if (!Array.isArray(questionsData)) {
