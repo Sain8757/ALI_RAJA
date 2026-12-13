@@ -27,6 +27,8 @@ const {
   sanitizeSectionFlags
 } = require('../lib/validation');
 const {
+  buildDifficultyBatchQuotas,
+  buildDifficultyQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam
 } = require('../lib/examEngine');
@@ -122,6 +124,17 @@ async function run() {
   assert.strictEqual(flags.unknownField, undefined);
 
   console.log('5. Verifying exam distribution, frozen grading, and negative marking...');
+  assert.deepStrictEqual(buildDifficultyQuotas(100), { Easy: 40, Moderate: 40, Hard: 20 });
+  assert.deepStrictEqual(buildDifficultyQuotas(5), { Easy: 2, Moderate: 2, Hard: 1 });
+  assert.deepStrictEqual(buildDifficultyQuotas(0), { Easy: 0, Moderate: 0, Hard: 0 });
+  assert.deepStrictEqual(
+    buildDifficultyBatchQuotas({ Easy: 30, Moderate: 30, Hard: 15 }, 25),
+    { Easy: 10, Moderate: 10, Hard: 5 }
+  );
+  assert.deepStrictEqual(
+    buildDifficultyBatchQuotas({ Easy: 1, Moderate: 2, Hard: 2 }, 3),
+    { Easy: 1, Moderate: 1, Hard: 1 }
+  );
   const samplePool = [];
   for (let i = 0; i < 40; i++) samplePool.push({ id: `e${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Easy', question: `E${i}?`, options: ['1', '2', '3', '4'], correctIndex: 0 });
   for (let i = 0; i < 40; i++) samplePool.push({ id: `m${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Moderate', question: `M${i}?`, options: ['1', '2', '3', '4'], correctIndex: 1 });

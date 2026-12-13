@@ -6,6 +6,8 @@ const { checkAiRateLimit } = require('../lib/security');
 const {
   shuffleArray,
   buildProceduralMathVariants,
+  buildDifficultyBatchQuotas,
+  buildDifficultyQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam,
   newAttemptId
@@ -240,13 +242,17 @@ module.exports = withAuth(async function handler(req, res) {
           ).toArray();
           const avoidQuestions = existing.map((question) => question.question).filter(Boolean);
           let chapterQuestions = [];
+          const remainingQuotas = buildDifficultyQuotas(targetCount);
+          let stalledBatches = 0;
 
-          while (chapterQuestions.length < targetCount) {
+          while (Object.values(remainingQuotas).some((remaining) => remaining > 0)) {
             const batchLimit = await checkAiRateLimit(db, user.userId, 45);
             if (!batchLimit.allowed) {
               return sendError(res, 429, 'Hourly AI generation limit reached before the paper was complete.', 'AI_RATE_LIMITED');
             }
-            const batchCount = Math.min(25, targetCount - chapterQuestions.length);
+            const remainingCount = Object.values(remainingQuotas).reduce((sum, remaining) => sum + remaining, 0);
+            const batchCount = Math.min(25, remainingCount);
+            const batchDistribution = buildDifficultyBatchQuotas(remainingQuotas, batchCount);
             const batch = await generateChapterMcqs({
               db,
               userId: user.userId,
@@ -254,15 +260,49 @@ module.exports = withAuth(async function handler(req, res) {
               section,
               chapter,
               count: batchCount,
-              avoidQuestions: [...avoidQuestions, ...chapterQuestions.map((question) => question.question)]
+              distribution: batchDistribution,
+              avoidQuestions
             });
-            if (batch.length === 0) break;
-            chapterQuestions = [...chapterQuestions, ...batch];
+
+            const questionsBeforeBatch = chapterQuestions.length;
+            for (const question of batch) {
+              if (question.question) avoidQuestions.push(question.question);
+              const difficulty = question.difficulty === 'Difficult' ? 'Hard' : question.difficulty;
+              if (remainingQuotas[difficulty] > 0) {
+                chapterQuestions.push(question);
+                remainingQuotas[difficulty]--;
+              }
+            }
+
+            if (chapterQuestions.length === questionsBeforeBatch) {
+              stalledBatches++;
+              if (stalledBatches >= 3) break;
+            } else {
+              stalledBatches = 0;
+            }
+          }
+
+          if (chapterQuestions.length < targetCount) {
+            const counts = buildDifficultyQuotas(targetCount);
+            const missing = Object.entries(remainingQuotas)
+              .filter(([, count]) => count > 0)
+              .map(([difficulty, count]) => `${count} ${difficulty}`)
+              .join(', ');
+            console.error('[Selected Chapter Exam] Incomplete Gemini chapter paper', {
+              chapterId: chapter.id,
+              requested: targetCount,
+              generated: chapterQuestions.length,
+              targetDifficultyCounts: counts,
+              missing
+            });
+            return sendError(res, 502, `Gemini generated ${chapterQuestions.length} of ${targetCount} questions for ${chapter.title}. Missing: ${missing || 'questions'}. No exam was started; please try again.`, 'INCOMPLETE_AI_PAPER');
           }
           generatedQuestions.push(...chapterQuestions.slice(0, targetCount));
         }
-      } catch (_err) {
-        return sendError(res, 502, 'Gemini could not finish this paper. No exam was started; please try again.', 'AI_GENERATION_FAILED');
+      } catch (err) {
+        console.error('[Selected Chapter Exam] Gemini generation failed', err);
+        const detail = String(err && err.message ? err.message : 'Gemini request failed').slice(0, 180);
+        return sendError(res, 502, `Gemini generation failed: ${detail}. No exam was started; please try again.`, 'AI_GENERATION_FAILED');
       }
 
       if (generatedQuestions.length < 100) {
