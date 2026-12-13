@@ -2,6 +2,7 @@
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { getOptionalEnv } = require('../lib/env');
+const { checkAiRateLimit } = require('../lib/security');
 const {
   shuffleArray,
   buildProceduralMathVariants,
@@ -196,8 +197,83 @@ module.exports = withAuth(async function handler(req, res) {
     let durationSec = 120 * 60;
     let title = 'Full JMI Class 9 Mock Examination';
     let subjectId = null;
+    let chapterIds = [];
+    let questionLimitSec = null;
 
-    if (examType === 'daily_chapter' || examType === 'chapter_test') {
+    if (examType === 'selected_chapters') {
+      chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean))];
+      if (chapterIds.length === 0 || chapterIds.length > 20) {
+        return sendError(res, 400, 'Select between 1 and 20 chapters.', 'INVALID_CHAPTER_SELECTION');
+      }
+      if (!hasGemini) {
+        return sendError(res, 503, 'Gemini AI is not configured for this deployment.', 'AI_UNAVAILABLE');
+      }
+
+      const chaptersById = await db.collection('chapters').find({ id: { $in: chapterIds } }).toArray();
+      if (chaptersById.length !== chapterIds.length) {
+        return sendError(res, 400, 'One or more selected chapters are invalid.', 'INVALID_CHAPTER_SELECTION');
+      }
+      const chapterOrder = new Map(chapterIds.map((id, index) => [id, index]));
+      const selectedChapters = chaptersById.sort((a, b) => chapterOrder.get(a.id) - chapterOrder.get(b.id));
+      const sections = await db.collection('subjects')
+        .find({ id: { $in: [...new Set(selectedChapters.map((chapter) => chapter.subjectId))] } })
+        .toArray();
+      const sectionsById = new Map(sections.map((section) => [section.id, section]));
+      const limitCheck = await checkAiRateLimit(db, user.userId, 45);
+      if (!limitCheck.allowed) {
+        return sendError(res, 429, 'Hourly AI generation limit reached. Try this exam later.', 'AI_RATE_LIMITED');
+      }
+
+      const generatedQuestions = [];
+      const baseCount = Math.floor(100 / selectedChapters.length);
+      const remainder = 100 % selectedChapters.length;
+      try {
+        for (const [index, chapter] of selectedChapters.entries()) {
+          const section = sectionsById.get(chapter.subjectId);
+          if (!section) return sendError(res, 400, 'A selected chapter has no syllabus section.', 'INVALID_CHAPTER_SELECTION');
+          const targetCount = baseCount + (index < remainder ? 1 : 0);
+          const existing = await db.collection('questions').find(
+            { chapterId: chapter.id },
+            { projection: { question: 1 } }
+          ).toArray();
+          const avoidQuestions = existing.map((question) => question.question).filter(Boolean);
+          let chapterQuestions = [];
+
+          while (chapterQuestions.length < targetCount) {
+            const batchLimit = await checkAiRateLimit(db, user.userId, 45);
+            if (!batchLimit.allowed) {
+              return sendError(res, 429, 'Hourly AI generation limit reached before the paper was complete.', 'AI_RATE_LIMITED');
+            }
+            const batchCount = Math.min(25, targetCount - chapterQuestions.length);
+            const batch = await generateChapterMcqs({
+              db,
+              userId: user.userId,
+              role: user.role,
+              section,
+              chapter,
+              count: batchCount,
+              avoidQuestions: [...avoidQuestions, ...chapterQuestions.map((question) => question.question)]
+            });
+            if (batch.length === 0) break;
+            chapterQuestions = [...chapterQuestions, ...batch];
+          }
+          generatedQuestions.push(...chapterQuestions.slice(0, targetCount));
+        }
+      } catch (_err) {
+        return sendError(res, 502, 'Gemini could not finish this paper. No exam was started; please try again.', 'AI_GENERATION_FAILED');
+      }
+
+      if (generatedQuestions.length < 100) {
+        return sendError(res, 502, `Gemini generated ${generatedQuestions.length} of 100 questions. No exam was started; please try again.`, 'INCOMPLETE_AI_PAPER');
+      }
+
+      selectedQuestions = selectQuestionsWithDistribution(generatedQuestions, 100, null, new Set());
+      chapterIds = selectedChapters.map((chapter) => chapter.id);
+      questionLimitSec = 70;
+      title = `Gemini AI Chapter Exam — ${selectedChapters.length} Selected`;
+    } else if (examType === 'daily_chapter' || examType === 'chapter_test') {
       if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
       const chapter = await db.collection('chapters').findOne({ id: chapterId });
       if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
@@ -318,13 +394,17 @@ module.exports = withAuth(async function handler(req, res) {
 
     const now = new Date();
     const deadlineAt = new Date(now.getTime() + durationSec * 1000);
-    const attemptId = newAttemptId(examType === 'mock_exam' ? 'mock' : (examType === 'daily_chapter' ? 'daily' : 'ctest'));
+    const attemptPrefix = examType === 'mock_exam'
+      ? 'mock'
+      : (examType === 'daily_chapter' ? 'daily' : (examType === 'selected_chapters' ? 'selected' : 'ctest'));
+    const attemptId = newAttemptId(attemptPrefix);
 
     const frozenExam = {
       attemptId,
       userId: user.userId,
       examType,
       chapterId,
+      chapterIds,
       subjectId,
       title,
       status: 'in_progress',
@@ -334,6 +414,7 @@ module.exports = withAuth(async function handler(req, res) {
       negativeMarking: Boolean(settings.negativeMarking),
       negativeMarkValue: Number(settings.negativeMarkValue || 0),
       durationSec,
+      questionLimitSec,
       startedAt: now,
       deadlineAt,
       createdAt: now
@@ -347,12 +428,14 @@ module.exports = withAuth(async function handler(req, res) {
         attemptId: frozenExam.attemptId,
         examType: frozenExam.examType,
         chapterId: frozenExam.chapterId,
+        chapterIds: frozenExam.chapterIds,
         subjectId: frozenExam.subjectId,
         title: frozenExam.title,
         marksPerQuestion: frozenExam.marksPerQuestion,
         negativeMarking: frozenExam.negativeMarking,
         negativeMarkValue: frozenExam.negativeMarkValue,
         durationSec: frozenExam.durationSec,
+        questionLimitSec: frozenExam.questionLimitSec,
         startedAtMs: now.getTime(),
         deadlineMs: deadlineAt.getTime(),
         questions: selectedQuestions

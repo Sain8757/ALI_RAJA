@@ -18,6 +18,7 @@
   let paletteOpenMobile = false;
   let sectionNameLookup = {};
   let submittingLock = false;
+  let questionAdvanceLock = false;
 
   function stopExamTimer() {
     if (examTimer) {
@@ -173,6 +174,8 @@
       marksPerQuestion: prepared.marksPerQuestion || 1,
       negativeMarking: Boolean(prepared.negativeMarking),
       negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+      questionLimitSec: prepared.questionLimitSec || null,
+      questionDeadlines: prepared.questionDeadlines || {},
       questions: prepared.questions,
       answers: {},
       markedReview: {},
@@ -184,6 +187,79 @@
 
     await persistExam();
     enterExamSimulator(container);
+  }
+
+  async function launchSelectedChaptersExam(container, chapterIds) {
+    if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
+      throw new Error('Connect online and sign in to generate Gemini questions.');
+    }
+
+    const response = await global.ARApi.prepareExam({ examType: 'selected_chapters', chapterIds });
+    const prepared = response && response.exam;
+    if (!prepared || !Array.isArray(prepared.questions) || prepared.questions.length !== 100) {
+      throw new Error('Gemini did not return a complete 100-question paper. Please try again.');
+    }
+    await global.ARStorage.mergeQuestions(prepared.questions);
+
+    activeExam = {
+      id: prepared.attemptId,
+      attemptId: prepared.attemptId,
+      clientAttemptId: prepared.attemptId,
+      examType: prepared.examType,
+      chapterId: null,
+      chapterIds: prepared.chapterIds || chapterIds,
+      subjectId: null,
+      title: prepared.title,
+      startedAtMs: prepared.startedAtMs,
+      deadlineMs: prepared.deadlineMs,
+      durationSec: prepared.durationSec,
+      questionLimitSec: Number(prepared.questionLimitSec) || 70,
+      questionDeadlines: {},
+      marksPerQuestion: prepared.marksPerQuestion || 1,
+      negativeMarking: Boolean(prepared.negativeMarking),
+      negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+      questions: prepared.questions,
+      answers: {},
+      markedReview: {},
+      questionTimes: {},
+      currentIndex: 0,
+      lastSwitchMs: Date.now(),
+      offlinePrepared: false
+    };
+
+    ensureCurrentQuestionDeadline();
+    await persistExam();
+    enterExamSimulator(container);
+  }
+
+  function ensureCurrentQuestionDeadline() {
+    if (!activeExam || !activeExam.questionLimitSec) return false;
+    activeExam.questionDeadlines = activeExam.questionDeadlines || {};
+    const question = activeExam.questions[activeExam.currentIndex];
+    if (!question || activeExam.questionDeadlines[question.id]) return false;
+    activeExam.questionDeadlines[question.id] = Date.now() + activeExam.questionLimitSec * 1000;
+    return true;
+  }
+
+  async function advanceAfterQuestionTimeout(container) {
+    if (!activeExam || questionAdvanceLock) return;
+    const question = activeExam.questions[activeExam.currentIndex];
+    if (!question || Date.now() < activeExam.questionDeadlines?.[question.id]) return;
+
+    questionAdvanceLock = true;
+    try {
+      recordCurrentQuestionTime();
+      if (activeExam.currentIndex >= activeExam.questions.length - 1) {
+        await finalizeExamSubmission(container, true);
+        return;
+      }
+      activeExam.currentIndex++;
+      ensureCurrentQuestionDeadline();
+      await persistExam();
+      renderExamWorkspace(container);
+    } finally {
+      questionAdvanceLock = false;
+    }
   }
 
   async function renderExamView(container, options = {}) {
@@ -380,6 +456,7 @@
 
   function enterExamSimulator(container) {
     submittingLock = false;
+    ensureCurrentQuestionDeadline();
     global.document.body.classList.add('exam-mode-active');
     renderExamWorkspace(container);
 
@@ -395,6 +472,18 @@
           pill.classList.toggle('is-warning', isWarning);
           pill.classList.toggle('is-critical', isCritical);
         }
+        if (activeExam && activeExam.questionLimitSec) {
+          const question = activeExam.questions[activeExam.currentIndex];
+          const questionPill = container.querySelector('#exam-question-timer-pill');
+          const questionText = container.querySelector('#exam-question-timer-text');
+          const remaining = Math.ceil(Math.max(0, (activeExam.questionDeadlines[question.id] - Date.now()) / 1000));
+          if (questionText) questionText.textContent = global.ARTimer.formatDuration(remaining);
+          if (questionPill) {
+            questionPill.classList.toggle('is-warning', remaining <= 30);
+            questionPill.classList.toggle('is-critical', remaining <= 10);
+          }
+          if (remaining === 0) advanceAfterQuestionTimeout(container);
+        }
       },
       onExpire: () => finalizeExamSubmission(container, true)
     });
@@ -403,6 +492,7 @@
 
   function renderExamWorkspace(container) {
     if (!activeExam) return;
+    if (ensureCurrentQuestionDeadline()) persistExam();
     const esc = global.ARAnalytics.escapeHtml;
     const total = activeExam.questions.length;
     const idx = activeExam.currentIndex;
@@ -438,6 +528,12 @@
         </div>
 
         <div class="row-wrap" style="gap:10px;">
+            ${activeExam.questionLimitSec ? `
+              <div id="exam-question-timer-pill" class="exam-timer-pill" aria-live="off">
+                <span>Question:</span>
+                <span id="exam-question-timer-text">${global.ARTimer.formatDuration(Math.ceil(Math.max(0, (activeExam.questionDeadlines[q.id] - Date.now()) / 1000)))}</span>
+              </div>
+            ` : ''}
           <div id="exam-timer-pill" class="exam-timer-pill" aria-live="off">
             <span>Left:</span>
             <span id="exam-timer-text">${global.ARTimer.formatDuration(remSec)}</span>
@@ -504,6 +600,10 @@
 
     container.querySelectorAll('[data-exam-opt]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (activeExam.questionLimitSec && Date.now() >= activeExam.questionDeadlines[q.id]) {
+          await advanceAfterQuestionTimeout(container);
+          return;
+        }
         activeExam.answers[q.id] = Number(btn.getAttribute('data-exam-opt'));
         recordCurrentQuestionTime();
         await persistExam();
@@ -648,6 +748,7 @@
       clientAttemptId: exam.clientAttemptId || exam.id,
       examType: exam.examType || 'mock_exam',
       chapterId: exam.chapterId || null,
+      chapterIds: exam.chapterIds || [],
       subjectId: exam.subjectId || null,
       title: exam.title,
       startedAt: exam.startedAtMs,
@@ -668,6 +769,7 @@
       negativeMarkValue: negVal,
       timeUsedSec,
       durationSec: exam.durationSec,
+      questionLimitSec: exam.questionLimitSec || null,
       avgTimePerQuestionSec,
       items,
       rawAnswers: exam.answers,
@@ -720,6 +822,7 @@
   global.ARExamination = {
     renderExamView,
     launchPreparedChapterExam,
+    launchSelectedChaptersExam,
     stopExamTimer
   };
 })(window);

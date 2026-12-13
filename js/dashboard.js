@@ -149,6 +149,56 @@
         </button>
       </section>
 
+      <section class="card card-sky" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:16px;">
+          <div>
+            <span class="badge badge-navy">Gemini AI • Class 8</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Selected-Chapter Exam</h2>
+            <p class="action-card-desc">Choose chapters for 100 fresh AI questions, 120 minutes total, and 70 seconds per question.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="dash-open-ai-exam">Choose Chapters</button>
+        </div>
+      </section>
+
+      <dialog id="dash-ai-exam-dialog" style="width:min(760px, calc(100% - 24px));max-height:88vh;padding:0;border:1px solid var(--border-light);border-radius:8px;color:var(--text-primary);">
+        <div class="card" style="margin:0;max-height:88vh;overflow:auto;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:flex-start;gap:12px;">
+            <div>
+              <span class="badge badge-navy">Gemini AI • Class 8 level</span>
+              <h2 class="section-heading" style="margin:10px 0 4px;">Choose Exam Chapters</h2>
+              <p class="small-note">100 questions • 120 minutes • 70 seconds per question. Select up to 20 chapters.</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="dash-close-ai-exam" aria-label="Close chapter selection">Close</button>
+          </div>
+          <div class="form-field" style="margin:14px 0;">
+            <label class="form-label" for="dash-ai-chapter-search">Search chapters</label>
+            <input id="dash-ai-chapter-search" class="input" type="search" placeholder="Type a chapter or subject name">
+          </div>
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+            <span class="small-note" id="dash-ai-selected-count" aria-live="polite">0 chapters selected</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="dash-ai-select-visible">Select visible</button>
+          </div>
+          <div id="dash-ai-chapter-list" style="max-height:42vh;overflow:auto;border:1px solid var(--border-light);border-radius:6px;padding:8px;">
+            ${subjects.map((subject) => `
+              <details data-ai-subject="${esc(subject.name)}" style="padding:8px;border-bottom:1px solid var(--border-light);">
+                <summary style="cursor:pointer;font-weight:700;">${esc(subject.name)} <span class="small-note">(${(subject.chapters || []).length})</span></summary>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 12px;padding:8px 0 0;">
+                  ${(subject.chapters || []).map((chapter) => `
+                    <label data-ai-chapter-label="${esc(`${subject.name} ${chapter.title}`.toLowerCase())}" style="display:flex;align-items:flex-start;gap:8px;padding:6px;cursor:pointer;">
+                      <input type="checkbox" data-ai-chapter value="${esc(chapter.id)}" style="margin-top:3px;">
+                      <span>${esc(chapter.title)}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </details>
+            `).join('')}
+          </div>
+          <div class="row-wrap" style="justify-content:flex-end;margin-top:16px;">
+            <button type="button" class="btn btn-primary btn-lg" id="dash-start-ai-exam" disabled>Generate Paper &amp; Start</button>
+          </div>
+        </div>
+      </dialog>
+
       ${wod ? `
         <section class="card card-sky" style="margin-bottom:20px;">
           <div class="row-wrap" style="justify-content:space-between;">
@@ -208,6 +258,62 @@
 
     container.querySelector('#dash-vocab-btn')?.addEventListener('click', () => {
       global.ARApp.navigate('vocab');
+    });
+
+    const aiExamDialog = container.querySelector('#dash-ai-exam-dialog');
+    const aiChapterChecks = [...container.querySelectorAll('[data-ai-chapter]')];
+    const aiSelectedCount = container.querySelector('#dash-ai-selected-count');
+    const aiStartButton = container.querySelector('#dash-start-ai-exam');
+    const updateAiSelection = () => {
+      const selectedCount = aiChapterChecks.filter((checkbox) => checkbox.checked).length;
+      aiSelectedCount.textContent = `${selectedCount} chapter${selectedCount === 1 ? '' : 's'} selected`;
+      aiStartButton.disabled = selectedCount === 0 || selectedCount > 20;
+    };
+
+    container.querySelector('#dash-open-ai-exam')?.addEventListener('click', () => aiExamDialog.showModal());
+    container.querySelector('#dash-close-ai-exam')?.addEventListener('click', () => aiExamDialog.close());
+    container.querySelector('#dash-ai-chapter-search')?.addEventListener('input', (event) => {
+      const term = event.target.value.trim().toLowerCase();
+      container.querySelectorAll('[data-ai-chapter-label]').forEach((label) => {
+        label.hidden = !label.getAttribute('data-ai-chapter-label').includes(term);
+      });
+      container.querySelectorAll('[data-ai-subject]').forEach((details) => {
+        const hasVisibleChapter = [...details.querySelectorAll('[data-ai-chapter-label]')].some((label) => !label.hidden);
+        details.hidden = term.length > 0 && !hasVisibleChapter;
+        if (term.length > 0 && hasVisibleChapter) details.open = true;
+      });
+    });
+    container.querySelector('#dash-ai-select-visible')?.addEventListener('click', () => {
+      const visibleUnchecked = aiChapterChecks.filter((checkbox) => !checkbox.checked && !checkbox.closest('label').hidden);
+      const capacity = 20 - aiChapterChecks.filter((checkbox) => checkbox.checked).length;
+      visibleUnchecked.slice(0, Math.max(0, capacity)).forEach((checkbox) => { checkbox.checked = true; });
+      updateAiSelection();
+    });
+    aiChapterChecks.forEach((checkbox) => checkbox.addEventListener('change', () => {
+      if (checkbox.checked && aiChapterChecks.filter((item) => item.checked).length > 20) {
+        checkbox.checked = false;
+        global.ARApp.showToast('Select no more than 20 chapters.', 'warning');
+      }
+      updateAiSelection();
+    }));
+    aiStartButton?.addEventListener('click', async () => {
+      if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
+        global.ARApp.showToast('Connect online and sign in to generate Gemini questions.', 'warning');
+        return;
+      }
+      const chapterIds = aiChapterChecks.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
+      aiStartButton.disabled = true;
+      aiStartButton.textContent = 'Generating 100 questions...';
+      try {
+        aiExamDialog.close();
+        await global.ARExamination.launchSelectedChaptersExam(container, chapterIds);
+      } catch (error) {
+        aiExamDialog.showModal();
+        global.ARApp.showToast(error.message || 'Could not generate the exam paper.', 'error');
+        updateAiSelection();
+      } finally {
+        aiStartButton.textContent = 'Generate Paper & Start';
+      }
     });
 
     container.querySelectorAll('[data-nav]').forEach((btn) => {
