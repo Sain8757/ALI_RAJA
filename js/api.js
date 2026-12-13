@@ -1,0 +1,93 @@
+/* =========================================================
+   ALI RAJA | api.js
+   Authenticated API Client with CSRF protection, offline
+   detection, and clean error reporting.
+   ========================================================= */
+
+(function (global) {
+  'use strict';
+
+  let csrfToken = null;
+
+  function setCsrfToken(token) {
+    csrfToken = token || null;
+  }
+
+  function getCsrfToken() {
+    return csrfToken;
+  }
+
+  async function request(url, options = {}) {
+    if (!navigator.onLine) {
+      const err = new Error('You are currently offline. Internet connection is required for this action.');
+      err.code = 'OFFLINE';
+      throw err;
+    }
+
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
+    };
+    if (method !== 'GET' && method !== 'HEAD' && csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken;
+    }
+
+    let response;
+    try {
+      response = await fetch(url, {
+        method,
+        credentials: 'same-origin',
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined
+      });
+    } catch (_networkErr) {
+      const err = new Error('Network unavailable. Saved locally where supported.');
+      err.code = 'NETWORK_ERROR';
+      throw err;
+    }
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (_parseErr) {
+      payload = null;
+    }
+
+    if (!response.ok || (payload && payload.ok === false)) {
+      const message = (payload && payload.error) || `Request failed (${response.status})`;
+      const err = new Error(message);
+      err.status = response.status;
+      err.code = (payload && payload.code) || 'API_ERROR';
+      if (response.status === 401 && typeof global.ARAuth?.onUnauthorized === 'function') {
+        global.ARAuth.onUnauthorized();
+      }
+      throw err;
+    }
+
+    return payload;
+  }
+
+  global.ARApi = {
+    setCsrfToken,
+    getCsrfToken,
+    getHealth: () => request('/api/health'),
+    getBootstrapStatus: () => request('/api/bootstrap'),
+    runBootstrap: (body) => request('/api/bootstrap', { method: 'POST', body }),
+    getSession: () => request('/api/auth'),
+    login: (username, password) => request('/api/auth?action=login', { method: 'POST', body: { username, password } }),
+    logout: () => request('/api/auth?action=logout', { method: 'POST', body: {} }),
+    fetchBootstrapData: () => request('/api/data?resource=bootstrap'),
+    fetchChapterDetail: (chapterId) => request(`/api/data?resource=chapter&chapterId=${encodeURIComponent(chapterId)}`),
+    saveChapterState: (payload) => request('/api/data?resource=chapterState', { method: 'POST', body: payload }),
+    updateVocabularyFlag: (wordId, action) => request('/api/data?resource=vocabulary', { method: 'POST', body: { wordId, action } }),
+    updateMistake: (payload) => request('/api/data?resource=mistake', { method: 'POST', body: payload }),
+    saveQuestions: (questions) => request('/api/data?resource=question', { method: 'POST', body: { questions } }),
+    aiRequest: (body) => request('/api/ai', { method: 'POST', body }),
+    prepareExam: (body) => request('/api/exams?action=prepare', { method: 'POST', body }),
+    submitExam: (body) => request('/api/exams?action=submit', { method: 'POST', body }),
+    syncEvents: (events) => request('/api/sync', { method: 'POST', body: { events } }),
+    getParentOverview: () => request('/api/parent'),
+    parentAction: (action, body) => request(`/api/parent?action=${encodeURIComponent(action)}`, { method: 'POST', body })
+  };
+})(window);

@@ -1,26 +1,23 @@
 /* =========================================================
    ALI RAJA | practice.js
    10 Independent Sections (110 Exact Chapters/Topics)
-   Dedicated Chapter Page per chapter with 5 Tabs:
-   Notes | Important Concepts | MCQ Practice | Chapter Test | Revision
+   5 Independent Chapter Sections:
+   1. AI Notes | 2. Daily MCQ Exam | 3. Chapter Test |
+   4. Revision & Mistakes | 5. Vocabulary Builder
    ========================================================= */
 
 (function (global) {
   'use strict';
 
   const LETTERS = ['A', 'B', 'C', 'D'];
-  const CHAPTER_TEST_QUESTION_COUNT = 20;
   const PRACTICE_BATCH_SIZE = 20;
   const TARGET_ROTATION_POOL_SIZE = 500;
   let activeSession = null;
-  let activeChapterTest = null;
   let currentSectionFilter = 'all';
   let currentChapterSearch = '';
 
   function syllabusBadge(status) {
-    if (status === 'verified_official') {
-      return '<span class="badge badge-success">Verified JMI Syllabus</span>';
-    }
+    if (status === 'verified_official') return '<span class="badge badge-success">Verified JMI Syllabus</span>';
     return '<span class="badge badge-sky">Reference Book Syllabus</span>';
   }
 
@@ -33,12 +30,12 @@
 
   function difficultyBadge(diff) {
     if (diff === 'Easy') return '<span class="badge badge-success">Easy</span>';
-    if (diff === 'Difficult') return '<span class="badge badge-warning">Difficult</span>';
+    if (diff === 'Hard' || diff === 'Difficult') return '<span class="badge badge-warning">Hard</span>';
     return '<span class="badge badge-navy">Moderate</span>';
   }
 
   function revisionBadge(status) {
-    if (status === 'Revised' || status === 'Completed') return `<span class="badge badge-success">${status}</span>`;
+    if (status === 'Completed' || status === 'Revised') return `<span class="badge badge-success">${status}</span>`;
     if (status === 'Weak — Needs Revision') return '<span class="badge badge-danger">Weak — Needs Revision</span>';
     if (status === 'In Progress') return '<span class="badge badge-sky">In Progress</span>';
     return '<span class="badge badge-neutral">Not Started</span>';
@@ -46,62 +43,50 @@
 
   function getChapterFullPool(chapterId, subjectId, curatedQuestions) {
     if (global.ARGenerator && typeof global.ARGenerator.buildChapterRotationalPool === 'function') {
-      return global.ARGenerator.buildChapterRotationalPool(
-        chapterId,
-        subjectId,
-        curatedQuestions,
-        TARGET_ROTATION_POOL_SIZE
-      );
+      return global.ARGenerator.buildChapterRotationalPool(chapterId, subjectId, curatedQuestions, TARGET_ROTATION_POOL_SIZE);
     }
-    return (curatedQuestions || []).filter((q) => q.chapter === chapterId);
+    return (curatedQuestions || []).filter((q) => (q.chapter || q.chapterId) === chapterId);
   }
 
   function shuffleArray(items) {
     const shuffled = [...items];
-    for (let index = shuffled.length - 1; index > 0; index--) {
-      const swapIndex = Math.floor(Math.random() * (index + 1));
-      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     return shuffled;
   }
 
   async function renderSubjectsAndChapters(container, options = {}) {
-    const mode = options.mode || 'practice';
+    const mode = options.mode || 'learn';
     if (options.subjectFilter) currentSectionFilter = options.subjectFilter;
 
     if (options.chapterId) {
       if (options.customQuestions) {
-        await startChapterPractice(container, options.chapterId, options.difficulty || 'All', options.customQuestions, options.customTitle);
+        await startChapterPractice(container, options.chapterId, options.difficulty || 'All', options.customQuestions, options.customTitle, options.onReassessComplete);
         return;
       }
-      await renderChapterPage(container, options.chapterId, options.tab || (mode === 'practice' ? 'practice' : 'notes'));
+      await renderChapterPage(container, options.chapterId, options.tab || 'notes');
       return;
     }
 
-    const [subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests] = await Promise.all([
+    const [subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams] = await Promise.all([
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
       global.ARStorage.getAllAttempts(),
       global.ARStorage.getAllMockResults(),
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllChapterStates(),
-      global.ARStorage.getChapterTestResults()
+      global.ARStorage.getChapterTestResults(),
+      global.ARStorage.getDailyChapterExamResults()
     ]);
 
     const stats = global.ARAnalytics.buildChapterAndSubjectStats({
-      subjects,
-      questions,
-      attempts,
-      mockExams,
-      mistakes,
-      chapterStates,
-      chapterTests
+      subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams
     });
 
     const esc = global.ARAnalytics.escapeHtml;
-    const filteredSections = currentSectionFilter === 'all'
-      ? subjects
-      : subjects.filter((s) => s.id === currentSectionFilter);
+    const filteredSections = currentSectionFilter === 'all' ? subjects : subjects.filter((s) => s.id === currentSectionFilter);
 
     const tabsHtml = `
       <div class="subject-tabs" role="tablist" aria-label="Filter by Independent Section">
@@ -119,22 +104,12 @@
     const sectionsHtml = filteredSections.map((sub) => {
       const subStat = stats.subjectStats.find((st) => st.id === sub.id) || { completedChapters: 0, totalChapters: (sub.chapters || []).length };
       const qTerm = currentChapterSearch.trim().toLowerCase();
-      const visibleChapters = (sub.chapters || []).filter((ch) => {
-        if (!qTerm) return true;
-        return `${ch.bookCode || ''} ${ch.title} ${ch.pages || ''}`.toLowerCase().includes(qTerm);
-      });
-
+      const visibleChapters = (sub.chapters || []).filter((ch) => !qTerm || `${ch.bookCode || ''} ${ch.title} ${ch.pages || ''}`.toLowerCase().includes(qTerm));
       if (visibleChapters.length === 0) return '';
 
       const chaptersHtml = visibleChapters.map((ch) => {
         const chStat = stats.chapterStats[ch.id] || {
-          totalQuestionsInBank: 0,
-          uniquePracticed: 0,
-          attemptsCount: 0,
-          accuracy: 0,
-          progressPct: 0,
-          revisionStatus: 'Not Started',
-          testsCount: 0
+          totalQuestionsInBank: 0, attemptsCount: 0, accuracy: 0, progressPct: 0, revisionStatus: 'Not Started', sectionsCompletedCount: 0
         };
         return `
           <article class="card chapter-card">
@@ -156,8 +131,7 @@
             <div class="row-wrap" style="gap:6px;">
               ${syllabusBadge(ch.syllabusStatus)}
               ${importanceBadge(ch.examImportance)}
-              <span class="badge badge-neutral">${chStat.totalQuestionsInBank} MCQs</span>
-              ${chStat.testsCount > 0 ? `<span class="badge badge-sky">${chStat.testsCount} Test(s)</span>` : ''}
+              <span class="badge badge-neutral">${chStat.sectionsCompletedCount}/5 Sections</span>
             </div>
 
             <div>
@@ -170,16 +144,10 @@
               </div>
             </div>
 
-            <div class="row-wrap" style="margin-top:auto;padding-top:4px;">
-              <button type="button" class="btn btn-primary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="notes">
-                Open Chapter Page
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="practice" ${chStat.totalQuestionsInBank === 0 ? 'disabled' : ''}>
-                Practice MCQs
-              </button>
-              <button type="button" class="btn btn-subtle btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="test" ${chStat.totalQuestionsInBank === 0 ? 'disabled' : ''}>
-                Chapter Test
-              </button>
+            <div class="row-wrap" style="margin-top:auto;padding-top:4px;gap:6px;">
+              <button type="button" class="btn btn-primary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="notes">Open Chapter</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="daily_mcq">Daily MCQ</button>
+              <button type="button" class="btn btn-subtle btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="test">Test</button>
             </div>
           </article>
         `;
@@ -191,9 +159,7 @@
             <span>${esc(sub.bookHeading || sub.name)}</span>
             <span class="badge badge-navy">${subStat.completedChapters}/${subStat.totalChapters} Done</span>
           </div>
-          <div class="grid-2">
-            ${chaptersHtml}
-          </div>
+          <div class="grid-2">${chaptersHtml}</div>
         </section>
       `;
     }).join('');
@@ -201,16 +167,10 @@
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">${mode === 'learn' ? 'Master Syllabus — 10 Independent Sections' : 'Chapter-wise Practice & Chapter Tests'}</h1>
-          <p class="page-subtitle">Meer Academic Press JMI & AMU Entrance Guide 2027–28 (${stats.totalChapters} exact chapters/topics preserved independently).</p>
+          <h1 class="page-title">${mode === 'learn' ? 'Learn — 10 Syllabus Sections (110 Units)' : 'Chapter Practice & Tests'}</h1>
+          <p class="page-subtitle">Meer Academic Press JMI &amp; AMU Entrance Guide 2027–28 (Old &amp; New NCERT strictly separate).</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" data-back-dash>&larr; Dashboard</button>
-      </div>
-
-      <div class="notice-banner" style="margin-bottom:16px;">
-        <div>
-          <strong>Reference Syllabus Notice:</strong> These 10 sections and ${stats.totalChapters} chapters follow the supplied Meer Academic Press Entrance Guide 2027–28 (Old NCERT and New NCERT kept strictly separate). They are a reference syllabus, not proof of the official JMI 2027 exam syllabus. Exam weightage/frequency stays <em>Unverified</em> until confirmed from official previous-year papers in <strong>Admin</strong>.
-        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-back-dash>&larr; Home</button>
       </div>
 
       <div class="row-wrap" style="justify-content:space-between;margin-bottom:14px;">
@@ -227,19 +187,15 @@
       currentChapterSearch = e.target.value;
       renderSubjectsAndChapters(container, { mode });
     });
-
     container.querySelectorAll('[data-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         currentSectionFilter = btn.getAttribute('data-sub');
         renderSubjectsAndChapters(container, { mode });
       });
     });
-
     container.querySelectorAll('[data-open-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const chId = btn.getAttribute('data-open-chapter');
-        const tab = btn.getAttribute('data-open-tab') || 'notes';
-        renderChapterPage(container, chId, tab);
+        renderChapterPage(container, btn.getAttribute('data-open-chapter'), btn.getAttribute('data-open-tab') || 'notes');
       });
     });
   }
@@ -254,7 +210,19 @@
   }
 
   async function renderChapterPage(container, chapterId, activeTab = 'notes') {
-    const [{ section, chapter, subjects }, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, questionRotation, practiceRotation] = await Promise.all([
+    const [
+      { section, chapter, subjects },
+      questions,
+      attempts,
+      mockExams,
+      mistakes,
+      chapterStates,
+      chapterTests,
+      dailyChapterExams,
+      aiNotesDoc,
+      glossaryWords,
+      practiceRotation
+    ] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
       global.ARStorage.getAllAttempts(),
@@ -262,7 +230,9 @@
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllChapterStates(),
       global.ARStorage.getChapterTestResults(chapterId),
-      global.ARStorage.getChapterQuestionRotation(chapterId),
+      global.ARStorage.getDailyChapterExamResults(chapterId),
+      global.ARStorage.getDownloadedAiNotes(chapterId),
+      global.ARStorage.getAllVocabulary(chapterId),
       global.ARStorage.getChapterPracticeRotation(chapterId)
     ]);
 
@@ -271,31 +241,19 @@
       return renderSubjectsAndChapters(container, { mode: 'learn' });
     }
 
+    // Record lastVisitedAt without marking chapter completed
+    await global.ARStorage.saveChapterState(chapterId, { lastVisitedAt: Date.now() });
+    const refreshedStates = await global.ARStorage.getAllChapterStates();
+
     const stats = global.ARAnalytics.buildChapterAndSubjectStats({
-      subjects,
-      questions,
-      attempts,
-      mockExams,
-      mistakes,
-      chapterStates,
-      chapterTests
+      subjects, questions, attempts, mockExams, mistakes, chapterStates: refreshedStates, chapterTests, dailyChapterExams
     });
 
     const chStat = stats.chapterStats[chapterId];
-    const curatedQuestions = questions.filter((q) => q.chapter === chapterId);
+    const curatedQuestions = questions.filter((q) => (q.chapter || q.chapterId) === chapterId);
     const chQuestions = getChapterFullPool(chapterId, section.id, curatedQuestions);
-    const currentQuestionIds = new Set(chQuestions.map((q) => q.id));
-    const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
-    const unseenQuestionCount = chQuestions.length - usedQuestionIds.size;
-    const usedPracticeIds = new Set((practiceRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
-    const unseenPracticeCount = chQuestions.length - usedPracticeIds.size;
     const chMistakes = mistakes.filter((m) => m.chapter === chapterId);
-    const chState = chapterStates[chapterId] || {
-      notesRead: false,
-      conceptsReviewed: false,
-      revisionMarked: false,
-      customNotes: ''
-    };
+    const chState = refreshedStates[chapterId] || {};
     const esc = global.ARAnalytics.escapeHtml;
 
     const sectionChapters = section.chapters || [];
@@ -314,12 +272,13 @@
           </div>
           <h1 class="page-title">${esc(chapter.title)}</h1>
           <p class="page-subtitle">
-            Completion: <strong>${chStat.progressPct}%</strong> •
+            Sections Completed: <strong>${chStat.sectionsCompletedCount}/5 (${chStat.progressPct}%)</strong> •
             Accuracy: <strong>${chStat.attemptsCount > 0 ? chStat.accuracy + '%' : '—'}</strong> •
-            Status: <strong>${esc(chStat.revisionStatus)}</strong>
+            ${esc(chStat.revisionStatus)}
           </p>
         </div>
-        <div class="row-wrap">
+        <div class="row-wrap" style="gap:8px;">
+          <button type="button" class="btn btn-sky btn-sm" id="cp-buddy-btn">Ask AI Buddy</button>
           <button type="button" class="btn btn-secondary btn-sm" id="cp-back-section">&larr; ${esc(section.shortName || section.name)}</button>
         </div>
       </div>
@@ -328,23 +287,29 @@
         <div class="progress-fill" style="width:${chStat.progressPct}%;"></div>
       </div>
 
-      <div class="chapter-tabs" role="tablist" aria-label="Chapter Sections">
-        <button type="button" class="chapter-tab-btn ${activeTab === 'notes' ? 'active' : ''}" data-cp-tab="notes">1. Notes</button>
-        <button type="button" class="chapter-tab-btn ${activeTab === 'concepts' ? 'active' : ''}" data-cp-tab="concepts">2. Important Concepts</button>
-        <button type="button" class="chapter-tab-btn ${activeTab === 'practice' ? 'active' : ''}" data-cp-tab="practice">3. MCQ Practice (${chQuestions.length})</button>
-        <button type="button" class="chapter-tab-btn ${activeTab === 'test' ? 'active' : ''}" data-cp-tab="test">4. Chapter Test</button>
-        <button type="button" class="chapter-tab-btn ${activeTab === 'revision' ? 'active' : ''}" data-cp-tab="revision">5. Revision</button>
+      <div class="chapter-tabs" role="tablist" aria-label="Chapter 5 Sections">
+        <button type="button" class="chapter-tab-btn ${activeTab === 'notes' ? 'active' : ''}" data-cp-tab="notes">
+          ${chStat.aiNotesDone ? '✓ ' : ''}1. AI Notes
+        </button>
+        <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
+          ${chStat.dailyMcqDone ? '✓ ' : ''}2. Daily MCQ Exam
+        </button>
+        <button type="button" class="chapter-tab-btn ${activeTab === 'test' ? 'active' : ''}" data-cp-tab="test">
+          ${chStat.chapterTestDone ? '✓ ' : ''}3. Chapter Test
+        </button>
+        <button type="button" class="chapter-tab-btn ${activeTab === 'revision' ? 'active' : ''}" data-cp-tab="revision">
+          ${chStat.revisionDone ? '✓ ' : ''}4. Revision &amp; Mistakes
+        </button>
+        <button type="button" class="chapter-tab-btn ${activeTab === 'vocab' ? 'active' : ''}" data-cp-tab="vocab">
+          ${chStat.vocabDone ? '✓ ' : ''}5. Vocabulary (${glossaryWords.length})
+        </button>
       </div>
 
       <div id="cp-tab-panel"></div>
 
       <div class="row-wrap" style="justify-content:space-between;margin-top:20px;">
-        ${prevChapter
-          ? `<button type="button" class="btn btn-secondary btn-sm" data-jump-ch="${esc(prevChapter.id)}">&larr; ${esc(prevChapter.title)}</button>`
-          : '<span></span>'}
-        ${nextChapter
-          ? `<button type="button" class="btn btn-secondary btn-sm" data-jump-ch="${esc(nextChapter.id)}">${esc(nextChapter.title)} &rarr;</button>`
-          : '<span></span>'}
+        ${prevChapter ? `<button type="button" class="btn btn-secondary btn-sm" data-jump-ch="${esc(prevChapter.id)}">&larr; ${esc(prevChapter.title)}</button>` : '<span></span>'}
+        ${nextChapter ? `<button type="button" class="btn btn-secondary btn-sm" data-jump-ch="${esc(nextChapter.id)}">${esc(nextChapter.title)} &rarr;</button>` : '<span></span>'}
       </div>
     `;
 
@@ -352,54 +317,160 @@
       currentSectionFilter = section.id;
       renderSubjectsAndChapters(container, { mode: 'learn', subjectFilter: section.id });
     });
-
-    container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        renderChapterPage(container, chapterId, btn.getAttribute('data-cp-tab'));
-      });
+    container.querySelector('#cp-buddy-btn').addEventListener('click', () => {
+      global.ARStudyBuddy.openStudyBuddy({ chapter });
     });
-
+    container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => renderChapterPage(container, chapterId, btn.getAttribute('data-cp-tab')));
+    });
     container.querySelectorAll('[data-jump-ch]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        renderChapterPage(container, btn.getAttribute('data-jump-ch'), activeTab);
-      });
+      btn.addEventListener('click', () => renderChapterPage(container, btn.getAttribute('data-jump-ch'), activeTab));
     });
 
     const panel = container.querySelector('#cp-tab-panel');
     if (activeTab === 'notes') {
-      renderNotesTab(panel, container, chapter, chState);
-    } else if (activeTab === 'concepts') {
-      renderConceptsTab(panel, container, chapter, chState);
-    } else if (activeTab === 'practice') {
-      renderPracticeLauncherTab(panel, container, section, chapter, chQuestions, practiceRotation, unseenPracticeCount);
+      renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions);
+    } else if (activeTab === 'daily_mcq') {
+      renderDailyMcqExamTab(panel, container, section, chapter, chQuestions, dailyChapterExams, practiceRotation);
     } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory, questionRotation, unseenQuestionCount);
-    } else {
+      renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory);
+    } else if (activeTab === 'revision') {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
+    } else {
+      global.ARVocab.renderChapterVocabTab(panel, container, chapter, chState, () => renderChapterPage(container, chapterId, 'vocab'));
     }
   }
 
-  function renderNotesTab(panel, rootContainer, chapter, chState) {
+  function renderAiNotesTab(panel, rootContainer, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions) {
     const esc = global.ARAnalytics.escapeHtml;
+    const linkify = (txt) => (global.ARVocab ? global.ARVocab.linkifyText(txt, glossaryWords) : esc(txt));
+    const c = aiNotesDoc && aiNotesDoc.content ? aiNotesDoc.content : null;
+
     panel.innerHTML = `
       <div class="stack">
-        <div class="card">
+        <div class="card card-sky">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <h2 class="section-heading" style="margin:0;">Chapter Notes</h2>
-            ${syllabusBadge(chapter.syllabusStatus)}
-          </div>
-          <p style="margin:0 0 12px;color:var(--text-secondary);">${esc(chapter.notes || chapter.introduction)}</p>
-          <div class="row-wrap" style="justify-content:space-between;padding-top:12px;border-top:1px solid var(--border-light);">
-            <span class="small-note">Book Reference: <strong>${esc(chapter.bookCode || '')}</strong> ${chapter.pages ? `(Pages ${esc(chapter.pages)})` : ''}</span>
-            <button type="button" class="btn ${chState.notesRead ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-notes">
-              ${chState.notesRead ? '✓ Notes Read' : 'Mark Notes as Read'}
-            </button>
+            <div>
+              <h2 class="section-heading" style="margin:0;">Gemini AI Teacher &amp; Reference Notes</h2>
+              <p class="small-note" style="margin:4px 0 0;">
+                ${c ? 'Saved offline on this device. Tap highlighted words for English &amp; Hindi meanings.' : 'Generate comprehensive notes, Hindi explanations, formulas, and examples with Gemini AI.'}
+              </p>
+            </div>
+            <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-primary btn-sm" id="cp-gen-ai-notes" ${!navigator.onLine ? 'disabled' : ''}>
+                ${!navigator.onLine ? 'Offline (AI Needs Internet)' : (c ? 'Refresh AI Notes' : 'Generate AI Notes')}
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="cp-download-offline">
+                ${aiNotesDoc?.downloadedOffline ? '✓ Saved Offline' : 'Save Offline'}
+              </button>
+              <button type="button" class="btn ${chState.aiNotesDone || chState.notesRead ? 'btn-success' : 'btn-subtle'} btn-sm" id="cp-toggle-notes">
+                ${chState.aiNotesDone || chState.notesRead ? '✓ Notes Complete' : 'Mark Notes Complete'}
+              </button>
+            </div>
           </div>
         </div>
 
+        <div class="card">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+            <h3 style="margin:0;color:var(--navy-900);">Textbook Summary (${esc(chapter.bookCode || '')} ${chapter.pages ? `pp. ${esc(chapter.pages)}` : ''})</h3>
+            ${syllabusBadge(chapter.syllabusStatus)}
+          </div>
+          <p style="margin:0 0 10px;color:var(--text-secondary);">${linkify(chapter.notes || chapter.introduction)}</p>
+          ${(chapter.importantConcepts || []).length > 0 ? `
+            <ul class="concept-list" style="margin:0;">
+              ${chapter.importantConcepts.map((pt) => `<li>${linkify(pt)}</li>`).join('')}
+            </ul>
+          ` : ''}
+        </div>
+
+        ${c ? `
+          <div class="card">
+            <h3 style="margin:0 0 8px;color:var(--navy-900);">Short Notes</h3>
+            <p style="margin:0;">${linkify(c.shortNotes)}</p>
+          </div>
+
+          ${(c.detailedNotes || []).length > 0 ? `
+            <div class="card">
+              <h3 style="margin:0 0 8px;color:var(--navy-900);">Detailed Explanation</h3>
+              ${c.detailedNotes.map((p) => `<p style="margin:0 0 10px;">${linkify(p)}</p>`).join('')}
+            </div>
+          ` : ''}
+
+          <div class="grid-2">
+            ${(c.bulletPoints || []).length > 0 ? `
+              <div class="card">
+                <h3 style="margin:0 0 8px;color:var(--navy-900);">Bullet-Point Key Notes</h3>
+                <ul class="concept-list" style="margin:0;">${c.bulletPoints.map((b) => `<li>${linkify(b)}</li>`).join('')}</ul>
+              </div>
+            ` : ''}
+
+            ${(c.easyHindiExplanation || []).length > 0 ? `
+              <div class="card card-sky">
+                <h3 style="margin:0 0 8px;color:var(--navy-900);">Easy Hindi Explanation (आसान हिंदी में)</h3>
+                <ul class="concept-list" style="margin:0;">${c.easyHindiExplanation.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+              </div>
+            ` : ''}
+          </div>
+
+          ${(c.importantDefinitions || []).length > 0 ? `
+            <div class="card">
+              <h3 style="margin:0 0 8px;color:var(--navy-900);">Important Definitions</h3>
+              <div class="stack" style="gap:8px;">
+                ${c.importantDefinitions.map((d) => `
+                  <div class="card card-compact"><strong>${esc(d.term)}:</strong> ${linkify(d.definition)}</div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${(c.formulas || []).length > 0 ? `
+            <div class="card">
+              <h3 style="margin:0 0 8px;color:var(--navy-900);">Formulas &amp; Rules</h3>
+              <div class="stack" style="gap:8px;">
+                ${c.formulas.map((f) => `
+                  <div class="card card-compact">
+                    <strong>${esc(f.name)}:</strong> <code>${esc(f.formula)}</code>
+                    <div class="small-note" style="margin-top:4px;">${esc(f.explanation)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${(c.examples || []).length > 0 ? `
+            <div class="card">
+              <h3 style="margin:0 0 8px;color:var(--navy-900);">Solved Examples</h3>
+              <div class="stack" style="gap:10px;">
+                ${c.examples.map((ex) => `
+                  <div class="card card-compact">
+                    <strong>${esc(ex.title)}</strong>
+                    <div style="margin:4px 0;"><em>Q:</em> ${esc(ex.problem)}</div>
+                    <div class="small-note"><em>Solution:</em> ${esc(ex.solution)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="grid-2">
+            ${(c.examOrientedPoints || []).length > 0 ? `
+              <div class="card">
+                <h3 style="margin:0 0 8px;color:var(--navy-900);">Exam-Oriented Points</h3>
+                <ul class="concept-list" style="margin:0;">${c.examOrientedPoints.map((p) => `<li>${linkify(p)}</li>`).join('')}</ul>
+              </div>
+            ` : ''}
+            ${(c.lastMinuteRevision || []).length > 0 ? `
+              <div class="card card-sky">
+                <h3 style="margin:0 0 8px;color:var(--navy-900);">Last-Minute Revision</h3>
+                <ul class="concept-list" style="margin:0;">${c.lastMinuteRevision.map((r) => `<li>${linkify(r)}</li>`).join('')}</ul>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
         <div class="card card-sky">
-          <h2 class="section-heading">My Personal Notes (Saved Locally)</h2>
-          <textarea id="cp-custom-notes" class="textarea" placeholder="Write key formulas, shortcuts, or doubts from your Meer Academic Press book here...">${esc(chState.customNotes || '')}</textarea>
+          <h3 style="margin:0 0 8px;color:var(--navy-900);">My Personal Notes (Saved Offline &amp; Cloud Synced)</h3>
+          <textarea id="cp-custom-notes" class="textarea" placeholder="Write shortcuts, formulas, or book highlights here...">${esc(chState.customNotes || '')}</textarea>
           <div class="row-wrap" style="margin-top:10px;justify-content:flex-end;">
             <button type="button" class="btn btn-primary btn-sm" id="cp-save-notes">Save Personal Notes</button>
           </div>
@@ -407,112 +478,180 @@
       </div>
     `;
 
+    if (global.ARVocab) global.ARVocab.bindGlossaryTaps(panel, glossaryWords);
+
     panel.querySelector('#cp-toggle-notes').addEventListener('click', async () => {
-      await global.ARStorage.saveChapterState(chapter.id, { notesRead: !chState.notesRead });
-      global.ARApp.showToast(!chState.notesRead ? 'Notes marked as read!' : 'Notes unmarked.', 'success');
+      const next = !(chState.aiNotesDone || chState.notesRead);
+      await global.ARStorage.saveChapterState(chapter.id, { aiNotesDone: next, notesRead: next });
+      global.ARApp.showToast(next ? 'AI Notes marked complete!' : 'AI Notes unmarked.', 'success');
       renderChapterPage(rootContainer, chapter.id, 'notes');
     });
 
     panel.querySelector('#cp-save-notes').addEventListener('click', async () => {
       const val = panel.querySelector('#cp-custom-notes').value;
-      await global.ARStorage.saveChapterState(chapter.id, { customNotes: val, notesRead: true });
+      await global.ARStorage.saveChapterState(chapter.id, { customNotes: val });
       global.ARApp.showToast('Personal notes saved!', 'success');
+    });
+
+    panel.querySelector('#cp-download-offline').addEventListener('click', async () => {
+      if (aiNotesDoc) {
+        await global.ARStorage.saveDownloadedAiNotes(chapter.id, aiNotesDoc);
+      } else {
+        await global.ARStorage.saveDownloadedAiNotes(chapter.id, {
+          id: `localnotes_${chapter.id}`,
+          chapterId: chapter.id,
+          subjectId: section.id,
+          content: {
+            shortNotes: chapter.notes || chapter.introduction || '',
+            bulletPoints: chapter.importantConcepts || []
+          }
+        });
+      }
+      if (chQuestions.length > 0) await global.ARStorage.mergeQuestions(chQuestions.slice(0, 100));
+      global.ARApp.showToast('Chapter notes & questions cached for offline study!', 'success');
       renderChapterPage(rootContainer, chapter.id, 'notes');
     });
-  }
 
-  function renderConceptsTab(panel, rootContainer, chapter, chState) {
-    const esc = global.ARAnalytics.escapeHtml;
-    panel.innerHTML = `
-      <div class="card card-sky">
-        <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-          <h2 class="section-heading" style="margin:0;">Important Concepts & Takeaways</h2>
-          <button type="button" class="btn ${chState.conceptsReviewed ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-concepts">
-            ${chState.conceptsReviewed ? '✓ Concepts Reviewed' : 'Mark Concepts Reviewed'}
-          </button>
-        </div>
-        <ul class="concept-list">
-          ${(chapter.importantConcepts || []).map((c) => `<li>${esc(c)}</li>`).join('')}
-        </ul>
-      </div>
-    `;
-
-    panel.querySelector('#cp-toggle-concepts').addEventListener('click', async () => {
-      await global.ARStorage.saveChapterState(chapter.id, { conceptsReviewed: !chState.conceptsReviewed });
-      global.ARApp.showToast(!chState.conceptsReviewed ? 'Important concepts marked reviewed!' : 'Unmarked.', 'success');
-      renderChapterPage(rootContainer, chapter.id, 'concepts');
+    panel.querySelector('#cp-gen-ai-notes')?.addEventListener('click', async () => {
+      const btn = panel.querySelector('#cp-gen-ai-notes');
+      btn.disabled = true;
+      btn.textContent = 'Generating AI Notes...';
+      try {
+        const res = await global.ARApi.aiRequest({
+          action: 'notes',
+          chapterId: chapter.id,
+          forceRefresh: Boolean(c)
+        });
+        if (res.aiNotes) await global.ARStorage.saveDownloadedAiNotes(chapter.id, res.aiNotes);
+        if (Array.isArray(res.glossary)) await global.ARStorage.saveVocabularyList(res.glossary);
+        global.ARApp.showToast('Gemini AI Notes & Glossary saved offline!', 'success');
+        renderChapterPage(rootContainer, chapter.id, 'notes');
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not generate AI notes.', 'danger');
+        btn.disabled = false;
+        btn.textContent = c ? 'Refresh AI Notes' : 'Generate AI Notes';
+      }
     });
   }
 
-  function renderPracticeLauncherTab(panel, rootContainer, section, chapter, chQuestions, practiceRotation = { cycleNumber: 1 }, unseenPracticeCount = chQuestions.length) {
-    const easy = chQuestions.filter((q) => q.difficulty === 'Easy').length;
-    const mod = chQuestions.filter((q) => q.difficulty === 'Moderate').length;
-    const diff = chQuestions.filter((q) => q.difficulty === 'Difficult').length;
-
-    if (chQuestions.length === 0) {
-      panel.innerHTML = `
-        <div class="card empty-state">
-          <h3>No MCQs Added for This Chapter Yet</h3>
-          <p class="small-note">Use the Administrator panel to add or JSON-import MCQs directly into this exact chapter.</p>
-          <button type="button" class="btn btn-primary btn-sm" id="cp-go-admin">Add Questions in Admin</button>
-        </div>
-      `;
-      panel.querySelector('#cp-go-admin').addEventListener('click', () => global.ARApp.navigate('admin'));
-      return;
-    }
-
-    panel.innerHTML = `
-      <div class="card">
-        <h2 class="section-heading">MCQ Practice Mode (With Instant Explanations)</h2>
-        <p class="small-note" style="margin-top:0;">
-          Rotational Practice selects up to <strong>${PRACTICE_BATCH_SIZE}</strong> unseen questions per set (with rotated A/B/C/D options). Pool size: <strong>${chQuestions.length}</strong> • Round: <strong>#${Math.max(1, Number(practiceRotation.cycleNumber) || 1)}</strong> • Unseen left: <strong>${unseenPracticeCount}</strong>.
-        </p>
-        <div class="row-wrap">
-          <button type="button" class="btn btn-primary" data-cp-diff="All">Start Rotational Practice (${Math.min(PRACTICE_BATCH_SIZE, unseenPracticeCount || chQuestions.length)} Qs)</button>
-          <button type="button" class="btn btn-secondary" data-cp-diff="Easy" ${easy === 0 ? 'disabled' : ''}>Easy (${easy})</button>
-          <button type="button" class="btn btn-secondary" data-cp-diff="Moderate" ${mod === 0 ? 'disabled' : ''}>Moderate (${mod})</button>
-          <button type="button" class="btn btn-secondary" data-cp-diff="Difficult" ${diff === 0 ? 'disabled' : ''}>Difficult (${diff})</button>
-        </div>
-      </div>
-    `;
-
-    panel.querySelectorAll('[data-cp-diff]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        startChapterPractice(rootContainer, chapter.id, btn.getAttribute('data-cp-diff'));
-      });
-    });
-  }
-
-  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, questionRotation, unseenQuestionCount) {
-    const esc = global.ARAnalytics.escapeHtml;
-    const nextTestCount = Math.min(CHAPTER_TEST_QUESTION_COUNT, unseenQuestionCount || chQuestions.length);
+  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation) {
     panel.innerHTML = `
       <div class="stack">
-        <div class="card">
-          <h2 class="section-heading">Chapter-wise Assessment Test</h2>
-          ${chQuestions.length > 0 ? `
-            <p class="small-note" style="margin-top:0;">
-              Each test selects up to <strong>${CHAPTER_TEST_QUESTION_COUNT}</strong> unseen questions in rotational order (with shuffled A/B/C/D options). Round <strong>#${Math.max(1, Number(questionRotation.cycleNumber) || 1)}</strong> • Pool: <strong>${chQuestions.length}</strong> • Unseen left: <strong>${unseenQuestionCount}</strong>.
-            </p>
-            <button type="button" class="btn btn-primary" id="cp-start-test">Start Chapter Test (${nextTestCount} Qs)</button>
+        <div class="card card-navy">
+          <div class="row-wrap" style="justify-content:space-between;">
+            <div>
+              <span class="badge badge-sky">100 Qs • 120 Min • 72s Avg Benchmark</span>
+              <h2 style="margin:8px 0 4px;">Daily Chapter MCQ Examination</h2>
+              <p style="margin:0;color:var(--sky-100);font-size:0.92rem;">
+                Distribution: <strong>40 Easy • 40 Moderate • 20 Hard</strong>. Move freely between questions (never locked at 72s), mark for review, and auto-save offline!
+              </p>
+            </div>
+            <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-sky" id="dc-start-btn" ${chQuestions.length === 0 ? 'disabled' : ''}>
+                Start 100-Q Daily Exam
+              </button>
+            </div>
+          </div>
+          ${navigator.onLine ? `
+            <label class="row-wrap" style="margin-top:12px;font-size:0.86rem;color:var(--sky-100);">
+              <input type="checkbox" id="dc-use-gemini" checked>
+              Generate fresh daily questions with Gemini AI before starting (when online)
+            </label>
           ` : `
-            <p class="small-note" style="margin:0;">Add MCQs to this chapter in Admin first to unlock its Chapter Test.</p>
+            <p class="small-note" style="margin:10px 0 0;color:var(--sky-200);">Offline Mode: Uses locally cached questions &amp; procedural variants without requiring internet.</p>
           `}
         </div>
 
         <div class="card">
-          <h2 class="section-heading">Chapter Test Performance History</h2>
+          <h3 class="section-heading">Quick Untimed Practice (20 Qs / Batch)</h3>
+          <p class="small-note" style="margin-top:0;">
+            Relaxed practice with instant explanations. Pool: <strong>${chQuestions.length}</strong> • Round #${Math.max(1, Number(practiceRotation.cycleNumber) || 1)}.
+          </p>
+          <div class="row-wrap" style="gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" data-cp-diff="All" ${chQuestions.length === 0 ? 'disabled' : ''}>Practice 20 Qs</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Easy">Easy</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Moderate">Moderate</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Hard">Hard</button>
+          </div>
+        </div>
+
+        ${dailyHistory.length > 0 ? `
+          <div class="card">
+            <h3 class="section-heading">Daily Chapter Exam History</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Sync</th></tr></thead>
+                <tbody>
+                  ${dailyHistory.slice(0, 8).map((d) => `
+                    <tr>
+                      <td>${new Date(d.submittedAt).toLocaleDateString()}</td>
+                      <td><strong>${d.correctCount}/${d.totalQuestions} (${d.percentage}%)</strong></td>
+                      <td>${d.accuracy}%</td>
+                      <td><span class="badge ${d.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${d.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    panel.querySelector('#dc-start-btn')?.addEventListener('click', async () => {
+      const useGemini = Boolean(panel.querySelector('#dc-use-gemini')?.checked) && navigator.onLine;
+      const btn = panel.querySelector('#dc-start-btn');
+      btn.disabled = true;
+      btn.textContent = 'Preparing 100-Q Exam...';
+      try {
+        await global.ARExamination.launchPreparedChapterExam(rootContainer, {
+          examType: 'daily_chapter',
+          section,
+          chapter,
+          questionCount: 100,
+          durationMinutes: 120,
+          useGemini,
+          fallbackPool: chQuestions
+        });
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not start exam.', 'danger');
+        btn.disabled = false;
+        btn.textContent = 'Start 100-Q Daily Exam';
+      }
+    });
+
+    panel.querySelectorAll('[data-cp-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => startChapterPractice(rootContainer, chapter.id, btn.getAttribute('data-cp-diff')));
+    });
+  }
+
+  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory) {
+    panel.innerHTML = `
+      <div class="stack">
+        <div class="card">
+          <h2 class="section-heading">Adaptive Chapter Test Engine</h2>
+          <p class="small-note" style="margin-top:0;">
+            Every new attempt builds a fresh paper avoiding recent questions, adapting difficulty to your performance, and targeting past mistakes.
+          </p>
+          ${navigator.onLine ? `
+            <label class="row-wrap" style="margin-bottom:12px;font-size:0.86rem;font-weight:600;">
+              <input type="checkbox" id="ct-use-gemini" checked>
+              Include fresh Gemini AI conceptual &amp; application questions (online)
+            </label>
+          ` : ''}
+          <div class="row-wrap" style="gap:10px;">
+            <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 ? 'disabled' : ''}>25 Questions (~30m)</button>
+            <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 ? 'disabled' : ''}>50 Questions (~60m)</button>
+            <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 ? 'disabled' : ''}>100 Questions (120m)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="section-heading">Chapter Test History</h2>
           ${testHistory.length > 0 ? `
             <div class="table-wrap">
               <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Score</th>
-                    <th>Accuracy</th>
-                    <th>Time</th>
-                  </tr>
-                </thead>
+                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th></tr></thead>
                 <tbody>
                   ${testHistory.map((t) => `
                     <tr>
@@ -520,235 +659,226 @@
                       <td><strong>${t.correctCount}/${t.totalQuestions} (${t.percentage}%)</strong></td>
                       <td>${t.accuracy}%</td>
                       <td>${global.ARTimer.formatHumanDuration(t.timeUsedSec)}</td>
+                      <td><span class="badge ${t.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${t.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
                     </tr>
                   `).join('')}
                 </tbody>
               </table>
             </div>
-          ` : '<p class="small-note" style="margin:0;">No Chapter Test attempts recorded for this chapter yet.</p>'}
+          ` : '<p class="small-note" style="margin:0;">No Chapter Test attempts recorded yet.</p>'}
         </div>
       </div>
     `;
 
-    const startBtn = panel.querySelector('#cp-start-test');
-    if (startBtn) {
-      startBtn.addEventListener('click', async () => {
-        await startChapterTestSession(rootContainer, section, chapter, chQuestions, questionRotation);
+    panel.querySelectorAll('[data-ct-size]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const size = Number(btn.getAttribute('data-ct-size'));
+        const useGemini = Boolean(panel.querySelector('#ct-use-gemini')?.checked) && navigator.onLine;
+        btn.disabled = true;
+        btn.textContent = `Preparing ${size} Qs...`;
+        try {
+          await global.ARExamination.launchPreparedChapterExam(rootContainer, {
+            examType: 'chapter_test',
+            section,
+            chapter,
+            questionCount: size,
+            durationMinutes: Math.max(20, Math.round((size * 72) / 60)),
+            useGemini,
+            fallbackPool: chQuestions
+          });
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not start chapter test.', 'danger');
+          btn.disabled = false;
+        }
       });
-    }
+    });
   }
 
   function renderRevisionTab(panel, rootContainer, chapter, chStat, chState, chMistakes) {
     const esc = global.ARAnalytics.escapeHtml;
     const pendingMistakes = chMistakes.filter((m) => !m.revised);
+
     panel.innerHTML = `
       <div class="stack">
         <div class="card card-sky">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
-            <h2 class="section-heading" style="margin:0;">Chapter Revision Checklist</h2>
-            <button type="button" class="btn ${chState.revisionMarked ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-rev">
-              ${chState.revisionMarked ? '✓ Chapter Revised' : 'Mark Chapter as Revised'}
+            <h2 class="section-heading" style="margin:0;">5-Section Chapter Completion</h2>
+            <button type="button" class="btn ${chStat.revisionDone ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-rev">
+              ${chStat.revisionDone ? '✓ Revision Complete' : 'Mark Revision Complete'}
             </button>
           </div>
-          <div class="grid-4">
-            <div class="stat-tile"><div class="stat-label">Notes Read</div><div class="stat-val">${chState.notesRead ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">Concepts</div><div class="stat-val">${chState.conceptsReviewed ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">MCQs Practiced</div><div class="stat-val">${chStat.uniquePracticed}/${chStat.totalQuestionsInBank}</div></div>
+          <div class="grid-3" style="gap:10px;">
+            <div class="stat-tile"><div class="stat-label">1. AI Notes</div><div class="stat-val">${chStat.aiNotesDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">2. Daily MCQ</div><div class="stat-val">${chStat.dailyMcqDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">3. Chapter Test</div><div class="stat-val">${chStat.chapterTestDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">4. Revision</div><div class="stat-val">${chStat.revisionDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">5. Vocabulary</div><div class="stat-val">${chStat.vocabDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">Accuracy</div><div class="stat-val">${chStat.attemptsCount > 0 ? chStat.accuracy + '%' : '—'}</div></div>
           </div>
         </div>
 
         <div class="card">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <h2 class="section-heading" style="margin:0;">Chapter Mistakes to Revise (${pendingMistakes.length})</h2>
-            <button type="button" class="btn btn-secondary btn-sm" id="cp-open-mistakes">Open Mistake Notebook</button>
+            <h2 class="section-heading" style="margin:0;">Chapter Mistakes (${pendingMistakes.length} Pending)</h2>
+            <button type="button" class="btn btn-secondary btn-sm" id="cp-open-mistakes">Full Mistake Notebook</button>
           </div>
           ${pendingMistakes.length > 0 ? `
             <div class="stack" style="gap:10px;">
               ${pendingMistakes.map((m) => `
                 <div class="card card-compact">
                   <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(m.question)}</div>
-                  <div class="small-note">Correct Answer: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex]}. ${esc(m.options[m.correctIndex])}</strong></div>
+                  <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex]}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
                   <div class="small-note" style="margin-top:4px;">${esc(m.explanation)}</div>
                 </div>
               `).join('')}
             </div>
-          ` : '<p class="small-note" style="margin:0;">No pending mistakes for this chapter!</p>'}
+          ` : '<p class="small-note" style="margin:0;">No pending mistakes in this chapter!</p>'}
         </div>
       </div>
     `;
 
     panel.querySelector('#cp-toggle-rev').addEventListener('click', async () => {
-      await global.ARStorage.saveChapterState(chapter.id, { revisionMarked: !chState.revisionMarked });
-      global.ARApp.showToast(!chState.revisionMarked ? 'Chapter marked as revised!' : 'Revision mark removed.', 'success');
+      const next = !chStat.revisionDone;
+      await global.ARStorage.saveChapterState(chapter.id, { revisionDone: next, revisionMarked: next });
+      global.ARApp.showToast(next ? 'Revision marked complete!' : 'Unmarked.', 'success');
       renderChapterPage(rootContainer, chapter.id, 'revision');
     });
 
-    panel.querySelector('#cp-open-mistakes').addEventListener('click', () => {
-      global.ARApp.navigate('mistakes');
-    });
+    panel.querySelector('#cp-open-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
   }
 
-  // ---------------- Chapter Test Session ----------------
-  async function startChapterTestSession(container, section, chapter, questions, questionRotation) {
-    const batch = (global.ARGenerator && typeof global.ARGenerator.selectRotationalBatch === 'function')
-      ? global.ARGenerator.selectRotationalBatch(questions, questionRotation, CHAPTER_TEST_QUESTION_COUNT)
-      : (() => {
-          const currentQuestionIds = new Set(questions.map((q) => q.id));
-          const usedQuestionIds = new Set((questionRotation.usedQuestionIds || []).filter((id) => currentQuestionIds.has(id)));
-          const unseenQuestions = questions.filter((q) => !usedQuestionIds.has(q.id));
-          const startsNewCycle = unseenQuestions.length === 0;
-          const questionPool = startsNewCycle ? questions : unseenQuestions;
-          const selected = shuffleArray(questionPool).slice(0, CHAPTER_TEST_QUESTION_COUNT);
-          return {
-            questions: selected,
-            cycleNumber: Math.max(1, Number(questionRotation.cycleNumber) || 1) + (startsNewCycle ? 1 : 0),
-            nextUsedQuestionIds: startsNewCycle ? selected.map((q) => q.id) : [...usedQuestionIds, ...selected.map((q) => q.id)]
-          };
-        })();
-
-    const selectedQuestions = batch.questions;
-    await global.ARStorage.saveChapterQuestionRotation(chapter.id, {
-      cycleNumber: batch.cycleNumber,
-      usedQuestionIds: batch.nextUsedQuestionIds
-    });
-
-    activeChapterTest = {
-      section,
-      chapter,
-      questions: selectedQuestions,
-      index: 0,
-      answers: {},
-      startedAt: Date.now()
-    };
-    renderChapterTestRunner(container);
-  }
-
-  function renderChapterTestRunner(container) {
-    const t = activeChapterTest;
-    if (!t) return;
-    const esc = global.ARAnalytics.escapeHtml;
-    const q = t.questions[t.index];
-    const selected = t.answers[q.id];
-    const answeredCount = Object.keys(t.answers).length;
+  async function renderPracticeHub(container) {
+    const [mistakes, vocab] = await Promise.all([
+      global.ARStorage.getAllMistakes(),
+      global.ARStorage.getAllVocabulary()
+    ]);
+    const pendingMistakes = mistakes.filter((m) => !m.revised).length;
 
     container.innerHTML = `
-      <div class="question-shell">
-        <div class="page-header" style="margin-bottom:14px;">
-          <div>
-            <span class="badge badge-navy">Chapter Test</span>
-            <h1 class="page-title" style="font-size:1.25rem;margin-top:6px;">${esc(t.chapter.title)}</h1>
-            <p class="page-subtitle">Answered ${answeredCount} of ${t.questions.length}</p>
-          </div>
-          <div class="row-wrap">
-            <button type="button" class="btn btn-secondary btn-sm" id="ct-cancel-btn">Cancel</button>
-            <button type="button" class="btn btn-success btn-sm" id="ct-submit-btn">Submit Chapter Test</button>
-          </div>
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Practice Hub</h1>
+          <p class="page-subtitle">Choose how you want to practice today.</p>
         </div>
+      </div>
 
-        <div class="card">
-          <div class="question-meta-bar">
-            <span class="badge badge-navy">Question ${t.index + 1} / ${t.questions.length}</span>
-            ${difficultyBadge(q.difficulty)}
+      <div class="grid-2" style="margin-bottom:20px;">
+        <button type="button" class="action-card" id="ph-daily20">
+          <div>
+            <span class="badge badge-sky">Warmup</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Daily 20 Mixed Challenge</h2>
+            <p class="action-card-desc">Quick 20-question mixed practice across your syllabus.</p>
           </div>
-          <div class="question-text">${esc(q.question)}</div>
-          <div class="options-list">
-            ${q.options.map((opt, idx) => `
-              <button type="button" class="option-btn ${selected === idx ? 'is-selected' : ''}" data-ct-opt="${idx}">
-                <span class="option-key">${LETTERS[idx]}</span>
-                <span class="option-label">${esc(opt)}</span>
-              </button>
-            `).join('')}
-          </div>
+          <div class="action-card-meta"><span>Keep streak alive</span><span>Play &rarr;</span></div>
+        </button>
 
-          <div class="question-nav-footer">
-            <button type="button" class="btn btn-secondary" id="ct-prev-btn" ${t.index === 0 ? 'disabled' : ''}>&larr; Previous</button>
-            ${t.index < t.questions.length - 1
-              ? '<button type="button" class="btn btn-primary" id="ct-next-btn">Next &rarr;</button>'
-              : '<button type="button" class="btn btn-success" id="ct-finish-btn">Submit Chapter Test</button>'}
+        <button type="button" class="action-card" id="ph-mistakes">
+          <div>
+            <span class="badge badge-warning">${pendingMistakes} Pending</span>
+            <h2 class="action-card-title" style="margin-top:10px;">AI Mistake Notebook</h2>
+            <p class="action-card-desc">AI explanations &amp; 10 fresh reassessment questions per mistake.</p>
           </div>
+          <div class="action-card-meta"><span>Master weak spots</span><span>Review &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-vocab">
+          <div>
+            <span class="badge badge-navy">${vocab.length} Words</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Vocabulary Builder</h2>
+            <p class="action-card-desc">English &amp; Easy Hindi meanings, saved words &amp; daily vocab quiz.</p>
+          </div>
+          <div class="action-card-meta"><span>Offline glossary</span><span>Open &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-buddy">
+          <div>
+            <span class="badge badge-sky">Gemini AI</span>
+            <h2 class="action-card-title" style="margin-top:10px;">AI Study Buddy</h2>
+            <p class="action-card-desc">Ask doubts, get Hindi explanations, examples, or quick quizzes.</p>
+          </div>
+          <div class="action-card-meta"><span>${navigator.onLine ? 'Online Ready' : 'Requires Internet'}</span><span>Ask &rarr;</span></div>
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="row-wrap" style="justify-content:space-between;">
+          <div>
+            <h2 class="section-heading" style="margin:0;">Chapter-by-Chapter MCQ Practice</h2>
+            <p class="small-note" style="margin:4px 0 0;">Browse all 110 chapters for Daily 100Q MCQ exams or untimed practice.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="ph-browse-chapters">Browse Chapters &rarr;</button>
         </div>
       </div>
     `;
 
-    container.querySelector('#ct-cancel-btn').addEventListener('click', () => {
-      activeChapterTest = null;
-      renderChapterPage(container, t.chapter.id, 'test');
-    });
+    container.querySelector('#ph-daily20').addEventListener('click', () => global.ARApp.navigate('daily'));
+    container.querySelector('#ph-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
+    container.querySelector('#ph-vocab').addEventListener('click', () => global.ARApp.navigate('vocab'));
+    container.querySelector('#ph-buddy').addEventListener('click', () => global.ARStudyBuddy.openStudyBuddy({}));
+    container.querySelector('#ph-browse-chapters').addEventListener('click', () => renderSubjectsAndChapters(container, { mode: 'practice' }));
+  }
 
-    container.querySelectorAll('[data-ct-opt]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        t.answers[q.id] = Number(btn.getAttribute('data-ct-opt'));
-        renderChapterTestRunner(container);
-      });
-    });
+  async function renderTestsHub(container) {
+    const [mockExams, chapterTests, dailyChapterExams, activeExam] = await Promise.all([
+      global.ARStorage.getAllMockResults(),
+      global.ARStorage.getChapterTestResults(),
+      global.ARStorage.getDailyChapterExamResults(),
+      global.ARStorage.getActiveExam()
+    ]);
 
-    container.querySelector('#ct-prev-btn').addEventListener('click', () => {
-      if (t.index > 0) {
-        t.index--;
-        renderChapterTestRunner(container);
-      }
-    });
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Tests &amp; Examinations</h1>
+          <p class="page-subtitle">Pre-frozen, offline-resilient examinations with automatic cloud sync.</p>
+        </div>
+      </div>
 
-    const nextBtn = container.querySelector('#ct-next-btn');
-    if (nextBtn) {
-      nextBtn.addEventListener('click', () => {
-        if (t.index < t.questions.length - 1) {
-          t.index++;
-          renderChapterTestRunner(container);
-        }
-      });
-    }
+      ${activeExam ? `
+        <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;">
+          <div><strong>Active Exam Saved:</strong> ${global.ARAnalytics.escapeHtml(activeExam.title)}</div>
+          <button type="button" class="btn btn-primary btn-sm" id="th-resume">Resume Now</button>
+        </div>
+      ` : ''}
 
-    const submitFn = async () => {
-      const timeUsedSec = Math.max(1, Math.round((Date.now() - t.startedAt) / 1000));
-      let correctCount = 0;
-      let attemptedCount = 0;
-      const items = t.questions.map((item, idx) => {
-        const sel = t.answers[item.id] !== undefined ? t.answers[item.id] : null;
-        const ok = sel !== null && sel === item.correctIndex;
-        if (sel !== null) attemptedCount++;
-        if (ok) correctCount++;
-        return {
-          number: idx + 1,
-          questionId: item.id,
-          selectedIndex: sel,
-          correctIndex: item.correctIndex,
-          isCorrect: ok,
-          timeSpentSec: Math.round(timeUsedSec / t.questions.length),
-          questionSnapshot: item
-        };
-      });
+      <div class="grid-3" style="margin-bottom:20px;">
+        <button type="button" class="action-card action-card-featured" id="th-mock">
+          <div>
+            <span class="badge badge-sky">100 Qs • 120 Min</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Full JMI Mock Exam</h2>
+            <p class="action-card-desc">Mixed subjects &amp; difficulty, validated before start, works offline.</p>
+          </div>
+          <div class="action-card-meta"><span>${mockExams.length} completed</span><span>Launch &rarr;</span></div>
+        </button>
 
-      const percentage = Math.round((correctCount / t.questions.length) * 100);
-      const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
+        <button type="button" class="action-card" id="th-chapter-test">
+          <div>
+            <span class="badge badge-navy">25 / 50 / 100 Qs</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Adaptive Chapter Test</h2>
+            <p class="action-card-desc">Pick any chapter for a fresh adaptive assessment.</p>
+          </div>
+          <div class="action-card-meta"><span>${chapterTests.length} completed</span><span>Choose &rarr;</span></div>
+        </button>
 
-      await global.ARStorage.saveChapterTestResult({
-        id: `ct-${Date.now()}`,
-        chapterId: t.chapter.id,
-        subjectId: t.section.id,
-        totalQuestions: t.questions.length,
-        attemptedCount,
-        correctCount,
-        percentage,
-        accuracy,
-        timeUsedSec,
-        submittedAt: Date.now(),
-        items
-      });
+        <button type="button" class="action-card" id="th-results">
+          <div>
+            <span class="badge badge-success">Analytics</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Results &amp; Progress</h2>
+            <p class="action-card-desc">Subject, chapter, and time breakdown across all tests.</p>
+          </div>
+          <div class="action-card-meta"><span>${dailyChapterExams.length} daily exams</span><span>View &rarr;</span></div>
+        </button>
+      </div>
+    `;
 
-      activeChapterTest = null;
-      global.ARApp.showToast(`Chapter Test scored ${correctCount}/${t.questions.length} (${percentage}%)!`, percentage >= 70 ? 'success' : 'warning');
-      renderChapterPage(container, t.chapter.id, 'test');
-    };
-
-    container.querySelector('#ct-submit-btn').addEventListener('click', submitFn);
-    const fin = container.querySelector('#ct-finish-btn');
-    if (fin) fin.addEventListener('click', submitFn);
+    container.querySelector('#th-resume')?.addEventListener('click', () => global.ARApp.navigate('exam', { autoResume: true }));
+    container.querySelector('#th-mock').addEventListener('click', () => global.ARApp.navigate('exam'));
+    container.querySelector('#th-chapter-test').addEventListener('click', () => global.ARApp.navigate('learn'));
+    container.querySelector('#th-results').addEventListener('click', () => global.ARApp.navigate('performance'));
   }
 
   // ---------------- Untimed MCQ Practice Mode ----------------
-  async function startChapterPractice(container, chapterId, difficulty = 'All', customQuestions = null, customTitle = null) {
+  async function startChapterPractice(container, chapterId, difficulty = 'All', customQuestions = null, customTitle = null, onReassessComplete = null) {
     const [{ section, chapter }, allQuestions, practiceRotation] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
@@ -757,7 +887,10 @@
 
     let pool = customQuestions || getChapterFullPool(chapterId, section ? section.id : '', allQuestions);
     if (!customQuestions && difficulty !== 'All') {
-      pool = pool.filter((q) => q.difficulty === difficulty);
+      pool = pool.filter((q) => {
+        const d = q.difficulty === 'Difficult' ? 'Hard' : q.difficulty;
+        return d === difficulty;
+      });
     }
 
     if (pool.length === 0) {
@@ -772,7 +905,7 @@
         ? global.ARGenerator.selectRotationalBatch(pool, practiceRotation, PRACTICE_BATCH_SIZE)
         : { questions: shuffleArray(pool).slice(0, PRACTICE_BATCH_SIZE), cycleNumber: 1, nextUsedQuestionIds: [] };
       sessionQuestions = batch.questions;
-      roundLabel = ` • Rotation Round #${batch.cycleNumber}`;
+      roundLabel = ` • Round #${batch.cycleNumber}`;
       await global.ARStorage.saveChapterPracticeRotation(chapterId, {
         cycleNumber: batch.cycleNumber,
         usedQuestionIds: batch.nextUsedQuestionIds
@@ -781,7 +914,7 @@
 
     activeSession = {
       title: customTitle || (chapter ? chapter.title : 'Practice Session'),
-      subtitle: section ? `${section.name} • Difficulty: ${difficulty}${roundLabel}` : 'Mixed Revision Practice',
+      subtitle: section ? `${section.name} • ${difficulty}${roundLabel}` : 'Revision Practice',
       chapterId,
       difficulty,
       questions: sessionQuestions,
@@ -790,7 +923,8 @@
       checked: {},
       savedIds: new Set(),
       questionEnterMs: Date.now(),
-      submitted: false
+      submitted: false,
+      onReassessComplete
     };
 
     renderPracticeQuestion(container);
@@ -813,44 +947,6 @@
     const answeredCount = Object.keys(s.checked).length;
     const progressPct = Math.round((answeredCount / s.questions.length) * 100);
 
-    const navDots = s.questions.map((item, idx) => {
-      let cls = 'palette-btn state-unanswered';
-      if (s.checked[item.id]) {
-        cls = s.answers[item.id] === item.correctIndex ? 'palette-btn state-answered' : 'palette-btn';
-      }
-      if (idx === s.index) cls += ' is-current';
-      const wrongStyle = s.checked[item.id] && s.answers[item.id] !== item.correctIndex
-        ? 'style="background:var(--danger-solid);border-color:var(--danger-solid);color:#fff;"'
-        : '';
-      return `<button type="button" class="${cls}" ${wrongStyle} data-q-idx="${idx}" aria-label="Question ${idx + 1}">${idx + 1}</button>`;
-    }).join('');
-
-    const optionsHtml = q.options.map((opt, i) => {
-      let cls = 'option-btn';
-      if (isChecked) {
-        if (i === q.correctIndex) cls += ' is-correct';
-        else if (i === selected) cls += ' is-wrong';
-      } else if (i === selected) {
-        cls += ' is-selected';
-      }
-      return `
-        <button type="button" class="${cls}" data-opt="${i}" ${isChecked ? 'disabled' : ''}>
-          <span class="option-key">${LETTERS[i]}</span>
-          <span class="option-label">${esc(opt)}</span>
-        </button>
-      `;
-    }).join('');
-
-    const explanationHtml = isChecked ? `
-      <div class="explanation-box ${isCorrect ? 'is-correct' : 'is-wrong'}">
-        <div style="font-weight:800;margin-bottom:6px;color:${isCorrect ? 'var(--success-text)' : 'var(--danger-text)'};">
-          ${isCorrect ? 'Correct! Well done.' : `Not quite — the correct answer is Option ${LETTERS[q.correctIndex]}.`}
-        </div>
-        <p style="margin:0;color:var(--text-primary);">${esc(q.explanation)}</p>
-        ${q.concept ? `<p style="margin:10px 0 0;font-size:0.88rem;color:var(--navy-900);"><strong>Key Concept:</strong> ${esc(q.concept)}</p>` : ''}
-      </div>
-    ` : '';
-
     container.innerHTML = `
       <div class="question-shell">
         <div class="page-header" style="margin-bottom:14px;">
@@ -859,8 +955,8 @@
             <p class="page-subtitle">${esc(s.subtitle)} • Checked ${answeredCount}/${s.questions.length}</p>
           </div>
           <div class="row-wrap">
-            <button type="button" class="btn btn-secondary btn-sm" id="prac-exit-btn">&larr; Chapter</button>
-            <button type="button" class="btn btn-primary btn-sm" id="prac-submit-btn">Finish Practice</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="prac-exit-btn">&larr; Back</button>
+            <button type="button" class="btn btn-primary btn-sm" id="prac-submit-btn">Finish</button>
           </div>
         </div>
 
@@ -879,21 +975,37 @@
 
           <div class="question-text">${esc(q.question)}</div>
 
-          <div class="options-list">${optionsHtml}</div>
-          ${explanationHtml}
+          <div class="options-list">
+            ${q.options.map((opt, i) => {
+              let cls = 'option-btn';
+              if (isChecked) {
+                if (i === q.correctIndex) cls += ' is-correct';
+                else if (i === selected) cls += ' is-wrong';
+              } else if (i === selected) cls += ' is-selected';
+              return `
+                <button type="button" class="${cls}" data-opt="${i}" ${isChecked ? 'disabled' : ''}>
+                  <span class="option-key">${LETTERS[i]}</span>
+                  <span class="option-label">${esc(opt)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          ${isChecked ? `
+            <div class="explanation-box ${isCorrect ? 'is-correct' : 'is-wrong'}">
+              <div style="font-weight:800;margin-bottom:6px;">
+                ${isCorrect ? 'Correct! Well done.' : `Correct answer: Option ${LETTERS[q.correctIndex]}.`}
+              </div>
+              <p style="margin:0;">${esc(q.explanation)}</p>
+            </div>
+          ` : ''}
 
           <div class="question-nav-footer">
             <button type="button" class="btn btn-secondary" id="prac-prev-btn" ${s.index === 0 ? 'disabled' : ''}>&larr; Previous</button>
-            <span class="small-note">${isChecked ? 'Saved automatically' : 'Tap an option to check answer'}</span>
             ${s.index < s.questions.length - 1
               ? '<button type="button" class="btn btn-primary" id="prac-next-btn">Next &rarr;</button>'
               : '<button type="button" class="btn btn-success" id="prac-finish-btn">Submit Practice</button>'}
           </div>
-        </div>
-
-        <div class="card card-compact" style="margin-top:16px;">
-          <div class="small-note" style="font-weight:700;margin-bottom:10px;">Question Navigator</div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;">${navDots}</div>
         </div>
       </div>
     `;
@@ -901,43 +1013,19 @@
     container.querySelector('#prac-exit-btn').addEventListener('click', () => {
       const chId = s.chapterId;
       activeSession = null;
-      if (chId && chId !== 'custom') renderChapterPage(container, chId, 'practice');
-      else renderSubjectsAndChapters(container, { mode: 'practice' });
+      if (chId && chId !== 'custom') renderChapterPage(container, chId, 'daily_mcq');
+      else global.ARApp.navigate('mistakes');
     });
 
-    const finishFn = () => {
-      s.submitted = true;
-      renderPracticeQuestion(container);
-    };
+    const finishFn = () => { s.submitted = true; renderPracticeQuestion(container); };
     container.querySelector('#prac-submit-btn').addEventListener('click', finishFn);
-    const finishBtn = container.querySelector('#prac-finish-btn');
-    if (finishBtn) finishBtn.addEventListener('click', finishFn);
+    container.querySelector('#prac-finish-btn')?.addEventListener('click', finishFn);
 
     container.querySelector('#prac-prev-btn').addEventListener('click', () => {
-      if (s.index > 0) {
-        s.index--;
-        s.questionEnterMs = Date.now();
-        renderPracticeQuestion(container);
-      }
+      if (s.index > 0) { s.index--; s.questionEnterMs = Date.now(); renderPracticeQuestion(container); }
     });
-
-    const nextBtn = container.querySelector('#prac-next-btn');
-    if (nextBtn) {
-      nextBtn.addEventListener('click', () => {
-        if (s.index < s.questions.length - 1) {
-          s.index++;
-          s.questionEnterMs = Date.now();
-          renderPracticeQuestion(container);
-        }
-      });
-    }
-
-    container.querySelectorAll('[data-q-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        s.index = Number(btn.getAttribute('data-q-idx'));
-        s.questionEnterMs = Date.now();
-        renderPracticeQuestion(container);
-      });
+    container.querySelector('#prac-next-btn')?.addEventListener('click', () => {
+      if (s.index < s.questions.length - 1) { s.index++; s.questionEnterMs = Date.now(); renderPracticeQuestion(container); }
     });
 
     container.querySelectorAll('[data-opt]').forEach((btn) => {
@@ -947,13 +1035,12 @@
         const spentSec = Math.max(2, Math.round((Date.now() - s.questionEnterMs) / 1000));
         s.answers[q.id] = chosen;
         s.checked[q.id] = true;
-
         if (!s.savedIds.has(q.id)) {
           s.savedIds.add(q.id);
           await global.ARStorage.recordAttempt({
             questionId: q.id,
-            subject: q.subject,
-            chapter: q.chapter,
+            subject: q.subject || q.subjectId,
+            chapter: q.chapter || q.chapterId,
             topic: q.topic,
             selectedIndex: chosen,
             correctIndex: q.correctIndex,
@@ -963,7 +1050,6 @@
             questionSnapshot: q
           });
         }
-
         renderPracticeQuestion(container);
       });
     });
@@ -976,49 +1062,42 @@
     const wrong = attempted.filter((q) => s.answers[q.id] !== q.correctIndex);
     const accuracy = attempted.length > 0 ? Math.round((correct.length / attempted.length) * 100) : 0;
 
+    if (typeof s.onReassessComplete === 'function') {
+      s.onReassessComplete(accuracy >= 70);
+    }
+
     container.innerHTML = `
       <div class="question-shell">
         <div class="card card-navy" style="text-align:center;margin-bottom:18px;">
           <span class="badge badge-sky">Practice Complete</span>
           <h1 class="hero-title" style="margin-top:10px;">${correct.length} / ${s.questions.length} Correct</h1>
-          <p class="hero-sub" style="margin:6px auto 0;">
-            Accuracy on attempted questions: <strong>${accuracy}%</strong>.
-            ${wrong.length > 0 ? `${wrong.length} incorrect question(s) have been saved to your Mistake Notebook.` : 'Perfect accuracy on this set!'}
-          </p>
+          <p class="hero-sub" style="margin:6px auto 0;">Accuracy: <strong>${accuracy}%</strong></p>
         </div>
-
-        <div class="card">
+        <div class="card" style="text-align:center;">
           <div class="row-wrap" style="justify-content:center;">
-            ${wrong.length > 0 ? `<button type="button" class="btn btn-primary" id="prac-retry-wrong">Retry ${wrong.length} Incorrect Question(s)</button>` : ''}
-            <button type="button" class="btn btn-secondary" id="prac-restart-all">Practice Again</button>
-            <button type="button" class="btn btn-subtle" id="prac-back-chapters">Back to Chapter</button>
+            ${wrong.length > 0 ? `<button type="button" class="btn btn-primary" id="prac-retry-wrong">Retry ${wrong.length} Wrong</button>` : ''}
+            <button type="button" class="btn btn-secondary" id="prac-back-chapters">Done</button>
           </div>
         </div>
       </div>
     `;
 
-    const retryBtn = container.querySelector('#prac-retry-wrong');
-    if (retryBtn) {
-      retryBtn.addEventListener('click', () => {
-        startChapterPractice(container, s.chapterId, s.difficulty, wrong, `${s.title} — Retry Incorrect`);
-      });
-    }
-
-    container.querySelector('#prac-restart-all').addEventListener('click', () => {
-      startChapterPractice(container, s.chapterId, s.difficulty, s.questions, s.title);
+    container.querySelector('#prac-retry-wrong')?.addEventListener('click', () => {
+      startChapterPractice(container, s.chapterId, s.difficulty, wrong, `${s.title} — Retry`);
     });
-
     container.querySelector('#prac-back-chapters').addEventListener('click', () => {
       const chId = s.chapterId;
       activeSession = null;
-      if (chId && chId !== 'custom') renderChapterPage(container, chId, 'practice');
-      else renderSubjectsAndChapters(container, { mode: 'practice' });
+      if (chId && chId !== 'custom') renderChapterPage(container, chId, 'daily_mcq');
+      else global.ARApp.navigate('mistakes');
     });
   }
 
   global.ARPractice = {
     renderSubjectsAndChapters,
     renderChapterPage,
+    renderPracticeHub,
+    renderTestsHub,
     startChapterPractice
   };
 })(window);

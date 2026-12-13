@@ -1,0 +1,444 @@
+/* =========================================================
+   ALI RAJA | vocab.js
+   Chapter Vocabulary Builder & Global Glossary:
+   - English Word, English Meaning, Hindi Meaning, Easy Hindi Definition,
+     Example Sentence, Pronunciation
+   - Word of the Day, Save Word, Favourites, Search, Daily Vocab Test
+   - Tappable difficult-word highlighting & popup in Notes
+   ========================================================= */
+
+(function (global) {
+  'use strict';
+
+  function getUserId() {
+    return global.ARAuth?.getCurrentUser()?.userId || 'ali.raja';
+  }
+
+  function isFlagged(word, field) {
+    const uid = getUserId();
+    return Array.isArray(word[field]) && word[field].includes(uid);
+  }
+
+  function pickWordOfDay(allWords) {
+    if (!allWords || allWords.length === 0) return null;
+    const today = global.ARStorage.todayKey();
+    let hash = 0;
+    for (let i = 0; i < today.length; i++) hash = (hash * 31 + today.charCodeAt(i)) >>> 0;
+    return allWords[hash % allWords.length];
+  }
+
+  function renderWordCard(word, esc) {
+    const saved = isFlagged(word, 'savedByUsers');
+    const fav = isFlagged(word, 'favouriteByUsers');
+    const mastered = isFlagged(word, 'masteredByUsers');
+
+    return `
+      <article class="card card-compact vocab-card" data-word-id="${esc(word.wordId)}">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:6px;">
+          <div>
+            <strong style="font-size:1.08rem;color:var(--navy-900);">${esc(word.word)}</strong>
+            ${word.pronunciation ? `<span class="small-note" style="margin-left:6px;">/${esc(word.pronunciation)}/</span>` : ''}
+          </div>
+          <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-sm ${saved ? 'btn-primary' : 'btn-subtle'}" data-vocab-act="toggle_save" data-vocab-id="${esc(word.wordId)}">
+              ${saved ? '✓ Saved' : 'Save'}
+            </button>
+            <button type="button" class="btn btn-sm ${fav ? 'btn-warning' : 'btn-subtle'}" data-vocab-act="toggle_favourite" data-vocab-id="${esc(word.wordId)}">
+              ${fav ? '★ Fav' : '☆ Fav'}
+            </button>
+            <button type="button" class="btn btn-sm ${mastered ? 'btn-success' : 'btn-subtle'}" data-vocab-act="mark_mastered" data-vocab-id="${esc(word.wordId)}">
+              ${mastered ? 'Mastered' : 'Got It'}
+            </button>
+          </div>
+        </div>
+        <div style="font-size:0.93rem;color:var(--text-primary);margin-bottom:4px;">
+          <strong>English:</strong> ${esc(word.englishMeaning)}
+        </div>
+        <div style="font-size:0.93rem;color:var(--navy-800);margin-bottom:4px;">
+          <strong>Hindi:</strong> ${esc(word.hindiMeaning)} ${word.hindiDefinition ? `— <span class="small-note">${esc(word.hindiDefinition)}</span>` : ''}
+        </div>
+        ${word.exampleSentence ? `<div class="small-note" style="font-style:italic;margin-top:4px;">"${esc(word.exampleSentence)}"</div>` : ''}
+      </article>
+    `;
+  }
+
+  function openWordPopup(word) {
+    if (!word) return;
+    const esc = global.ARAnalytics.escapeHtml;
+    const saved = isFlagged(word, 'savedByUsers');
+    const bodyHtml = `
+      <div class="stack" style="gap:10px;">
+        <div>
+          <span class="badge badge-sky">${word.pronunciation ? '/' + esc(word.pronunciation) + '/' : 'Glossary Word'}</span>
+        </div>
+        <div>
+          <div class="small-note" style="font-weight:700;">English Meaning</div>
+          <div>${esc(word.englishMeaning)}</div>
+        </div>
+        <div style="background:var(--sky-50);padding:10px 12px;border-radius:10px;border:1px solid var(--border-sky);">
+          <div class="small-note" style="font-weight:700;color:var(--navy-900);">Hindi Meaning &amp; Easy Definition</div>
+          <div><strong>${esc(word.hindiMeaning)}</strong></div>
+          ${word.hindiDefinition ? `<div class="small-note" style="margin-top:4px;">${esc(word.hindiDefinition)}</div>` : ''}
+        </div>
+        ${word.exampleSentence ? `
+          <div>
+            <div class="small-note" style="font-weight:700;">Example</div>
+            <div style="font-style:italic;">"${esc(word.exampleSentence)}"</div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    const dlgBody = global.ARApp.openCustomDialog(word.word, bodyHtml, [
+      { label: saved ? 'Saved ✓' : 'Save Word', className: 'btn btn-primary', id: 'vpop-save-btn' },
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+
+    global.document.getElementById('vpop-save-btn')?.addEventListener('click', async () => {
+      await toggleWordFlag(word.wordId, 'toggle_save');
+      global.ARApp.closeDialog();
+      global.ARApp.showToast(`Updated saved word "${word.word}".`, 'success');
+    });
+    return dlgBody;
+  }
+
+  async function toggleWordFlag(wordId, action) {
+    const all = await global.ARStorage.getAllVocabulary();
+    const target = all.find((w) => w.wordId === wordId);
+    if (!target) return null;
+    const uid = getUserId();
+    const field = action === 'toggle_save' ? 'savedByUsers' : (action === 'toggle_favourite' ? 'favouriteByUsers' : 'masteredByUsers');
+    const arr = Array.isArray(target[field]) ? [...target[field]] : [];
+    const idx = arr.indexOf(uid);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(uid);
+    target[field] = arr;
+    await global.ARStorage.saveVocabularyList([target]);
+
+    if (navigator.onLine && global.ARApi?.getCsrfToken() && global.ARAuth?.isStudent()) {
+      global.ARApi.updateVocabularyFlag(wordId, action).catch(() => {});
+    }
+    return target;
+  }
+
+  /**
+   * Highlight glossary words inside plain text safely so tapping them opens the meaning popup.
+   */
+  function linkifyText(text, glossaryWords) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const safe = esc(text || '');
+    if (!Array.isArray(glossaryWords) || glossaryWords.length === 0) return safe;
+
+    const cleanWords = glossaryWords
+      .filter((w) => w && w.word && w.word.length >= 3)
+      .sort((a, b) => b.word.length - a.word.length)
+      .slice(0, 20);
+
+    if (cleanWords.length === 0) return safe;
+    const map = new Map(cleanWords.map((w) => [w.word.toLowerCase(), w]));
+    const escapedTerms = cleanWords.map((w) => w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const regex = new RegExp(`\\b(${escapedTerms.join('|')})\\b`, 'gi');
+
+    return safe.replace(regex, (match) => {
+      const entry = map.get(match.toLowerCase());
+      if (!entry) return match;
+      return `<button type="button" class="glossary-term-btn" data-glossary-word="${esc(entry.wordId)}">${match}</button>`;
+    });
+  }
+
+  function bindGlossaryTaps(rootEl, glossaryWords) {
+    const map = new Map((glossaryWords || []).map((w) => [w.wordId, w]));
+    rootEl.querySelectorAll('[data-glossary-word]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const word = map.get(btn.getAttribute('data-glossary-word'));
+        if (word) openWordPopup(word);
+      });
+    });
+  }
+
+  async function renderChapterVocabTab(panel, rootContainer, chapter, chState, onRefresh) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const words = await global.ARStorage.getAllVocabulary(chapter.id);
+    let searchTerm = '';
+    let filterMode = 'all';
+
+    function draw() {
+      const visible = words.filter((w) => {
+        if (filterMode === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
+        if (filterMode === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
+        if (searchTerm) {
+          const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning}`.toLowerCase();
+          if (!hay.includes(searchTerm.toLowerCase())) return false;
+        }
+        return true;
+      });
+
+      panel.innerHTML = `
+        <div class="stack">
+          <div class="card card-sky">
+            <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+              <div>
+                <h2 class="section-heading" style="margin:0;">Vocabulary Builder (${words.length} Words)</h2>
+                <p class="small-note" style="margin:4px 0 0;">Stored offline automatically. Tap any word in AI Notes to see its meaning popup.</p>
+              </div>
+              <div class="row-wrap" style="gap:8px;">
+                <button type="button" class="btn ${chState.vocabDone ? 'btn-success' : 'btn-primary'} btn-sm" id="vb-toggle-done">
+                  ${chState.vocabDone ? '✓ Vocabulary Complete' : 'Mark Vocabulary Complete'}
+                </button>
+              </div>
+            </div>
+
+            <div class="row-wrap" style="justify-content:space-between;gap:8px;">
+              <input id="vb-search" type="search" class="input" style="max-width:260px;" placeholder="Search word or meaning..." value="${esc(searchTerm)}">
+              <div class="row-wrap" style="gap:6px;">
+                <button type="button" class="filter-chip ${filterMode === 'all' ? 'active' : ''}" data-vb-filter="all">All (${words.length})</button>
+                <button type="button" class="filter-chip ${filterMode === 'saved' ? 'active' : ''}" data-vb-filter="saved">Saved</button>
+                <button type="button" class="filter-chip ${filterMode === 'fav' ? 'active' : ''}" data-vb-filter="fav">Favourites</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="vb-gen-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                  ${navigator.onLine ? (words.length ? 'Generate More Words (AI)' : 'Generate Chapter Glossary (AI)') : 'Offline (Internet Needed for AI)'}
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" id="vb-quiz-btn" ${words.length < 4 ? 'disabled' : ''}>
+                  Quick Vocab Test
+                </button>
+              </div>
+            </div>
+          </div>
+
+          ${visible.length === 0 ? `
+            <div class="card empty-state">
+              <h3>${words.length === 0 ? 'No Vocabulary Generated Yet' : 'No Matching Words'}</h3>
+              <p class="small-note">
+                ${words.length === 0
+                  ? (navigator.onLine ? 'Tap "Generate Chapter Glossary (AI)" above to build your bilingual English-Hindi word list for offline revision.' : 'Connect to the internet once to generate and download this chapter’s vocabulary.')
+                  : 'Clear the search or switch filters above.'}
+              </p>
+            </div>
+          ` : `
+            <div class="stack" style="gap:10px;">
+              ${visible.map((w) => renderWordCard(w, esc)).join('')}
+            </div>
+          `}
+        </div>
+      `;
+
+      panel.querySelector('#vb-toggle-done')?.addEventListener('click', async () => {
+        await global.ARStorage.saveChapterState(chapter.id, { vocabDone: !chState.vocabDone });
+        global.ARApp.showToast(!chState.vocabDone ? 'Vocabulary marked complete!' : 'Vocabulary unmarked.', 'success');
+        if (onRefresh) onRefresh();
+      });
+
+      panel.querySelector('#vb-search')?.addEventListener('input', (e) => {
+        searchTerm = e.target.value;
+        draw();
+      });
+
+      panel.querySelectorAll('[data-vb-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          filterMode = btn.getAttribute('data-vb-filter');
+          draw();
+        });
+      });
+
+      panel.querySelector('#vb-gen-btn')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#vb-gen-btn');
+        btn.disabled = true;
+        btn.textContent = 'Generating glossary...';
+        try {
+          const res = await global.ARApi.aiRequest({
+            action: 'vocabulary',
+            chapterId: chapter.id,
+            forceMore: words.length > 0
+          });
+          if (Array.isArray(res.glossary)) {
+            await global.ARStorage.saveVocabularyList(res.glossary);
+            words.length = 0;
+            words.push(...res.glossary);
+            global.ARApp.showToast(`Saved ${res.glossary.length} words for offline use!`, 'success');
+            draw();
+          }
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not generate vocabulary.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Generate Chapter Glossary (AI)';
+        }
+      });
+
+      panel.querySelector('#vb-quiz-btn')?.addEventListener('click', () => {
+        openVocabTestModal(words, chapter.id, onRefresh);
+      });
+
+      panel.querySelectorAll('[data-vocab-act]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await toggleWordFlag(btn.getAttribute('data-vocab-id'), btn.getAttribute('data-vocab-act'));
+          draw();
+        });
+      });
+    }
+
+    draw();
+  }
+
+  function openVocabTestModal(words, chapterId = null, onComplete = null) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const pool = [...words].sort(() => Math.random() - 0.5).slice(0, Math.min(10, words.length));
+    if (pool.length < 2) {
+      global.ARApp.showToast('Need at least 2 vocabulary words for a quiz.', 'warning');
+      return;
+    }
+
+    let idx = 0;
+    let score = 0;
+
+    function renderStep(bodyEl) {
+      if (idx >= pool.length) {
+        const pct = Math.round((score / pool.length) * 100);
+        bodyEl.innerHTML = `
+          <div style="text-align:center;padding:12px 0;">
+            <div class="badge badge-success">Vocabulary Test Complete</div>
+            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
+            <p class="small-note">Great job strengthening your English &amp; Hindi terminology!</p>
+          </div>
+        `;
+        if (chapterId && pct >= 60) {
+          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+            if (onComplete) onComplete();
+          });
+        }
+        return;
+      }
+
+      const w = pool[idx];
+      const distractors = words.filter((x) => x.wordId !== w.wordId).sort(() => Math.random() - 0.5).slice(0, 3);
+      const options = [w, ...distractors].sort(() => Math.random() - 0.5);
+
+      bodyEl.innerHTML = `
+        <div class="small-note" style="margin-bottom:8px;">Question ${idx + 1} of ${pool.length}</div>
+        <h3 style="margin:0 0 12px;color:var(--navy-900);">What is the meaning of "<strong>${esc(w.word)}</strong>"?</h3>
+        <div class="options-list">
+          ${options.map((opt, i) => `
+            <button type="button" class="option-btn" data-vq-opt="${i}">
+              <span class="option-key">${['A', 'B', 'C', 'D'][i]}</span>
+              <span class="option-label">${esc(opt.englishMeaning)} (${esc(opt.hindiMeaning)})</span>
+            </button>
+          `).join('')}
+        </div>
+        <div id="vq-fb" class="small-note" style="margin-top:10px;"></div>
+      `;
+
+      bodyEl.querySelectorAll('[data-vq-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = options[Number(btn.getAttribute('data-vq-opt'))];
+          const ok = picked.wordId === w.wordId;
+          if (ok) score++;
+          bodyEl.querySelectorAll('[data-vq-opt]').forEach((b, i) => {
+            b.disabled = true;
+            if (options[i].wordId === w.wordId) b.classList.add('is-correct');
+            else if (b === btn) b.classList.add('is-wrong');
+          });
+          bodyEl.querySelector('#vq-fb').innerHTML = ok
+            ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
+            : `<span style="color:var(--danger-text);font-weight:700;">Meaning: ${esc(w.englishMeaning)} (${esc(w.hindiMeaning)})</span>`;
+          setTimeout(() => {
+            idx++;
+            renderStep(bodyEl);
+          }, 900);
+        });
+      });
+    }
+
+    const dlgBody = global.ARApp.openCustomDialog('Daily Vocabulary Test', '<div></div>', [
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+    renderStep(dlgBody);
+  }
+
+  async function renderVocabularyHub(container) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const words = await global.ARStorage.getAllVocabulary();
+    const wod = pickWordOfDay(words);
+    let search = '';
+    let tab = 'all';
+
+    function draw() {
+      const list = words.filter((w) => {
+        if (tab === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
+        if (tab === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
+        if (search) {
+          const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning}`.toLowerCase();
+          if (!hay.includes(search.toLowerCase())) return false;
+        }
+        return true;
+      });
+
+      container.innerHTML = `
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Vocabulary Builder</h1>
+            <p class="page-subtitle">English &amp; Easy Hindi glossary stored offline across your chapters.</p>
+          </div>
+          <div class="row-wrap">
+            <button type="button" class="btn btn-primary btn-sm" id="vh-daily-test" ${words.length < 2 ? 'disabled' : ''}>Daily Vocab Test</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="vh-back">&larr; Back</button>
+          </div>
+        </div>
+
+        ${wod ? `
+          <div class="card card-navy" style="margin-bottom:18px;">
+            <span class="badge badge-sky">Word of the Day</span>
+            <h2 style="margin:8px 0 4px;">${esc(wod.word)} ${wod.pronunciation ? `<span style="font-size:0.9rem;color:var(--sky-200);">/${esc(wod.pronunciation)}/</span>` : ''}</h2>
+            <p style="margin:0 0 6px;color:var(--sky-100);">${esc(wod.englishMeaning)}</p>
+            <div style="font-size:0.95rem;"><strong>Hindi:</strong> ${esc(wod.hindiMeaning)} ${wod.hindiDefinition ? `— ${esc(wod.hindiDefinition)}` : ''}</div>
+          </div>
+        ` : ''}
+
+        <div class="card card-compact" style="margin-bottom:16px;">
+          <div class="row-wrap" style="justify-content:space-between;">
+            <input id="vh-search" type="search" class="input" style="max-width:280px;" placeholder="Search vocabulary..." value="${esc(search)}">
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="filter-chip ${tab === 'all' ? 'active' : ''}" data-vh-tab="all">All (${words.length})</button>
+              <button type="button" class="filter-chip ${tab === 'saved' ? 'active' : ''}" data-vh-tab="saved">Saved</button>
+              <button type="button" class="filter-chip ${tab === 'fav' ? 'active' : ''}" data-vh-tab="fav">Favourites</button>
+            </div>
+          </div>
+        </div>
+
+        ${list.length === 0 ? `
+          <div class="card empty-state">
+            <h3>No Words Here Yet</h3>
+            <p class="small-note">Open any chapter and tap "Vocabulary Builder" to generate and save words offline.</p>
+          </div>
+        ` : `
+          <div class="stack" style="gap:10px;">
+            ${list.slice(0, 80).map((w) => renderWordCard(w, esc)).join('')}
+          </div>
+        `}
+      `;
+
+      container.querySelector('#vh-back').addEventListener('click', () => global.ARApp.navigate('practice'));
+      container.querySelector('#vh-daily-test')?.addEventListener('click', () => openVocabTestModal(words));
+      container.querySelector('#vh-search')?.addEventListener('input', (e) => { search = e.target.value; draw(); });
+      container.querySelectorAll('[data-vh-tab]').forEach((b) => {
+        b.addEventListener('click', () => { tab = b.getAttribute('data-vh-tab'); draw(); });
+      });
+      container.querySelectorAll('[data-vocab-act]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await toggleWordFlag(b.getAttribute('data-vocab-id'), b.getAttribute('data-vocab-act'));
+          draw();
+        });
+      });
+    }
+
+    draw();
+  }
+
+  global.ARVocab = {
+    pickWordOfDay,
+    openWordPopup,
+    linkifyText,
+    bindGlossaryTaps,
+    renderChapterVocabTab,
+    renderVocabularyHub,
+    openVocabTestModal
+  };
+})(window);

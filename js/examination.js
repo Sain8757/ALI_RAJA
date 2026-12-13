@@ -1,10 +1,12 @@
 /* =========================================================
    ALI RAJA | examination.js
-   Realistic Computer-Based Test (CBT) Simulator:
-   - Configurable 100 Q / 120 Min default
-   - Deadline-based timer & full refresh/close recovery
-   - Question palette, Mark for Review, Clear Response
-   - Auto-save & auto-submit on expiry
+   Offline-Resilient Examination Engine:
+   - Supports Full JMI Mock (100Q / 120m), Daily Chapter Exam
+     (100Q / 120m: 40E/40M/20H), and Adaptive Chapter Test (25/50/100Q)
+   - Freezes & downloads complete question paper BEFORE start
+   - Persistent deadlineMs, refresh recovery, per-question timing
+   - Never locks a question at 72s; never calls AI mid-exam
+   - Distinguishes Synced vs Local Pending results
    ========================================================= */
 
 (function (global) {
@@ -15,6 +17,7 @@
   let activeExam = null;
   let paletteOpenMobile = false;
   let sectionNameLookup = {};
+  let submittingLock = false;
 
   function stopExamTimer() {
     if (examTimer) {
@@ -33,25 +36,40 @@
     return copy;
   }
 
-  function selectBalancedQuestions(allQuestions, subjects, targetCount) {
-    if (allQuestions.length <= targetCount) {
-      return shuffleArray(allQuestions);
+  function selectLocalBalancedQuestions(allQuestions, subjects, targetCount, distribution = null) {
+    if (distribution) {
+      const chosen = [];
+      const used = new Set();
+      for (const [diff, want] of Object.entries(distribution)) {
+        const matches = shuffleArray(allQuestions.filter((q) => {
+          const d = q.difficulty === 'Difficult' ? 'Hard' : (q.difficulty || 'Moderate');
+          return d === diff && !used.has(q.id);
+        }));
+        for (const q of matches.slice(0, want)) {
+          chosen.push(q);
+          used.add(q.id);
+        }
+      }
+      for (const q of shuffleArray(allQuestions)) {
+        if (chosen.length >= targetCount) break;
+        if (!used.has(q.id)) { chosen.push(q); used.add(q.id); }
+      }
+      return chosen.slice(0, targetCount);
     }
+
+    if (allQuestions.length <= targetCount) return shuffleArray(allQuestions);
     const perSubject = Math.max(1, Math.floor(targetCount / Math.max(1, subjects.length)));
     const chosen = [];
     const usedIds = new Set();
-
     for (const sub of subjects) {
-      const subPool = shuffleArray(allQuestions.filter((q) => q.subject === sub.id));
+      const subPool = shuffleArray(allQuestions.filter((q) => (q.subject || q.subjectId) === sub.id));
       for (const q of subPool.slice(0, perSubject)) {
         if (chosen.length >= targetCount) break;
         chosen.push(q);
         usedIds.add(q.id);
       }
     }
-
-    const remainder = shuffleArray(allQuestions.filter((q) => !usedIds.has(q.id)));
-    for (const q of remainder) {
+    for (const q of shuffleArray(allQuestions.filter((q) => !usedIds.has(q.id)))) {
       if (chosen.length >= targetCount) break;
       chosen.push(q);
     }
@@ -72,6 +90,100 @@
   async function persistExam() {
     if (!activeExam) return;
     await global.ARStorage.saveActiveExam(activeExam);
+  }
+
+  /**
+   * Launch a Chapter Daily MCQ Exam (100Q) or Adaptive Chapter Test (25/50/100Q).
+   * Freezes the complete validated paper BEFORE the exam starts.
+   */
+  async function launchPreparedChapterExam(container, {
+    examType,
+    section,
+    chapter,
+    questionCount,
+    durationMinutes,
+    useGemini,
+    fallbackPool
+  }) {
+    const [settings, subjects] = await Promise.all([
+      global.ARStorage.getSettings(),
+      global.ARStorage.getSubjects()
+    ]);
+    sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
+
+    let prepared = null;
+    if (navigator.onLine && global.ARApi?.getCsrfToken()) {
+      try {
+        const res = await global.ARApi.prepareExam({
+          examType,
+          chapterId: chapter.id,
+          questionCount,
+          useGemini
+        });
+        if (res && res.exam) {
+          prepared = res.exam;
+          await global.ARStorage.mergeQuestions(res.exam.questions || []);
+        }
+      } catch (_err) {
+        prepared = null;
+      }
+    }
+
+    if (!prepared) {
+      const pool = fallbackPool && fallbackPool.length > 0
+        ? fallbackPool
+        : (await global.ARStorage.getQuestions()).filter((q) => (q.chapter || q.chapterId) === chapter.id);
+
+      const dist = examType === 'daily_chapter' ? { Easy: 40, Moderate: 40, Hard: 20 } : null;
+      const selected = selectLocalBalancedQuestions(pool, subjects, Math.min(questionCount, pool.length), dist);
+      if (selected.length === 0) throw new Error('No offline questions available for this chapter.');
+
+      const now = Date.now();
+      const durationSec = (durationMinutes || 120) * 60;
+      prepared = {
+        attemptId: `local_${examType}_${now}`,
+        examType,
+        chapterId: chapter.id,
+        subjectId: section.id,
+        title: examType === 'daily_chapter'
+          ? `Daily Chapter Exam — ${chapter.title}`
+          : `Chapter Test (${selected.length} Qs) — ${chapter.title}`,
+        marksPerQuestion: 1,
+        negativeMarking: false,
+        negativeMarkValue: 0,
+        durationSec,
+        startedAtMs: now,
+        deadlineMs: now + durationSec * 1000,
+        questions: selected,
+        offlinePrepared: true
+      };
+    }
+
+    activeExam = {
+      id: prepared.attemptId,
+      attemptId: prepared.attemptId,
+      clientAttemptId: prepared.attemptId,
+      examType: prepared.examType,
+      chapterId: prepared.chapterId,
+      subjectId: prepared.subjectId,
+      title: prepared.title,
+      startedAtMs: prepared.startedAtMs,
+      deadlineMs: prepared.deadlineMs,
+      durationSec: prepared.durationSec,
+      marksPerQuestion: prepared.marksPerQuestion || 1,
+      negativeMarking: Boolean(prepared.negativeMarking),
+      negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+      questions: prepared.questions,
+      answers: {},
+      markedReview: {},
+      questionTimes: {},
+      currentIndex: 0,
+      lastSwitchMs: Date.now(),
+      offlinePrepared: Boolean(prepared.offlinePrepared)
+    };
+
+    await persistExam();
+    enterExamSimulator(container);
   }
 
   async function renderExamView(container, options = {}) {
@@ -110,11 +222,11 @@
       <div class="notice-banner is-warning" style="margin-bottom:18px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
         <div>
           <strong>Unfinished Examination Found</strong><br>
-          <span class="small-note">Remaining time: ${global.ARTimer.formatDuration(Math.ceil((savedExam.deadlineMs - Date.now()) / 1000))}. You can continue right where you stopped.</span>
+          <span class="small-note">${esc(savedExam.title)} • Remaining: ${global.ARTimer.formatDuration(Math.ceil((savedExam.deadlineMs - Date.now()) / 1000))}</span>
         </div>
         <div class="row-wrap">
           <button type="button" class="btn btn-primary btn-sm" id="exam-resume-btn">Resume Exam</button>
-          <button type="button" class="btn btn-danger btn-sm" id="exam-discard-btn">Discard & Start Fresh</button>
+          <button type="button" class="btn btn-danger btn-sm" id="exam-discard-btn">Discard</button>
         </div>
       </div>
     ` : '';
@@ -122,121 +234,134 @@
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Full Mock Examination Simulator</h1>
-          <p class="page-subtitle">Realistic Computer-Based Test (CBT) environment for ${esc(settings.examTitle)}.</p>
+          <h1 class="page-title">Full JMI Mock Examination</h1>
+          <p class="page-subtitle">Pre-frozen ${effectiveTotal}-question exam (${durationMin} minutes) — continues seamlessly even offline.</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="exam-home-btn">&larr; Dashboard</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="exam-home-btn">&larr; Home</button>
       </div>
 
       ${resumeBanner}
 
       <div class="grid-2" style="align-items:start;">
         <div class="card">
-          <h2 class="section-heading">Examination Pattern &amp; Settings</h2>
+          <h2 class="section-heading">Mock Examination Configuration</h2>
           <div class="grid-2" style="gap:12px;margin-bottom:16px;">
             <div class="stat-tile">
-              <div class="stat-label">Total Questions</div>
+              <div class="stat-label">Questions</div>
               <div class="stat-val">${effectiveTotal}</div>
-              <div class="stat-hint">${availableCount < configuredTotal ? `Configured ${configuredTotal}; ${availableCount} in bank` : `Selected from ${availableCount} questions`}</div>
+              <div class="stat-hint">Bank: ${availableCount} verified Qs</div>
             </div>
             <div class="stat-tile">
-              <div class="stat-label">Total Duration</div>
+              <div class="stat-label">Duration</div>
               <div class="stat-val">${durationMin} Min</div>
-              <div class="stat-hint">~${avgSecPerQ}s avg per question</div>
+              <div class="stat-hint">~${avgSecPerQ}s avg benchmark</div>
             </div>
             <div class="stat-tile">
-              <div class="stat-label">Marks / Question</div>
+              <div class="stat-label">Marks / Q</div>
               <div class="stat-val">+${settings.marksPerQuestion}</div>
-              <div class="stat-hint">Auto-scored on submit</div>
+              <div class="stat-hint">Auto-scored</div>
             </div>
             <div class="stat-tile">
               <div class="stat-label">Negative Marking</div>
-              <div class="stat-val">${settings.negativeMarking ? `-${settings.negativeMarkValue}` : 'Disabled'}</div>
-              <div class="stat-hint">${settings.negativeMarking ? 'Configured by Admin' : 'Default safe mode'}</div>
+              <div class="stat-val">${settings.negativeMarking ? `-${settings.negativeMarkValue}` : 'None'}</div>
+              <div class="stat-hint">Configurable by Parent</div>
             </div>
           </div>
 
-          <h3 style="margin:14px 0 8px;font-size:1rem;color:var(--navy-900);">Question Bank Across 10 Sections</h3>
-          <div class="row-wrap" style="margin-bottom:18px;">
-            ${subjects.map((s) => {
-              const cnt = questions.filter((q) => q.subject === s.id).length;
-              return `<span class="badge badge-sky">${esc(s.shortName || s.name)}: ${cnt}</span>`;
-            }).join('')}
-          </div>
-
           <button type="button" class="btn btn-primary btn-lg" style="width:100%;" id="exam-start-btn" ${effectiveTotal === 0 ? 'disabled' : ''}>
-            Start Full Mock Examination (${effectiveTotal} Qs)
+            Download &amp; Start Mock Exam (${effectiveTotal} Qs)
           </button>
         </div>
 
         <div class="card card-sky">
-          <h2 class="section-heading">Time Management &amp; Test Rules</h2>
+          <h2 class="section-heading">Offline-Resilient Exam Rules</h2>
           <ul class="concept-list" style="margin-top:0;">
-            <li><strong>Move freely:</strong> You are never locked to 72 seconds per question. Use <em>Previous</em>, <em>Next</em>, or the Question Palette to jump anywhere.</li>
-            <li><strong>Two-Pass Strategy:</strong> Answer clear questions first (~45–60 seconds each), tap <strong>Mark for Review</strong> on tougher questions, and revisit them in the final 20 minutes.</li>
-            <li><strong>Auto-Save Protection:</strong> Every answer is saved immediately. If Safari reloads or closes, your exact progress and remaining timer are restored.</li>
-            <li><strong>Auto-Submit:</strong> When the countdown reaches <code>00:00</code>, your test submits automatically so no answered questions are lost.</li>
+            <li><strong>Pre-Frozen Paper:</strong> All ${effectiveTotal} questions are validated, locked, and saved to IndexedDB before the clock starts.</li>
+            <li><strong>No 72s Question Lock:</strong> Spend as much or as little time on any question as you need.</li>
+            <li><strong>Offline Safe:</strong> If Wi-Fi drops mid-exam, your answers and deadline countdown continue safely and sync when reconnected.</li>
+            <li><strong>Auto-Submit:</strong> When time reaches <code>00:00</code>, your answers submit automatically.</li>
           </ul>
-          <div class="notice-banner" style="margin-top:14px;background:var(--white);">
-            <span class="small-note">Exam settings (question count, duration, and marking scheme) can be adjusted anytime in the <strong>Admin</strong> panel.</span>
-          </div>
         </div>
       </div>
     `;
 
     container.querySelector('#exam-home-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
-
-    const resumeBtn = container.querySelector('#exam-resume-btn');
-    if (resumeBtn) {
-      resumeBtn.addEventListener('click', () => {
-        activeExam = savedExam;
-        activeExam.lastSwitchMs = Date.now();
-        enterExamSimulator(container);
-      });
-    }
-
-    const discardBtn = container.querySelector('#exam-discard-btn');
-    if (discardBtn) {
-      discardBtn.addEventListener('click', async () => {
-        const ok = await global.ARApp.confirmDialog(
-          'Discard In-Progress Exam?',
-          'This will clear your saved answers for the unfinished mock test. Do you want to continue?'
-        );
-        if (ok) {
-          await global.ARStorage.clearActiveExam();
-          renderExamView(container);
-        }
-      });
-    }
+    container.querySelector('#exam-resume-btn')?.addEventListener('click', () => {
+      activeExam = savedExam;
+      activeExam.lastSwitchMs = Date.now();
+      enterExamSimulator(container);
+    });
+    container.querySelector('#exam-discard-btn')?.addEventListener('click', async () => {
+      const ok = await global.ARApp.confirmDialog('Discard Active Exam?', 'Clear saved answers for this unfinished exam?', 'Discard');
+      if (ok) {
+        await global.ARStorage.clearActiveExam();
+        renderExamView(container);
+      }
+    });
 
     container.querySelector('#exam-start-btn').addEventListener('click', async () => {
       if (savedExam) {
-        const ok = await global.ARApp.confirmDialog(
-          'Start New Mock Exam?',
-          'Starting a new examination will replace your unfinished exam session.'
-        );
+        const ok = await global.ARApp.confirmDialog('Start New Mock Exam?', 'This will replace your unfinished exam.');
         if (!ok) return;
       }
 
-      const selectedQuestions = selectBalancedQuestions(questions, subjects, effectiveTotal);
-      const now = Date.now();
-      const durationSec = durationMin * 60;
+      const btn = container.querySelector('#exam-start-btn');
+      btn.disabled = true;
+      btn.textContent = 'Freezing & Downloading Paper...';
+
+      let prepared = null;
+      if (navigator.onLine && global.ARApi?.getCsrfToken()) {
+        try {
+          const res = await global.ARApi.prepareExam({ examType: 'mock_exam' });
+          if (res && res.exam) {
+            prepared = res.exam;
+            await global.ARStorage.mergeQuestions(res.exam.questions || []);
+          }
+        } catch (_err) {
+          prepared = null;
+        }
+      }
+
+      if (!prepared) {
+        const selectedQuestions = selectLocalBalancedQuestions(questions, subjects, effectiveTotal);
+        const now = Date.now();
+        const durationSec = durationMin * 60;
+        prepared = {
+          attemptId: `local_mock_${now}`,
+          examType: 'mock_exam',
+          title: `${settings.examTitle} — Mock Test`,
+          startedAtMs: now,
+          deadlineMs: now + durationSec * 1000,
+          durationSec,
+          marksPerQuestion: settings.marksPerQuestion || 1,
+          negativeMarking: Boolean(settings.negativeMarking),
+          negativeMarkValue: Number(settings.negativeMarkValue || 0),
+          questions: selectedQuestions,
+          offlinePrepared: true
+        };
+      }
 
       activeExam = {
-        id: `mock-${now}`,
-        title: `${settings.examTitle} — Mock Test`,
-        startedAtMs: now,
-        deadlineMs: now + durationSec * 1000,
-        durationSec,
-        marksPerQuestion: settings.marksPerQuestion || 1,
-        negativeMarking: Boolean(settings.negativeMarking),
-        negativeMarkValue: Number(settings.negativeMarkValue || 0),
-        questions: selectedQuestions,
+        id: prepared.attemptId,
+        attemptId: prepared.attemptId,
+        clientAttemptId: prepared.attemptId,
+        examType: 'mock_exam',
+        chapterId: null,
+        subjectId: null,
+        title: prepared.title,
+        startedAtMs: prepared.startedAtMs,
+        deadlineMs: prepared.deadlineMs,
+        durationSec: prepared.durationSec,
+        marksPerQuestion: prepared.marksPerQuestion || 1,
+        negativeMarking: Boolean(prepared.negativeMarking),
+        negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+        questions: prepared.questions,
         answers: {},
         markedReview: {},
         questionTimes: {},
         currentIndex: 0,
-        lastSwitchMs: now
+        lastSwitchMs: Date.now(),
+        offlinePrepared: Boolean(prepared.offlinePrepared)
       };
 
       await persistExam();
@@ -254,6 +379,7 @@
   }
 
   function enterExamSimulator(container) {
+    submittingLock = false;
     global.document.body.classList.add('exam-mode-active');
     renderExamWorkspace(container);
 
@@ -270,9 +396,7 @@
           pill.classList.toggle('is-critical', isCritical);
         }
       },
-      onExpire: () => {
-        finalizeExamSubmission(container, true);
-      }
+      onExpire: () => finalizeExamSubmission(container, true)
     });
     examTimer.start();
   }
@@ -301,22 +425,24 @@
     const paletteButtons = activeExam.questions.map((item, pIdx) => {
       const stateCls = getPaletteStateClass(item);
       const curCls = pIdx === idx ? 'is-current' : '';
-      return `<button type="button" class="palette-btn ${stateCls} ${curCls}" data-palette-idx="${pIdx}" aria-label="Go to question ${pIdx + 1}">${pIdx + 1}</button>`;
+      return `<button type="button" class="palette-btn ${stateCls} ${curCls}" data-palette-idx="${pIdx}">${pIdx + 1}</button>`;
     }).join('');
 
     container.innerHTML = `
       <div class="exam-topbar" role="region" aria-label="Examination Status Bar">
         <div>
-          <div style="font-weight:800;font-size:0.98rem;">ALI RAJA — Mock Examination</div>
-          <div style="font-size:0.78rem;color:var(--sky-200);">Question ${idx + 1} of ${total} • Attempted ${answeredCount}/${total}</div>
+          <div style="font-weight:800;font-size:0.96rem;">${esc(activeExam.title)}</div>
+          <div style="font-size:0.78rem;color:var(--sky-200);">
+            Q ${idx + 1}/${total} • Attempted ${answeredCount}/${total} • ${navigator.onLine ? 'Online Auto-Save' : 'Offline Safe Mode'}
+          </div>
         </div>
 
         <div class="row-wrap" style="gap:10px;">
           <div id="exam-timer-pill" class="exam-timer-pill" aria-live="off">
-            <span>Time Left:</span>
+            <span>Left:</span>
             <span id="exam-timer-text">${global.ARTimer.formatDuration(remSec)}</span>
           </div>
-          <button type="button" class="btn btn-sky btn-sm" id="exam-submit-top-btn">Submit Test</button>
+          <button type="button" class="btn btn-sky btn-sm" id="exam-submit-top-btn">Submit</button>
         </div>
       </div>
 
@@ -325,14 +451,13 @@
           <div class="question-meta-bar">
             <div class="row-wrap" style="gap:6px;">
               <span class="badge badge-navy">Q${idx + 1}</span>
-              <span class="badge badge-sky">${esc(sectionNameLookup[q.subject] || q.subject)}</span>
-              <span class="badge badge-neutral">${esc(q.difficulty)}</span>
+              <span class="badge badge-sky">${esc(sectionNameLookup[q.subject || q.subjectId] || q.subject || '')}</span>
+              <span class="badge badge-neutral">${esc(q.difficulty === 'Difficult' ? 'Hard' : (q.difficulty || 'Moderate'))}</span>
             </div>
             ${isMarked ? '<span class="badge badge-review">Marked for Review</span>' : ''}
           </div>
 
           <div class="question-text">${esc(q.question)}</div>
-
           <div class="options-list">${optionsHtml}</div>
 
           <div class="question-nav-footer">
@@ -344,9 +469,8 @@
                 Clear Response
               </button>
             </div>
-
             <div class="row-wrap" style="gap:8px;">
-              <button type="button" class="btn btn-secondary" id="exam-prev-btn" ${idx === 0 ? 'disabled' : ''}>&larr; Previous</button>
+              <button type="button" class="btn btn-secondary" id="exam-prev-btn" ${idx === 0 ? 'disabled' : ''}>&larr; Prev</button>
               ${idx < total - 1
                 ? '<button type="button" class="btn btn-primary" id="exam-next-btn">Save &amp; Next &rarr;</button>'
                 : '<button type="button" class="btn btn-success" id="exam-finish-btn">Review &amp; Submit</button>'}
@@ -361,7 +485,6 @@
               ${paletteOpenMobile ? 'Hide Grid' : `Show Grid (${total})`}
             </button>
           </div>
-
           <div class="palette-drawer-body">
             <div class="palette-legend">
               <div class="legend-item"><span class="legend-dot state-answered"></span> Attempted (${answeredCount})</div>
@@ -369,9 +492,7 @@
               <div class="legend-item"><span class="legend-dot state-review"></span> Marked (${markedCount})</div>
               <div class="legend-item"><span class="legend-dot state-answered-review"></span> Answered &amp; Marked</div>
             </div>
-
             <div class="palette-grid">${paletteButtons}</div>
-
             <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light);display:flex;justify-content:space-between;gap:8px;">
               <button type="button" class="btn btn-secondary btn-sm" id="exam-pause-exit-btn">Save &amp; Exit</button>
               <button type="button" class="btn btn-primary btn-sm" id="exam-submit-side-btn">Submit Exam</button>
@@ -413,17 +534,14 @@
       }
     });
 
-    const nextBtn = container.querySelector('#exam-next-btn');
-    if (nextBtn) {
-      nextBtn.addEventListener('click', async () => {
-        if (activeExam.currentIndex < total - 1) {
-          recordCurrentQuestionTime();
-          activeExam.currentIndex++;
-          await persistExam();
-          renderExamWorkspace(container);
-        }
-      });
-    }
+    container.querySelector('#exam-next-btn')?.addEventListener('click', async () => {
+      if (activeExam.currentIndex < total - 1) {
+        recordCurrentQuestionTime();
+        activeExam.currentIndex++;
+        await persistExam();
+        renderExamWorkspace(container);
+      }
+    });
 
     container.querySelectorAll('[data-palette-idx]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -434,31 +552,23 @@
       });
     });
 
-    const toggleBtn = container.querySelector('#exam-palette-toggle');
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', () => {
-        paletteOpenMobile = !paletteOpenMobile;
-        renderExamWorkspace(container);
-      });
-    }
+    container.querySelector('#exam-palette-toggle')?.addEventListener('click', () => {
+      paletteOpenMobile = !paletteOpenMobile;
+      renderExamWorkspace(container);
+    });
 
-    const saveExitBtn = container.querySelector('#exam-pause-exit-btn');
-    if (saveExitBtn) {
-      saveExitBtn.addEventListener('click', async () => {
-        recordCurrentQuestionTime();
-        await persistExam();
-        stopExamTimer();
-        global.ARApp.showToast('Examination saved. You can resume anytime.', 'success');
-        global.ARApp.navigate('dashboard');
-      });
-    }
+    container.querySelector('#exam-pause-exit-btn')?.addEventListener('click', async () => {
+      recordCurrentQuestionTime();
+      await persistExam();
+      stopExamTimer();
+      global.ARApp.showToast('Examination saved locally. Resume anytime.', 'success');
+      global.ARApp.navigate('dashboard');
+    });
 
     const openSubmitModal = () => promptSubmitConfirmation(container);
     container.querySelector('#exam-submit-top-btn').addEventListener('click', openSubmitModal);
-    const sideSubmit = container.querySelector('#exam-submit-side-btn');
-    if (sideSubmit) sideSubmit.addEventListener('click', openSubmitModal);
-    const finishBtn = container.querySelector('#exam-finish-btn');
-    if (finishBtn) finishBtn.addEventListener('click', openSubmitModal);
+    container.querySelector('#exam-submit-side-btn')?.addEventListener('click', openSubmitModal);
+    container.querySelector('#exam-finish-btn')?.addEventListener('click', openSubmitModal);
   }
 
   async function promptSubmitConfirmation(container) {
@@ -466,27 +576,25 @@
     const total = activeExam.questions.length;
     const attempted = Object.keys(activeExam.answers).length;
     const marked = Object.keys(activeExam.markedReview).filter((k) => activeExam.markedReview[k]).length;
-    const unattempted = total - attempted;
 
     const ok = await global.ARApp.confirmDialog(
-      'Submit Mock Examination?',
+      'Submit Examination?',
       `
         <div class="grid-3" style="gap:10px;margin-bottom:12px;">
           <div class="stat-tile"><div class="stat-label">Attempted</div><div class="stat-val" style="color:var(--success-text);">${attempted}</div></div>
-          <div class="stat-tile"><div class="stat-label">Unattempted</div><div class="stat-val">${unattempted}</div></div>
+          <div class="stat-tile"><div class="stat-label">Unattempted</div><div class="stat-val">${total - attempted}</div></div>
           <div class="stat-tile"><div class="stat-label">Marked</div><div class="stat-val" style="color:var(--review-text);">${marked}</div></div>
         </div>
-        <p style="margin:0;">Once submitted, your answers will be scored and detailed section &amp; chapter analytics will be generated.</p>
+        <p style="margin:0;">Your answers will be scored and detailed analysis generated.</p>
       `,
-      'Submit Examination'
+      'Submit Now'
     );
-    if (ok) {
-      await finalizeExamSubmission(container, false);
-    }
+    if (ok) await finalizeExamSubmission(container, false);
   }
 
   async function finalizeExamSubmission(container, autoSubmitted = false) {
-    if (!activeExam) return;
+    if (!activeExam || submittingLock) return;
+    submittingLock = true;
     recordCurrentQuestionTime();
     stopExamTimer();
 
@@ -513,10 +621,10 @@
       return {
         number: idx + 1,
         questionId: q.id,
-        subject: q.subject,
-        chapter: q.chapter,
-        topic: q.topic,
-        difficulty: q.difficulty,
+        subject: q.subject || q.subjectId,
+        chapter: q.chapter || q.chapterId,
+        topic: q.topic || 'Core Concept',
+        difficulty: q.difficulty || 'Moderate',
         selectedIndex,
         correctIndex: q.correctIndex,
         isCorrect,
@@ -534,10 +642,16 @@
     const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
     const avgTimePerQuestionSec = exam.questions.length > 0 ? Math.round(timeUsedSec / exam.questions.length) : 0;
 
-    const report = {
+    let report = {
       id: exam.id,
+      attemptId: exam.attemptId,
+      clientAttemptId: exam.clientAttemptId || exam.id,
+      examType: exam.examType || 'mock_exam',
+      chapterId: exam.chapterId || null,
+      subjectId: exam.subjectId || null,
       title: exam.title,
       startedAt: exam.startedAtMs,
+      deadlineAt: exam.deadlineMs,
       submittedAt,
       autoSubmitted,
       totalQuestions: exam.questions.length,
@@ -549,25 +663,63 @@
       maxScore,
       percentage,
       accuracy,
+      marksPerQuestion: marksPerQ,
       negativeMarkingApplied: Boolean(exam.negativeMarking),
+      negativeMarkValue: negVal,
       timeUsedSec,
       durationSec: exam.durationSec,
       avgTimePerQuestionSec,
-      items
+      items,
+      rawAnswers: exam.answers,
+      rawQuestionTimes: exam.questionTimes,
+      rawMarkedReview: exam.markedReview
     };
 
-    await global.ARStorage.saveMockResult(report);
+    let syncedOnSubmit = false;
+    if (navigator.onLine && !exam.offlinePrepared && global.ARApi?.getCsrfToken()) {
+      try {
+        const res = await global.ARApi.submitExam({
+          attemptId: exam.attemptId,
+          clientAttemptId: exam.clientAttemptId,
+          answers: exam.answers,
+          questionTimes: exam.questionTimes,
+          markedReview: exam.markedReview,
+          autoSubmitted,
+          submittedAt
+        });
+        if (res && res.report) {
+          report = { ...report, ...res.report, id: res.report.attemptId || report.id };
+          syncedOnSubmit = true;
+        }
+      } catch (_err) {
+        syncedOnSubmit = false;
+      }
+    }
+
+    if (report.examType === 'mock_exam') {
+      await global.ARStorage.saveMockResult(report, syncedOnSubmit);
+    } else {
+      await global.ARStorage.saveChapterTestResult(report, syncedOnSubmit);
+    }
     await global.ARStorage.clearActiveExam();
 
     global.ARApp.showToast(
-      autoSubmitted ? 'Time expired — examination submitted automatically.' : 'Mock examination submitted!',
-      autoSubmitted ? 'warning' : 'success'
+      syncedOnSubmit
+        ? (autoSubmitted ? 'Time expired — submitted & synced!' : 'Submitted & synced to cloud!')
+        : 'Saved locally — will sync automatically when online.',
+      syncedOnSubmit ? 'success' : 'warning'
     );
-    global.ARApp.navigate('results', { reportId: report.id });
+
+    if (report.examType === 'mock_exam') {
+      global.ARApp.navigate('results', { reportId: report.id });
+    } else {
+      global.ARApp.navigate('results', { customReport: report });
+    }
   }
 
   global.ARExamination = {
     renderExamView,
+    launchPreparedChapterExam,
     stopExamTimer
   };
 })(window);

@@ -1,0 +1,270 @@
+'use strict';
+
+const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
+const { gradeFrozenExam, newAttemptId } = require('../lib/examEngine');
+const { sanitizeSectionFlags } = require('../lib/validation');
+
+function todayKey(date = new Date()) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+module.exports = withAuth(async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return sendError(res, 405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
+  }
+
+  const { db, user } = req.auth;
+  if (user.role !== 'student') {
+    return sendError(res, 403, 'Offline sync is reserved for student activity.', 'FORBIDDEN');
+  }
+
+  const body = await readJsonBody(req, 2 * 1024 * 1024);
+  const events = Array.isArray(body.events) ? body.events : [];
+  const syncedIds = [];
+  const skippedDuplicateIds = [];
+  const now = new Date();
+
+  for (const evt of events) {
+    if (!evt || !evt.id || !evt.type) continue;
+
+    if (evt.type === 'exam_attempt') {
+      const p = evt.payload || {};
+      const clientAttemptId = String(p.clientAttemptId || p.attemptId || evt.id).trim();
+
+      const dup = await db.collection('examAttempts').findOne({
+        userId: user.userId,
+        $or: [{ clientAttemptId }, ...(p.attemptId ? [{ attemptId: p.attemptId }] : [])]
+      });
+
+      if (dup && dup.status === 'submitted') {
+        skippedDuplicateIds.push(evt.id);
+        continue;
+      }
+
+      if (dup && dup.status === 'in_progress') {
+        const graded = gradeFrozenExam({
+          frozenExam: dup,
+          answersMap: p.answers || {},
+          questionTimesMap: p.questionTimes || {},
+          markedReviewMap: p.markedReview || {},
+          autoSubmitted: Boolean(p.autoSubmitted),
+          submittedAt: p.submittedAt || Date.now()
+        });
+        await db.collection('examAttempts').updateOne(
+          { attemptId: dup.attemptId },
+          {
+            $set: {
+              status: 'submitted',
+              clientAttemptId,
+              ...graded,
+              syncedFromOffline: true,
+              updatedAt: now
+            }
+          }
+        );
+        syncedIds.push(evt.id);
+        continue;
+      }
+
+      // Offline-created exam attempt (downloaded bank) — reconstruct & verify answers from MongoDB questions if available
+      const qSnapshots = Array.isArray(p.questionsSnapshot) ? p.questionsSnapshot : [];
+      if (qSnapshots.length > 0) {
+        const qIds = qSnapshots.map((q) => q.id);
+        const dbQuestions = await db.collection('questions').find({ id: { $in: qIds } }).toArray();
+        const dbQMap = new Map(dbQuestions.map((q) => [q.id, q]));
+
+        // Prefer server answer key for bank questions when options match
+        const verifiedSnapshots = qSnapshots.map((sq) => {
+          const dbQ = dbQMap.get(sq.id);
+          if (dbQ && Array.isArray(dbQ.options) && Array.isArray(sq.options)) {
+            const correctText = dbQ.options[dbQ.correctIndex];
+            const mappedIdx = sq.options.findIndex((o) => o === correctText);
+            if (mappedIdx >= 0) {
+              return { ...sq, correctIndex: mappedIdx };
+            }
+          }
+          return sq;
+        });
+
+        const syntheticFrozen = {
+          attemptId: p.attemptId || newAttemptId('offline'),
+          userId: user.userId,
+          examType: p.examType || 'mock_exam',
+          chapterId: p.chapterId || null,
+          subjectId: p.subjectId || null,
+          title: p.title || 'Offline Examination',
+          questionsSnapshot: verifiedSnapshots,
+          marksPerQuestion: p.marksPerQuestion || 1,
+          negativeMarking: Boolean(p.negativeMarking),
+          negativeMarkValue: Number(p.negativeMarkValue || 0),
+          durationSec: Number(p.durationSec || 7200),
+          startedAt: new Date(p.startedAt || Date.now()),
+          deadlineAt: new Date(p.deadlineAt || Date.now())
+        };
+
+        const graded = gradeFrozenExam({
+          frozenExam: syntheticFrozen,
+          answersMap: p.answers || {},
+          questionTimesMap: p.questionTimes || {},
+          markedReviewMap: p.markedReview || {},
+          autoSubmitted: Boolean(p.autoSubmitted),
+          submittedAt: p.submittedAt || Date.now()
+        });
+
+        try {
+          await db.collection('examAttempts').insertOne({
+            ...syntheticFrozen,
+            questionIds: qIds,
+            status: 'submitted',
+            clientAttemptId,
+            ...graded,
+            syncedFromOffline: true,
+            createdAt: now,
+            updatedAt: now
+          });
+          syncedIds.push(evt.id);
+        } catch (err) {
+          if (err && err.code === 11000) skippedDuplicateIds.push(evt.id);
+          else throw err;
+        }
+      }
+      continue;
+    }
+
+    if (evt.type === 'practice_attempt') {
+      const att = evt.payload || {};
+      if (!att.id || !att.questionId) continue;
+      const recKey = `practice:${att.id}`;
+      await db.collection('studentProgress').updateOne(
+        { userId: user.userId, recordKey: recKey },
+        {
+          $setOnInsert: {
+            userId: user.userId,
+            recordKey: recKey,
+            recordType: 'practice_attempt',
+            chapterId: att.chapter || null,
+            subjectId: att.subject || null,
+            value: att,
+            createdAt: now,
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+      const dateKey = att.dateKey || todayKey(att.timestamp || Date.now());
+      const logKey = `study_log:${dateKey}`;
+      const existingLog = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: logKey });
+      const prevLog = (existingLog && existingLog.value) || { dateKey, seconds: 0, questionsPracticed: 0, mockTestsCompleted: 0 };
+      await db.collection('studentProgress').updateOne(
+        { userId: user.userId, recordKey: logKey },
+        {
+          $set: {
+            userId: user.userId,
+            recordKey: logKey,
+            recordType: 'study_log',
+            value: {
+              ...prevLog,
+              seconds: prevLog.seconds + Math.max(10, Number(att.timeSpentSec) || 20),
+              questionsPracticed: prevLog.questionsPracticed + 1,
+              updatedAt: Date.now()
+            },
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+      if (!att.isCorrect && att.questionSnapshot) {
+        const mKey = `mistake:${att.questionId}`;
+        const existingM = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: mKey });
+        const prevM = existingM && existingM.value;
+        await db.collection('studentProgress').updateOne(
+          { userId: user.userId, recordKey: mKey },
+          {
+            $set: {
+              userId: user.userId,
+              recordKey: mKey,
+              recordType: 'mistake',
+              chapterId: att.chapter,
+              subjectId: att.subject,
+              value: {
+                questionId: att.questionId,
+                subject: att.subject,
+                chapter: att.chapter,
+                topic: att.topic || 'Core Concept',
+                difficulty: att.questionSnapshot.difficulty || 'Moderate',
+                question: att.questionSnapshot.question,
+                options: att.questionSnapshot.options,
+                correctIndex: att.correctIndex,
+                explanation: att.questionSnapshot.explanation || '',
+                concept: att.questionSnapshot.concept || '',
+                lastSelectedIndex: att.selectedIndex,
+                lastAttemptDate: dateKey,
+                lastAttemptAt: att.timestamp || Date.now(),
+                wrongCount: (prevM ? prevM.wrongCount : 0) + 1,
+                revised: false,
+                revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0
+              },
+              updatedAt: now
+            }
+          },
+          { upsert: true }
+        );
+      }
+      syncedIds.push(evt.id);
+      continue;
+    }
+
+    if (evt.type === 'chapter_state') {
+      const p = evt.payload || {};
+      if (!p.chapterId) continue;
+      const recKey = `chapter:${p.chapterId}`;
+      const existing = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: recKey });
+      const prev = (existing && existing.value) || {};
+      const patch = sanitizeSectionFlags(p);
+      await db.collection('studentProgress').updateOne(
+        { userId: user.userId, recordKey: recKey },
+        {
+          $set: {
+            userId: user.userId,
+            recordKey: recKey,
+            recordType: 'chapter_state',
+            chapterId: p.chapterId,
+            value: { ...prev, ...patch, updatedAt: Date.now() },
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+      syncedIds.push(evt.id);
+      continue;
+    }
+
+    if (evt.type === 'mistake_update') {
+      const p = evt.payload || {};
+      if (!p.questionId) continue;
+      const recKey = `mistake:${p.questionId}`;
+      const existing = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: recKey });
+      if (existing) {
+        await db.collection('studentProgress').updateOne(
+          { userId: user.userId, recordKey: recKey },
+          {
+            $set: {
+              'value.revised': Boolean(p.revised),
+              'value.revisedSuccessCount': Math.max(existing.value.revisedSuccessCount || 0, Number(p.revisedSuccessCount || 0)),
+              updatedAt: now
+            }
+          }
+        );
+      }
+      syncedIds.push(evt.id);
+    }
+  }
+
+  return sendJson(res, 200, {
+    ok: true,
+    syncedIds,
+    skippedDuplicateIds,
+    syncedAt: Date.now()
+  });
+});

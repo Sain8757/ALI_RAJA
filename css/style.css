@@ -1125,3 +1125,121 @@ body.exam-mode-active .main-content {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* ---------------- Auth Shell, Glossary Taps & Study Buddy ---------------- */
+.auth-shell {
+  min-height: calc(100dvh - 48px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 12px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 28px 24px;
+  box-shadow: var(--shadow-lg);
+}
+
+.auth-brand {
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.auth-logo {
+  margin: 0 auto 10px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+}
+
+.auth-title {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--navy-900);
+}
+
+.auth-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.auth-role-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  margin-bottom: 16px;
+}
+
+.auth-role-btn {
+  border: none;
+  background: transparent;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  transition: var(--transition);
+}
+
+.auth-role-btn.active {
+  background: var(--white);
+  color: var(--navy-900);
+  box-shadow: var(--shadow-sm);
+}
+
+.glossary-term-btn {
+  border: none;
+  background: var(--sky-100);
+  color: var(--navy-900);
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border-bottom: 2px dotted var(--sky-600);
+  display: inline;
+  line-height: inherit;
+}
+
+.glossary-term-btn:hover {
+  background: var(--sky-200);
+}
+
+.sb-chat-log {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+
+.sb-msg {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  line-height: 1.48;
+  max-width: 92%;
+}
+
+.sb-msg.is-ai {
+  align-self: flex-start;
+  background: var(--white);
+  color: var(--text-primary);
+  border: 1px solid var(--border-light);
+}
+
+.sb-msg.is-user {
+  align-self: flex-end;
+  background: var(--navy-900);
+  color: var(--white);
+}

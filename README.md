@@ -1,99 +1,79 @@
 # ALI RAJA | JMI Class 9 Entrance Preparation 2027
 
-A responsive, offline-capable Progressive Web Application (PWA) built with HTML5, CSS3, Vanilla JavaScript, IndexedDB, Web App Manifest, and Service Worker for Jamia Millia Islamia (JMI) Class 9 Entrance Examination 2027 preparation.
+An AI-powered, offline-resilient Progressive Web Application (PWA) built for **Ali Raja** to prepare for the **Jamia Millia Islamia (JMI) Class 9 Entrance Examination 2027**, featuring:
+
+- **MongoDB Atlas** persistence across 12 collections (`users`, `sessions`, `subjects`, `chapters`, `questions`, `aiContent`, `examAttempts`, `studentProgress`, `vocabulary`, `studyPlans`, `achievements`, `aiUsageLogs`)
+- **Google Gemini AI** (`@google/genai`) Teacher, Question Generator, Mistake Remediation (10 fresh reassessment Qs), Vocabulary Builder, and Study Buddy
+- **Argon2id Authentication** for two private accounts (`ali.raja` student & `parent` parent), HTTP-only Secure cookies, CSRF protection, and login rate limiting (public registration disabled)
+- **Offline-Resilient PWA** (IndexedDB + Service Worker Cache API + idempotent cloud sync) optimized for iPad Safari, iPhone Safari, and Desktop
 
 ---
 
-## 1. Master Reference Syllabus (10 Independent Sections, 110 Chapters/Topics)
+## 1. Master Reference Syllabus (10 Sections, 110 Learning Units)
 
 Preserved verbatim from the **Meer Academic Press JMI and AMU Entrance Guide 2027–28** without merging Old NCERT and New NCERT:
 
-1. **Mathematics - Old NCERT** (16 chapters)
-2. **Mathematics - Ganita Prakash New NCERT** (14 chapters)
-3. **Science - Old NCERT** (13 chapters)
-4. **Science - Curiosity New NCERT** (13 chapters)
-5. **English Grammar** (15 topics)
-6. **History - Our Pasts III** (8 chapters)
-7. **Geography - Resources and Development** (6 chapters)
-8. **Civics - Social and Political Life III** (8 chapters)
-9. **Exploring Society New NCERT** (7 chapters)
-10. **Supplementary Notes - English and Science** (10 topics)
+1. Mathematics - Old NCERT (16 chapters)
+2. Mathematics - Ganita Prakash New NCERT (14 chapters)
+3. Science - Old NCERT (13 chapters)
+4. Science - Curiosity New NCERT (13 chapters)
+5. English Grammar (15 topics)
+6. History - Our Pasts III (8 chapters)
+7. Geography - Resources and Development (6 chapters)
+8. Civics - Social and Political Life III (8 chapters)
+9. Exploring Society New NCERT (7 chapters)
+10. Supplementary Notes - English (6 topics) & Science (4 topics)
 
-Every single one of the **110 chapters/topics** has a dedicated Chapter Page with **5 tabs**:
-- **Notes** (book notes + page reference + personal saved notes)
-- **Important Concepts**
-- **MCQ Practice** (with difficulty filter, instant explanations, and retry)
-- **Chapter Test** (scored chapter assessment with performance history)
-- **Revision** (chapter completion checklist + pending mistakes + revised toggle)
-
-> **Syllabus & Exam Frequency Notice:** The supplied book contents serve as the reference syllabus for this application and are not proof of the official JMI 2027 syllabus. Exam importance/frequency is marked `Unverified` by default and should be updated by the Administrator based on verified previous-year papers or official JMI notifications.
+Every chapter contains **5 independently tracked sections**:
+1. **AI Notes** (Short, Detailed, Bullet points, Easy Hindi, Definitions, Concepts, Solved Examples, Formulas, Exam-oriented points, Last-minute revision, Offline download, tappable glossary words)
+2. **Daily MCQ Examination** (100 Qs / 120 Min — 40 Easy, 40 Moderate, 20 Hard, 72s avg benchmark without per-question lock)
+3. **Chapter Test** (Adaptive 25 / 50 / 100-question tests)
+4. **Revision & Mistake Notebook** (AI explanation + 10 fresh reassessment Qs)
+5. **Vocabulary Builder** (English meaning, Hindi meaning, Easy Hindi definition, Pronunciation, Example, Save/Favourite, Daily Vocab Test)
 
 ---
 
-## 2. Project Structure
+## 2. Environment Variables (Vercel)
 
-```text
-/
-├── index.html
-├── manifest.json
-├── sw.js
-├── vercel.json
-├── css/
-│   ├── style.css
-│   └── responsive.css
-├── js/
-│   ├── app.js
-│   ├── storage.js
-│   ├── timer.js
-│   ├── analytics.js
-│   ├── dashboard.js
-│   ├── practice.js
-│   ├── examination.js
-│   ├── results.js
-│   ├── mistakes.js
-│   ├── daily.js
-│   ├── parent.js
-│   └── admin.js
-├── data/
-│   ├── subjects.json       # 10 sections, 110 exact chapters/topics
-│   └── questions.json      # 124 validated demonstration MCQs across all 10 sections
-└── assets/
-    ├── favicon.svg
-    ├── logo.png
-    ├── icon-180.png
-    ├── icon-192.png
-    └── icon-512.png
-```
+Configure these in **Vercel Project Settings -> Environment Variables** (see `.env.example`):
+
+- `MONGODB_URI` — MongoDB Atlas connection string
+- `MONGODB_DB` — Database name (e.g. `ali_raja_jmi_2027`)
+- `GEMINI_API_KEY` — Google Gemini API key (server-side only)
+- `GEMINI_MODEL` — Supported Gemini model ID (e.g. `gemini-2.5-flash`)
+- `SESSION_SECRET` — Long random secret (`openssl rand -hex 32`)
+- *(Optional)* `BOOTSTRAP_TOKEN` — One-time secret protecting initial account setup
+
+Never commit `.env` or real passwords to GitHub.
 
 ---
 
-## 3. Installation Instructions for iPad & iPhone (Safari)
+## 3. Deployment & One-Time Account Bootstrap
 
-1. Open the deployed HTTPS URL in **Safari**.
-2. Wait a few seconds for the page to finish loading so the Service Worker caches all app files and questions for offline use.
-3. Tap **Share** (square with upward arrow) $\rightarrow$ **Add to Home Screen** $\rightarrow$ **Add**.
-4. Launch **ALI RAJA** from your Home Screen for standalone full-screen operation.
+1. **Install dependencies & verify locally**:
+   ```bash
+   npm install
+   npm test
+   ```
+2. **Deploy to Vercel** (Preview branch first, then Production after testing):
+   - Push your development branch to GitHub (`git push -u origin <branch>`), verify the Vercel Preview URL.
+   - Ensure the 5 environment variables above are configured in Vercel.
+3. **Bootstrap Initial Accounts (`ali.raja` & `parent`)**:
+   - **Option A (CLI)**: Set env vars locally in `.env.local` and run:
+     ```bash
+     npm run bootstrap
+     ```
+   - **Option B (Browser One-Time Setup)**: Open the deployed app when `users` is empty — the Initial Account Setup screen lets you set strong passwords for `ali.raja` and `parent` once, seeds the 10 sections / 110 chapters / 432 curated MCQs safely, and permanently locks bootstrap.
+4. **Run Safe Migrations** (anytime syllabus/indexes need verification without overwriting student data):
+   ```bash
+   npm run migrate
+   ```
 
 ---
 
-## 4. Vercel Deployment Instructions
+## 4. iPad & iPhone Safari PWA Installation
 
-1. Push this repository to GitHub (`https://github.com/Sain8757/ALI_RAJA-.git`) or import it directly in Vercel.
-2. In **Vercel Dashboard**: **Add New... > Project** $\rightarrow$ select the repository $\rightarrow$ Framework Preset: **Other** $\rightarrow$ Output Directory: `.` $\rightarrow$ **Deploy**.
-
----
-
-## 5. Parent Dashboard & Local Storage Notes
-
-- **Initial Parent PIN:** `2027` (stored locally as a salted SHA-256 hash; change inside **Parent > Change Parent PIN**).
-- Local browser PIN protection is a device-level privacy guard, not server-side authentication. Export periodic backups from **Admin > Backup & Restore**, as clearing browser website data removes local progress.
-
----
-
-## 6. Testing Checklist
-
-- [x] Validate 10 sections, 110 exact chapters, and 124 MCQs (`subjects.json` + `questions.json`).
-- [x] Syntax-check all JS modules and `sw.js`.
-- [ ] Verify PWA install & offline mode on iPad Safari, iPhone Safari, Desktop Chrome, and Desktop Safari.
-- [ ] Verify 100-question Mock Exam countdown timer, refresh recovery, and submission analytics.
-- [ ] Verify Chapter Pages (Notes, Important Concepts, MCQ Practice, Chapter Test, Revision) and Admin JSON Import/Export.
+1. Open `https://aliraja.vercel.app` in **Safari**.
+2. Sign in as `ali.raja` while online so the syllabus, question bank, and initial notes cache locally.
+3. Tap **Share** -> **Add to Home Screen** -> **Add**.
+4. Launch **ALI RAJA** from the Home Screen for standalone operation online and offline.

@@ -1,7 +1,10 @@
 /* =========================================================
    ALI RAJA | mistakes.js
-   Dedicated Mistake Notebook with filters, inline retry,
-   bulk revision practice, and revision improvement tracking.
+   AI Revision and Mistake Notebook:
+   - Saves original question, selected answer, correct answer
+   - Weak-topic identification
+   - AI remediation: underlying concept, simple explanation,
+     revision notes, recommended topic, and 10 fresh reassessment Qs
    ========================================================= */
 
 (function (global) {
@@ -23,9 +26,7 @@
     const chMap = {};
     for (const s of subjects) {
       subMap[s.id] = s.name;
-      for (const c of (s.chapters || [])) {
-        chMap[c.id] = c.title;
-      }
+      for (const c of (s.chapters || [])) chMap[c.id] = c.title;
     }
 
     const availableChapters = filterSubject === 'all'
@@ -43,37 +44,54 @@
     const pendingCount = mistakes.filter((m) => !m.revised).length;
     const revisedCount = mistakes.filter((m) => m.revised).length;
 
+    // Identify weak topics from pending mistakes
+    const topicCounts = {};
+    for (const m of mistakes.filter((x) => !x.revised)) {
+      const key = `${m.topic || 'Core Concept'} (${chMap[m.chapter] || m.chapter})`;
+      topicCounts[key] = (topicCounts[key] || 0) + (m.wrongCount || 1);
+    }
+    const weakTopics = Object.entries(topicCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Mistake Notebook</h1>
-          <p class="page-subtitle">Every incorrect answer is saved automatically so you can understand why, retry, and master it.</p>
+          <h1 class="page-title">Revision &amp; Mistake Notebook</h1>
+          <p class="page-subtitle">Understand why a mistake happened, revise the concept, and pass 10 fresh reassessment questions.</p>
         </div>
         <div class="row-wrap">
-          <button type="button" class="btn btn-secondary btn-sm" id="mis-back-btn">&larr; Dashboard</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="mis-back-btn">&larr; Home</button>
           <button type="button" class="btn btn-primary btn-sm" id="mis-practice-all" ${filtered.length === 0 ? 'disabled' : ''}>
-            Practice ${filtered.length} Listed Mistake(s)
+            Practice ${filtered.length} Listed
           </button>
         </div>
       </div>
 
       <div class="grid-3" style="margin-bottom:18px;">
         <div class="stat-tile">
-          <div class="stat-label">Total Saved Mistakes</div>
+          <div class="stat-label">Total Mistakes</div>
           <div class="stat-val">${mistakes.length}</div>
-          <div class="stat-hint">Auto-captured from practice & tests</div>
+          <div class="stat-hint">Auto-saved across all tests</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label">Needs Revision</div>
           <div class="stat-val" style="color:var(--warning-text);">${pendingCount}</div>
-          <div class="stat-hint">Focus on these first</div>
+          <div class="stat-hint">Focus here first</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">Marked Revised</div>
+          <div class="stat-label">Mastered</div>
           <div class="stat-val" style="color:var(--success-text);">${revisedCount}</div>
-          <div class="stat-hint">Improvement tracked</div>
+          <div class="stat-hint">Reassessed &amp; revised</div>
         </div>
       </div>
+
+      ${weakTopics.length > 0 ? `
+        <div class="card card-sky" style="margin-bottom:18px;">
+          <h2 class="section-heading" style="margin-bottom:8px;">Identified Weak Topics</h2>
+          <div class="row-wrap" style="gap:8px;">
+            ${weakTopics.map(([label, cnt]) => `<span class="badge badge-warning">${esc(label)} • ${cnt} miss(es)</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="card card-compact" style="margin-bottom:18px;">
         <div class="form-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
@@ -92,9 +110,9 @@
             </select>
           </div>
           <div class="form-field">
-            <label class="form-label" for="mis-status-filter">Revision Status</label>
+            <label class="form-label" for="mis-status-filter">Status</label>
             <select id="mis-status-filter" class="select">
-              <option value="pending" ${filterStatus === 'pending' ? 'selected' : ''}>Pending Review (${pendingCount})</option>
+              <option value="pending" ${filterStatus === 'pending' ? 'selected' : ''}>Pending (${pendingCount})</option>
               <option value="revised" ${filterStatus === 'revised' ? 'selected' : ''}>Revised (${revisedCount})</option>
               <option value="all" ${filterStatus === 'all' ? 'selected' : ''}>All (${mistakes.length})</option>
             </select>
@@ -105,11 +123,7 @@
       ${filtered.length === 0 ? `
         <div class="card empty-state">
           <h3>${mistakes.length === 0 ? 'No Mistakes Saved Yet!' : 'No Mistakes Match These Filters'}</h3>
-          <p class="small-note">
-            ${mistakes.length === 0
-              ? 'Whenever you answer a question incorrectly in Practice, Chapter Tests, Daily Challenge, or Mock Tests, it will appear here automatically.'
-              : 'Try switching Section, Chapter, or Revision Status filters above.'}
-          </p>
+          <p class="small-note">Whenever you miss a question in Practice, Daily Exams, Chapter Tests, or Mocks, it appears here automatically.</p>
         </div>
       ` : `
         <div class="stack">
@@ -119,24 +133,24 @@
                 <div class="row-wrap" style="gap:6px;">
                   <span class="badge badge-navy">${esc(subMap[m.subject] || m.subject)}</span>
                   <span class="badge badge-sky">${esc(chMap[m.chapter] || m.chapter)}</span>
-                  <span class="badge ${m.revised ? 'badge-success' : 'badge-warning'}">${m.revised ? 'Revised' : `Missed ${m.wrongCount}x`}</span>
+                  <span class="badge ${m.revised ? 'badge-success' : 'badge-warning'}">${m.revised ? 'Mastered' : `Missed ${m.wrongCount || 1}x`}</span>
                 </div>
-                <span class="small-note">Attempted: ${esc(m.lastAttemptDate || '')}</span>
+                <span class="small-note">${esc(m.lastAttemptDate || '')}</span>
               </div>
 
-              <h3 style="margin:4px 0 10px;font-size:1.08rem;color:var(--navy-900);">${esc(m.question)}</h3>
+              <h3 style="margin:4px 0 10px;font-size:1.05rem;color:var(--navy-900);">${esc(m.question)}</h3>
 
               <div class="grid-2" style="gap:10px;margin-bottom:10px;">
                 <div class="notice-banner is-warning" style="padding:10px 12px;">
                   <div>
                     <strong>Your Answer:</strong><br>
-                    <span>${m.lastSelectedIndex !== undefined && m.options[m.lastSelectedIndex] ? `${LETTERS[m.lastSelectedIndex]}. ${esc(m.options[m.lastSelectedIndex])}` : '—'}</span>
+                    <span>${m.lastSelectedIndex !== undefined && m.options?.[m.lastSelectedIndex] ? `${LETTERS[m.lastSelectedIndex]}. ${esc(m.options[m.lastSelectedIndex])}` : '—'}</span>
                   </div>
                 </div>
                 <div class="notice-banner" style="padding:10px 12px;background:var(--success-bg);border-color:var(--success-border);color:var(--success-text);">
                   <div>
                     <strong>Correct Answer:</strong><br>
-                    <span>${LETTERS[m.correctIndex]}. ${esc(m.options[m.correctIndex] || '')}</span>
+                    <span>${LETTERS[m.correctIndex]}. ${esc(m.options?.[m.correctIndex] || '')}</span>
                   </div>
                 </div>
               </div>
@@ -145,13 +159,24 @@
                 <strong>Explanation:</strong> ${esc(m.explanation)}
               </div>
 
+              ${m.aiRemediation ? `
+                <div class="card card-compact card-sky" style="margin-bottom:12px;">
+                  <div class="small-note" style="font-weight:800;color:var(--navy-900);">AI Concept Diagnosis: ${esc(m.aiRemediation.underlyingConcept)}</div>
+                  <p class="small-note" style="margin:4px 0;">${esc(m.aiRemediation.simpleMistakeExplanation)}</p>
+                  <div class="small-note"><strong>Recommended Topic:</strong> ${esc(m.aiRemediation.recommendedTopic)}</div>
+                </div>
+              ` : ''}
+
               <div class="row-wrap" style="justify-content:space-between;">
-                <span class="small-note">Successful retries after mistake: <strong>${m.revisedSuccessCount || 0}</strong></span>
-                <div class="row-wrap">
-                  <button type="button" class="btn btn-subtle btn-sm" data-open-ch="${esc(m.chapter)}">Open Chapter</button>
-                  <button type="button" class="btn btn-primary btn-sm" data-retry-id="${esc(m.questionId)}">Retry Question</button>
+                <span class="small-note">Reassessed passes: <strong>${m.revisedSuccessCount || 0}</strong></span>
+                <div class="row-wrap" style="gap:6px;">
+                  <button type="button" class="btn btn-subtle btn-sm" data-open-ch="${esc(m.chapter)}">Chapter</button>
+                  <button type="button" class="btn btn-sky btn-sm" data-ai-remedy="${esc(m.questionId)}" ${!navigator.onLine ? 'disabled' : ''}>
+                    ${navigator.onLine ? 'AI Explain &amp; 10 Fresh Qs' : 'Offline (AI Needs Internet)'}
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" data-retry-id="${esc(m.questionId)}">Retry</button>
                   <button type="button" class="btn btn-secondary btn-sm" data-toggle-revised="${esc(m.questionId)}">
-                    ${m.revised ? 'Move Back to Pending' : 'Mark as Revised'}
+                    ${m.revised ? 'Unmark' : 'Mark Revised'}
                   </button>
                 </div>
               </div>
@@ -189,16 +214,11 @@
         explanation: m.explanation,
         concept: m.concept || ''
       }));
-      global.ARApp.navigate('practice', {
-        customQuestions: asQuestions,
-        customTitle: 'Mistake Notebook Revision'
-      });
+      global.ARApp.navigate('practice', { customQuestions: asQuestions, customTitle: 'Mistake Revision' });
     });
 
     container.querySelectorAll('[data-open-ch]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-open-ch') });
-      });
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-open-ch') }));
     });
 
     container.querySelectorAll('[data-toggle-revised]').forEach((btn) => {
@@ -207,7 +227,7 @@
         const target = mistakes.find((m) => m.questionId === qid);
         if (!target) return;
         await global.ARStorage.updateMistake(qid, { revised: !target.revised });
-        global.ARApp.showToast(!target.revised ? 'Marked as revised!' : 'Moved back to pending review.', 'success');
+        global.ARApp.showToast(!target.revised ? 'Marked as revised!' : 'Moved back to pending.', 'success');
         renderMistakeNotebook(container);
       });
     });
@@ -216,8 +236,91 @@
       btn.addEventListener('click', () => {
         const qid = btn.getAttribute('data-retry-id');
         const target = mistakes.find((m) => m.questionId === qid);
+        if (target) openRetryModal(target, () => renderMistakeNotebook(container));
+      });
+    });
+
+    container.querySelectorAll('[data-ai-remedy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const qid = btn.getAttribute('data-ai-remedy');
+        const target = mistakes.find((m) => m.questionId === qid);
         if (!target) return;
-        openRetryModal(target, () => renderMistakeNotebook(container));
+        btn.disabled = true;
+        btn.textContent = 'Analyzing & generating 10 Qs...';
+        try {
+          const res = await global.ARApi.aiRequest({
+            action: 'mistake_remediation',
+            questionId: qid,
+            chapterId: target.chapter,
+            mistakeSnapshot: target
+          });
+          const rem = res.remediation;
+          await global.ARStorage.updateMistake(qid, {
+            aiRemediation: {
+              underlyingConcept: rem.underlyingConcept,
+              simpleMistakeExplanation: rem.simpleMistakeExplanation,
+              revisionNotes: rem.revisionNotes,
+              recommendedTopic: rem.recommendedTopic,
+              reassessmentQuestionIds: (rem.reassessmentQuestions || []).map((q) => q.id),
+              generatedAt: Date.now()
+            }
+          });
+          if (Array.isArray(rem.reassessmentQuestions) && rem.reassessmentQuestions.length > 0) {
+            await global.ARStorage.mergeQuestions(rem.reassessmentQuestions);
+          }
+          openRemediationModal(target, rem, () => renderMistakeNotebook(container));
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'AI remediation failed.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'AI Explain & 10 Fresh Qs';
+        }
+      });
+    });
+  }
+
+  function openRemediationModal(mistake, rem, onDone) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const qs = Array.isArray(rem.reassessmentQuestions) ? rem.reassessmentQuestions : [];
+    const html = `
+      <div class="stack" style="gap:12px;">
+        <div>
+          <span class="badge badge-navy">Concept: ${esc(rem.underlyingConcept)}</span>
+          <span class="badge badge-sky">Topic: ${esc(rem.recommendedTopic)}</span>
+        </div>
+        <p style="margin:0;">${esc(rem.simpleMistakeExplanation)}</p>
+        ${Array.isArray(rem.revisionNotes) && rem.revisionNotes.length > 0 ? `
+          <div style="background:var(--sky-50);padding:12px;border-radius:10px;">
+            <strong class="small-note" style="color:var(--navy-900);">Quick Revision Notes:</strong>
+            <ul class="concept-list" style="margin:6px 0 0;">
+              ${rem.revisionNotes.map((n) => `<li>${esc(n)}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+        <p class="small-note" style="margin:0;">
+          Ready to prove mastery? Complete <strong>${qs.length} fresh questions</strong> on this concept (not repeating the original question).
+        </p>
+      </div>
+    `;
+
+    global.ARApp.openCustomDialog('AI Mistake Remediation', html, [
+      { label: 'Later', className: 'btn btn-secondary', close: true },
+      ...(qs.length > 0 ? [{ label: `Start ${qs.length} Fresh Reassessment Qs`, className: 'btn btn-primary', id: 'rem-start-qs' }] : [])
+    ]);
+
+    global.document.getElementById('rem-start-qs')?.addEventListener('click', async () => {
+      global.ARApp.closeDialog();
+      await global.ARStorage.updateMistake(mistake.questionId, {
+        revisedSuccessCount: (mistake.revisedSuccessCount || 0) + 1
+      });
+      global.ARApp.navigate('practice', {
+        customQuestions: qs,
+        customTitle: `Reassessment: ${rem.underlyingConcept}`,
+        onReassessComplete: async (passed) => {
+          if (passed) {
+            await global.ARStorage.updateMistake(mistake.questionId, { revised: true });
+          }
+          if (onDone) onDone();
+        }
       });
     });
   }
@@ -261,18 +364,7 @@
           isCorrect,
           mode: 'mistake_retry',
           timeSpentSec: 20,
-          questionSnapshot: isCorrect ? null : {
-            id: mistake.questionId,
-            subject: mistake.subject,
-            chapter: mistake.chapter,
-            topic: mistake.topic,
-            difficulty: mistake.difficulty,
-            question: mistake.question,
-            options: mistake.options,
-            correctIndex: mistake.correctIndex,
-            explanation: mistake.explanation,
-            concept: mistake.concept
-          }
+          questionSnapshot: isCorrect ? null : mistake
         });
 
         if (isCorrect) {

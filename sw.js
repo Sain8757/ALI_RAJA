@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v2.2.0';
+const CACHE_NAME = 'ali-raja-jmi-v3.0.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -6,10 +6,14 @@ const PRECACHE_ASSETS = [
   './manifest.json',
   './css/style.css',
   './css/responsive.css',
+  './js/api.js',
   './js/storage.js',
+  './js/auth.js',
   './js/generator.js',
   './js/timer.js',
   './js/analytics.js',
+  './js/vocab.js',
+  './js/studybuddy.js',
   './js/dashboard.js',
   './js/practice.js',
   './js/examination.js',
@@ -17,7 +21,7 @@ const PRECACHE_ASSETS = [
   './js/mistakes.js',
   './js/daily.js',
   './js/parent.js',
-  './js/admin.js',
+  './js/profile.js',
   './js/app.js',
   './data/subjects.json',
   './data/questions.json',
@@ -60,6 +64,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Never cache API responses in Service Worker Cache API
+  if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

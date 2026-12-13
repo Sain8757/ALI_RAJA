@@ -1,7 +1,7 @@
 /* =========================================================
    ALI RAJA | analytics.js
-   Rule-based per-chapter completion, accuracy, chapter-test
-   history, weak-chapter detection, and responsive SVG charts.
+   Independent 5-section chapter completion, weak-subject &
+   weak-chapter detection, and responsive SVG charts.
    ========================================================= */
 
 (function (global) {
@@ -36,7 +36,8 @@
     mockExams,
     mistakes,
     chapterStates = {},
-    chapterTests = []
+    chapterTests = [],
+    dailyChapterExams = []
   }) {
     const chapterMap = {};
     const subjectMap = {};
@@ -71,14 +72,17 @@
           attemptsCount: 0,
           correctCount: 0,
           totalTimeSec: 0,
-          chapterTestAttempts: []
+          chapterTestAttempts: [],
+          dailyChapterAttempts: []
         };
       }
     }
 
     for (const q of questions) {
-      if (subjectMap[q.subject]) subjectMap[q.subject].totalQuestionsInBank++;
-      if (chapterMap[q.chapter]) chapterMap[q.chapter].totalQuestionsInBank++;
+      const sId = q.subject || q.subjectId;
+      const cId = q.chapter || q.chapterId;
+      if (subjectMap[sId]) subjectMap[sId].totalQuestionsInBank++;
+      if (chapterMap[cId]) chapterMap[cId].totalQuestionsInBank++;
     }
 
     for (const att of attempts) {
@@ -95,22 +99,25 @@
       }
     }
 
-    for (const ct of chapterTests) {
-      if (chapterMap[ct.chapterId]) {
-        chapterMap[ct.chapterId].chapterTestAttempts.push(ct);
+    for (const ct of [...chapterTests, ...dailyChapterExams]) {
+      const chId = ct.chapterId;
+      const subId = ct.subjectId;
+      if (chapterMap[chId]) {
+        if (ct.examType === 'daily_chapter') chapterMap[chId].dailyChapterAttempts.push(ct);
+        else chapterMap[chId].chapterTestAttempts.push(ct);
       }
       for (const item of (ct.items || [])) {
         if (item.selectedIndex === null || item.selectedIndex === undefined) continue;
-        if (subjectMap[ct.subjectId]) {
-          subjectMap[ct.subjectId].attempted++;
-          if (item.isCorrect) subjectMap[ct.subjectId].correct++;
-          subjectMap[ct.subjectId].totalTimeSec += (item.timeSpentSec || 0);
+        if (subjectMap[subId]) {
+          subjectMap[subId].attempted++;
+          if (item.isCorrect) subjectMap[subId].correct++;
+          subjectMap[subId].totalTimeSec += (item.timeSpentSec || 0);
         }
-        if (chapterMap[ct.chapterId]) {
-          chapterMap[ct.chapterId].practicedUniqueIds.add(item.questionId);
-          chapterMap[ct.chapterId].attemptsCount++;
-          if (item.isCorrect) chapterMap[ct.chapterId].correctCount++;
-          chapterMap[ct.chapterId].totalTimeSec += (item.timeSpentSec || 0);
+        if (chapterMap[chId]) {
+          chapterMap[chId].practicedUniqueIds.add(item.questionId);
+          chapterMap[chId].attemptsCount++;
+          if (item.isCorrect) chapterMap[chId].correctCount++;
+          chapterMap[chId].totalTimeSec += (item.timeSpentSec || 0);
         }
       }
     }
@@ -137,30 +144,25 @@
     for (const chId of Object.keys(chapterMap)) {
       const ch = chapterMap[chId];
       const cState = chapterStates[chId] || {};
-      const notesRead = Boolean(cState.notesRead);
-      const conceptsReviewed = Boolean(cState.conceptsReviewed);
-      const revisionMarked = Boolean(cState.revisionMarked);
 
-      const uniquePracticed = ch.practicedUniqueIds.size;
-      const accuracy = ch.attemptsCount > 0 ? Math.round((ch.correctCount / ch.attemptsCount) * 100) : 0;
+      // 5 independent sections (20% each)
+      const aiNotesDone = Boolean(cState.aiNotesDone || cState.notesRead);
+      const dailyMcqDone = Boolean(cState.dailyMcqDone || ch.dailyChapterAttempts.length > 0);
+      const chapterTestDone = Boolean(cState.chapterTestDone || ch.chapterTestAttempts.length > 0);
+      const revisionDone = Boolean(cState.revisionDone || cState.revisionMarked);
+      const vocabDone = Boolean(cState.vocabDone);
 
-      // Separate per-chapter completion combines study steps + MCQ/Test practice
-      const mcqPct = ch.totalQuestionsInBank > 0
-        ? Math.min(1, uniquePracticed / ch.totalQuestionsInBank)
-        : (ch.chapterTestAttempts.length > 0 ? 1 : 0);
+      const sectionsCompletedCount = [aiNotesDone, dailyMcqDone, chapterTestDone, revisionDone, vocabDone].filter(Boolean).length;
+      const completionPct = sectionsCompletedCount * 20;
+      const isCompleted = sectionsCompletedCount === 5;
 
-      const completionPct = Math.round(
-        (notesRead ? 20 : 0) +
-        (conceptsReviewed ? 20 : 0) +
-        (mcqPct * 40) +
-        (revisionMarked ? 20 : 0)
-      );
-
-      const isCompleted = completionPct >= 80 || (notesRead && conceptsReviewed && revisionMarked && (ch.totalQuestionsInBank === 0 || uniquePracticed >= ch.totalQuestionsInBank));
       if (isCompleted) {
         chaptersCompleted++;
         if (subjectMap[ch.subjectId]) subjectMap[ch.subjectId].completedChapters++;
       }
+
+      const uniquePracticed = ch.practicedUniqueIds.size;
+      const accuracy = ch.attemptsCount > 0 ? Math.round((ch.correctCount / ch.attemptsCount) * 100) : 0;
 
       const sortedTests = [...ch.chapterTestAttempts].sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
       const latestTest = sortedTests[0] || null;
@@ -169,21 +171,27 @@
         : null;
 
       let revisionStatus = 'Not Started';
-      if (revisionMarked && (ch.attemptsCount === 0 || accuracy >= 75)) revisionStatus = 'Revised';
+      if (isCompleted) revisionStatus = 'Completed';
+      else if (revisionDone && (ch.attemptsCount === 0 || accuracy >= 75)) revisionStatus = 'Revised';
       else if (ch.attemptsCount > 0 && accuracy < 70) revisionStatus = 'Weak — Needs Revision';
-      else if (isCompleted) revisionStatus = 'Completed';
-      else if (completionPct > 0 || ch.attemptsCount > 0) revisionStatus = 'In Progress';
+      else if (completionPct > 0 || ch.attemptsCount > 0 || cState.lastVisitedAt) revisionStatus = 'In Progress';
 
       chapterStats[chId] = {
         ...ch,
-        notesRead,
-        conceptsReviewed,
-        revisionMarked,
+        aiNotesDone,
+        dailyMcqDone,
+        chapterTestDone,
+        revisionDone,
+        vocabDone,
+        sectionsCompletedCount,
+        notesRead: aiNotesDone,
+        conceptsReviewed: Boolean(cState.conceptsReviewed),
+        revisionMarked: revisionDone,
         customNotes: cState.customNotes || '',
+        lastVisitedAt: cState.lastVisitedAt || null,
         uniquePracticed,
         accuracy,
         progressPct: completionPct,
-        mcqProgressPct: Math.round(mcqPct * 100),
         isCompleted,
         revisionStatus,
         testsCount: sortedTests.length,
@@ -220,7 +228,8 @@
     mistakes,
     settings,
     chapterStates = {},
-    chapterTests = []
+    chapterTests = [],
+    dailyChapterExams = []
   }) {
     const breakdown = buildChapterAndSubjectStats({
       subjects,
@@ -229,18 +238,20 @@
       mockExams,
       mistakes,
       chapterStates,
-      chapterTests
+      chapterTests,
+      dailyChapterExams
     });
+
     const today = global.ARStorage.todayKey();
     const todayLog = studyLogs.find((l) => l.dateKey === today) || { questionsPracticed: 0, seconds: 0 };
 
     const mockQuestionsCount = mockExams.reduce((acc, m) => acc + (m.attemptedCount || 0), 0);
-    const chapterTestQuestionsCount = chapterTests.reduce((acc, ct) => acc + (ct.attemptedCount || 0), 0);
+    const chapterTestQuestionsCount = [...chapterTests, ...dailyChapterExams].reduce((acc, ct) => acc + (ct.attemptedCount || 0), 0);
     const totalQuestionsPracticed = attempts.length + mockQuestionsCount + chapterTestQuestionsCount;
 
     let totalCorrect = attempts.filter((a) => a.isCorrect).length;
     for (const m of mockExams) totalCorrect += (m.correctCount || 0);
-    for (const ct of chapterTests) totalCorrect += (ct.correctCount || 0);
+    for (const ct of [...chapterTests, ...dailyChapterExams]) totalCorrect += (ct.correctCount || 0);
 
     const averageAccuracy = totalQuestionsPracticed > 0
       ? Math.round((totalCorrect / totalQuestionsPracticed) * 100)
@@ -257,9 +268,24 @@
 
     const totalChapters = breakdown.totalChapters || 1;
     const avgChapterProg = Object.values(breakdown.chapterStats).reduce((sum, c) => sum + c.progressPct, 0) / totalChapters;
-    const overallPrepPct = Math.round(avgChapterProg * 0.65 + averageAccuracy * 0.35);
+    const overallPrepPct = Math.round(avgChapterProg);
 
     const totalStudyMinutes = Math.round(studyLogs.reduce((sum, l) => sum + (l.seconds || 0), 0) / 60);
+
+    const visitedChapters = Object.values(breakdown.chapterStats)
+      .filter((c) => c.lastVisitedAt)
+      .sort((a, b) => (b.lastVisitedAt || 0) - (a.lastVisitedAt || 0));
+    const continueChapter = visitedChapters.find((c) => !c.isCompleted)
+      || visitedChapters[0]
+      || Object.values(breakdown.chapterStats)[0]
+      || null;
+
+    const weakChapters = Object.values(breakdown.chapterStats)
+      .filter((c) => c.attemptsCount > 0 && c.accuracy < 75)
+      .sort((a, b) => a.accuracy - b.accuracy);
+    const weakSubjects = breakdown.subjectStats
+      .filter((s) => s.attempted > 0 && s.accuracy < 75)
+      .sort((a, b) => a.accuracy - b.accuracy);
 
     return {
       ...breakdown,
@@ -271,9 +297,13 @@
       todayQuestions: todayLog.questionsPracticed,
       todayMinutes: Math.round((todayLog.seconds || 0) / 60),
       dailyGoal,
+      dailyMinutesGoal: settings.dailyMinutesGoal || 45,
       dailyProgressPct,
       overallPrepPct,
-      totalStudyMinutes
+      totalStudyMinutes,
+      continueChapter,
+      weakChapters,
+      weakSubjects
     };
   }
 
@@ -372,19 +402,19 @@
         if (weakSubChapters.length > 0) {
           recommendations.push(`${s.name} needs focused practice (${s.percentage}%). Revise: ${weakSubChapters.join(', ')}.`);
         } else {
-          recommendations.push(`${s.name} scored ${s.percentage}%. Attempt chapter-wise practice and chapter tests here.`);
+          recommendations.push(`${s.name} scored ${s.percentage}%. Practice chapters in this section.`);
         }
       }
     }
 
     if (slowQuestions.length > 0) {
-      recommendations.push(`${slowQuestions.length} question(s) took over ${excessiveThresholdSec}s. Practice skipping time-consuming items first and returning later.`);
+      recommendations.push(`${slowQuestions.length} question(s) took over ${excessiveThresholdSec}s. Practice skipping time-consuming items and returning later.`);
     }
     if (repeatedMistakes.length > 0) {
-      recommendations.push(`You have ${repeatedMistakes.length} repeated mistake(s) saved in your Mistake Notebook.`);
+      recommendations.push(`You have ${repeatedMistakes.length} repeated mistake(s) in your Mistake Notebook.`);
     }
     if (recommendations.length === 0) {
-      recommendations.push('Great balanced test! Continue daily 20-question challenges and chapter revisions.');
+      recommendations.push('Great balanced test! Continue daily study targets and chapter revisions.');
     }
 
     return {

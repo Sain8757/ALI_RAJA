@@ -1,0 +1,157 @@
+'use strict';
+
+const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
+const { checkAiRateLimit } = require('../lib/security');
+const {
+  generateChapterNotes,
+  generateChapterVocabulary,
+  generateChapterMcqs,
+  generateMistakeRemediation,
+  askStudyBuddy
+} = require('../lib/gemini');
+
+module.exports = withAuth(async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return sendError(res, 405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
+  }
+
+  const { db, user } = req.auth;
+  const body = await readJsonBody(req);
+  const action = String(body.action || '').trim();
+
+  if (!action) {
+    return sendError(res, 400, 'AI action is required.', 'BAD_REQUEST');
+  }
+
+  // Check cached chapter notes before counting against rate limit
+  if (action === 'notes' && body.chapterId && !body.forceRefresh) {
+    const cached = await db.collection('aiContent').findOne({ chapterId: body.chapterId, type: 'notes' });
+    if (cached) {
+      const glossary = await db.collection('vocabulary').find({ chapterId: body.chapterId }).toArray();
+      return sendJson(res, 200, { ok: true, cached: true, aiNotes: cached, glossary });
+    }
+  }
+
+  const limitCheck = await checkAiRateLimit(db, user.userId, 45);
+  if (!limitCheck.allowed) {
+    return sendError(res, 429, 'Hourly AI generation limit reached. You can continue using cached notes and offline questions.', 'AI_RATE_LIMITED');
+  }
+
+  const chapterId = body.chapterId ? String(body.chapterId).trim() : null;
+  let chapter = null;
+  let section = null;
+  if (chapterId) {
+    chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+    section = await db.collection('subjects').findOne({ id: chapter.subjectId });
+  }
+
+  if (action === 'notes') {
+    if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const aiNotes = await generateChapterNotes({
+      db,
+      userId: user.userId,
+      role: user.role,
+      section,
+      chapter
+    });
+    const glossary = await db.collection('vocabulary').find({ chapterId: chapter.id }).toArray();
+    return sendJson(res, 200, { ok: true, cached: false, aiNotes, glossary });
+  }
+
+  if (action === 'vocabulary') {
+    if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const existing = await db.collection('vocabulary').find({ chapterId: chapter.id }).toArray();
+    if (existing.length >= 8 && !body.forceMore) {
+      return sendJson(res, 200, { ok: true, cached: true, glossary: existing });
+    }
+    const glossary = await generateChapterVocabulary({
+      db,
+      userId: user.userId,
+      role: user.role,
+      section,
+      chapter,
+      existingWords: existing.map((w) => w.word)
+    });
+    return sendJson(res, 200, { ok: true, cached: false, glossary });
+  }
+
+  if (action === 'generate_mcqs') {
+    if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const existingQs = await db.collection('questions').find({ chapterId: chapter.id }).toArray();
+    const count = Math.min(20, Math.max(5, Number(body.count) || 10));
+    const generated = await generateChapterMcqs({
+      db,
+      userId: user.userId,
+      role: user.role,
+      section,
+      chapter,
+      count,
+      distribution: body.distribution || null,
+      avoidQuestions: existingQs.map((q) => q.question),
+      targetTopics: Array.isArray(body.targetTopics) ? body.targetTopics : []
+    });
+    return sendJson(res, 200, { ok: true, generatedCount: generated.length, questions: generated });
+  }
+
+  if (action === 'mistake_remediation') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Mistake remediation is for student practice.', 'FORBIDDEN');
+    }
+    const questionId = String(body.questionId || '').trim();
+    const mistakeDoc = await db.collection('studentProgress').findOne({
+      userId: user.userId,
+      recordKey: `mistake:${questionId}`
+    });
+    const mistake = (mistakeDoc && mistakeDoc.value) || body.mistakeSnapshot;
+    if (!mistake) return sendError(res, 404, 'Mistake record not found.', 'NOT_FOUND');
+
+    const ch = chapter || await db.collection('chapters').findOne({ id: mistake.chapter });
+    const sec = section || (ch ? await db.collection('subjects').findOne({ id: ch.subjectId }) : null);
+
+    const remediation = await generateMistakeRemediation({
+      db,
+      userId: user.userId,
+      role: user.role,
+      section: sec,
+      chapter: ch,
+      mistake
+    });
+
+    if (mistakeDoc) {
+      await db.collection('studentProgress').updateOne(
+        { userId: user.userId, recordKey: `mistake:${questionId}` },
+        {
+          $set: {
+            'value.aiRemediation': {
+              underlyingConcept: remediation.underlyingConcept,
+              simpleMistakeExplanation: remediation.simpleMistakeExplanation,
+              revisionNotes: remediation.revisionNotes,
+              recommendedTopic: remediation.recommendedTopic,
+              reassessmentQuestionIds: remediation.reassessmentQuestions.map((q) => q.id),
+              generatedAt: Date.now()
+            }
+          }
+        }
+      );
+    }
+
+    return sendJson(res, 200, { ok: true, remediation });
+  }
+
+  if (action === 'study_buddy') {
+    const reply = await askStudyBuddy({
+      db,
+      userId: user.userId,
+      role: user.role,
+      section,
+      chapter,
+      action: String(body.buddyAction || 'custom'),
+      userMessage: String(body.message || '').slice(0, 1000),
+      mistakeContext: body.mistakeContext || null
+    });
+    return sendJson(res, 200, { ok: true, reply: reply.text, model: reply.model });
+  }
+
+  return sendError(res, 400, `Unsupported AI action: ${action}`, 'BAD_ACTION');
+});

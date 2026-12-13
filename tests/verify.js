@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+// Provide deterministic test session secret for token HMAC tests
+process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-only-ephemeral-session-secret-32-chars';
+
+const { COLLECTIONS } = require('../lib/db');
+const {
+  hashPassword,
+  verifyPassword,
+  generateOpaqueToken,
+  hashToken,
+  verifyCsrf,
+  parseCookies,
+  buildSessionCookie
+} = require('../lib/security');
+const {
+  validateQuestionInput,
+  validateUsername,
+  validatePasswordStrength,
+  sanitizeSectionFlags
+} = require('../lib/validation');
+const {
+  selectQuestionsWithDistribution,
+  gradeFrozenExam
+} = require('../lib/examEngine');
+
+async function run() {
+  console.log('1. Verifying Master Syllabus (10 sections, 110 learning units) & Question Bank...');
+  const subjectsData = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data/subjects.json'), 'utf8'));
+  const questionsData = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data/questions.json'), 'utf8'));
+
+  assert.strictEqual(subjectsData.subjects.length, 10, 'Expected 10 independent sections');
+  const totalChapters = subjectsData.subjects.reduce((sum, s) => sum + (s.chapters || []).length, 0);
+  assert.strictEqual(totalChapters, 110, 'Expected exact 110 learning units');
+
+  const expectedCounts = {
+    'math-old': 16,
+    'math-new': 14,
+    'science-old': 13,
+    'science-new': 13,
+    'english-grammar': 15,
+    'history': 8,
+    'geography': 6,
+    'civics': 8,
+    'exploring-society': 7,
+    'supplementary': 10
+  };
+  for (const sub of subjectsData.subjects) {
+    assert.strictEqual(sub.chapters.length, expectedCounts[sub.id], `Mismatch count for ${sub.id}`);
+  }
+  assert(questionsData.questions.length >= 432, 'Preserved all existing 432 curated MCQs');
+
+  console.log('2. Verifying 12 MongoDB Atlas collections definition...');
+  const expectedCollections = [
+    'users', 'sessions', 'subjects', 'chapters', 'questions', 'aiContent',
+    'examAttempts', 'studentProgress', 'vocabulary', 'studyPlans', 'achievements', 'aiUsageLogs'
+  ];
+  assert.deepStrictEqual(COLLECTIONS, expectedCollections);
+
+  console.log('3. Verifying Argon2id password hashing, CSRF, and cookie security...');
+  const hash = await hashPassword('AliRajaTest!2027');
+  assert(hash.startsWith('$argon2id$'), 'Expected Argon2id hash format');
+  assert.strictEqual(await verifyPassword(hash, 'AliRajaTest!2027'), true);
+  assert.strictEqual(await verifyPassword(hash, 'WrongPassword'), false);
+
+  const tok = generateOpaqueToken(24);
+  const tokHash = hashToken(tok);
+  assert.strictEqual(tokHash.length, 64);
+
+  const csrfToken = generateOpaqueToken(16);
+  assert.strictEqual(
+    verifyCsrf({ headers: { 'x-csrf-token': csrfToken, host: 'aliraja.vercel.app', origin: 'https://aliraja.vercel.app' } }, { csrfToken }),
+    true
+  );
+  assert.strictEqual(
+    verifyCsrf({ headers: { 'x-csrf-token': 'bad', host: 'aliraja.vercel.app', origin: 'https://aliraja.vercel.app' } }, { csrfToken }),
+    false
+  );
+  assert.strictEqual(
+    verifyCsrf({ headers: { 'x-csrf-token': csrfToken, host: 'aliraja.vercel.app', origin: 'https://evil.example' } }, { csrfToken }),
+    false
+  );
+
+  const cookieStr = buildSessionCookie('abc123', 3600, { headers: { 'x-forwarded-proto': 'https' } });
+  assert(cookieStr.includes('HttpOnly') && cookieStr.includes('SameSite=Lax') && cookieStr.includes('Secure'));
+  const parsed = parseCookies({ headers: { cookie: 'ar_session=abc123; other=1' } });
+  assert.strictEqual(parsed.ar_session, 'abc123');
+
+  console.log('4. Verifying account rules, validation, and section completion flags...');
+  assert.strictEqual(validateUsername('ali.raja'), 'ali.raja');
+  assert.strictEqual(validateUsername('parent'), 'parent');
+  assert.strictEqual(validateUsername('random_user'), null);
+  assert.notStrictEqual(validatePasswordStrength('short'), null);
+  assert.strictEqual(validatePasswordStrength('ValidPass123'), null);
+
+  const validSubs = new Set(subjectsData.subjects.map((s) => s.id));
+  const validChs = new Set(subjectsData.subjects.flatMap((s) => s.chapters.map((c) => c.id)));
+  for (const q of questionsData.questions) {
+    const check = validateQuestionInput(q, validSubs, validChs);
+    assert(check.valid, `Invalid seed question ${q.id}: ${check.errors.join(', ')}`);
+  }
+
+  const flags = sanitizeSectionFlags({ aiNotesDone: true, vocabDone: false, unknownField: 'hack' });
+  assert.strictEqual(flags.aiNotesDone, true);
+  assert.strictEqual(flags.vocabDone, false);
+  assert.strictEqual(flags.unknownField, undefined);
+
+  console.log('5. Verifying exam distribution, frozen grading, and negative marking...');
+  const samplePool = [];
+  for (let i = 0; i < 40; i++) samplePool.push({ id: `e${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Easy', question: `E${i}?`, options: ['1', '2', '3', '4'], correctIndex: 0 });
+  for (let i = 0; i < 40; i++) samplePool.push({ id: `m${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Moderate', question: `M${i}?`, options: ['1', '2', '3', '4'], correctIndex: 1 });
+  for (let i = 0; i < 20; i++) samplePool.push({ id: `h${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Hard', question: `H${i}?`, options: ['1', '2', '3', '4'], correctIndex: 2 });
+
+  const selected = selectQuestionsWithDistribution(samplePool, 100, { Easy: 40, Moderate: 40, Hard: 20 }, new Set());
+  assert.strictEqual(selected.length, 100);
+  assert.strictEqual(selected.filter((q) => q.difficulty === 'Easy').length, 40);
+  assert.strictEqual(selected.filter((q) => q.difficulty === 'Moderate').length, 40);
+  assert.strictEqual(selected.filter((q) => q.difficulty === 'Hard').length, 20);
+
+  const frozen = {
+    questionsSnapshot: selected.slice(0, 4),
+    marksPerQuestion: 1,
+    negativeMarking: false,
+    negativeMarkValue: 0,
+    durationSec: 600,
+    startedAt: new Date(Date.now() - 120000),
+    deadlineAt: new Date(Date.now() + 480000)
+  };
+  const answers = {
+    [frozen.questionsSnapshot[0].id]: frozen.questionsSnapshot[0].correctIndex,
+    [frozen.questionsSnapshot[1].id]: frozen.questionsSnapshot[1].correctIndex,
+    [frozen.questionsSnapshot[2].id]: (frozen.questionsSnapshot[2].correctIndex + 1) % 4
+  };
+  const graded = gradeFrozenExam({
+    frozenExam: frozen,
+    answersMap: answers,
+    questionTimesMap: { [frozen.questionsSnapshot[0].id]: 30 },
+    markedReviewMap: {},
+    autoSubmitted: false,
+    submittedAt: Date.now()
+  });
+  assert.strictEqual(graded.correctCount, 2);
+  assert.strictEqual(graded.incorrectCount, 1);
+  assert.strictEqual(graded.unattemptedCount, 1);
+  assert.strictEqual(graded.score, 2);
+  assert.strictEqual(graded.percentage, 50);
+
+  console.log('6. Verifying Service Worker precache asset list exists on disk...');
+  const swText = fs.readFileSync(path.join(process.cwd(), 'sw.js'), 'utf8');
+  const assetMatches = [...swText.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]);
+  assert(assetMatches.length >= 20);
+  for (const rel of assetMatches) {
+    assert(fs.existsSync(path.join(process.cwd(), rel)), `Missing SW precache asset: ${rel}`);
+  }
+
+  console.log('ALL VERIFICATION CHECKS PASSED!');
+}
+
+run().catch((err) => {
+  console.error('TEST FAILURE:', err);
+  process.exit(1);
+});

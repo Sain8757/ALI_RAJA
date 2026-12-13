@@ -305,6 +305,10 @@
           <input type="checkbox" id="imp-merge" checked>
           Preserve existing MCQs and merge/update by ID (recommended)
         </label>
+        <label class="row-wrap" style="font-size:0.88rem;font-weight:600;">
+          <input type="checkbox" id="imp-daily" checked>
+          Include uploaded questions in today's Daily Challenge (resets today's challenge progress)
+        </label>
         <div id="imp-status" class="small-note"></div>
       </div>
     `;
@@ -366,8 +370,14 @@
       }
 
       await global.ARStorage.saveQuestions(finalQuestions);
+      const dailyQuestionCount = validated.length > 0 && dialogBody.querySelector('#imp-daily').checked
+        ? await global.ARDaily.setTodaysChallengeQuestions(validated)
+        : 0;
       global.ARApp.closeDialog();
-      global.ARApp.showToast(`Imported ${validated.length} validated question(s)!`, 'success');
+      const dailyNotice = dailyQuestionCount > 0
+        ? ` ${dailyQuestionCount} added to today's Daily Challenge; today's challenge progress was reset.`
+        : '';
+      global.ARApp.showToast(`Imported ${validated.length} validated question(s)!${dailyNotice}`, 'success');
       onDone();
     });
   }

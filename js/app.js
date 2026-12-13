@@ -1,7 +1,7 @@
 /* =========================================================
    ALI RAJA | app.js
-   Main SPA Router (including dedicated Chapter Pages),
-   PWA Install & iOS Guide, Offline Sync, and Dialog Helpers.
+   Authenticated App Bootstrap, 5-Item Navigation (Home,
+   Learn, Practice, Tests, Profile), Offline Sync, SW Updates.
    ========================================================= */
 
 (function (global) {
@@ -12,9 +12,9 @@
   const BOTTOM_ICONS = {
     home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
     book: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
-    clock: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
-    bookmark: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
-    chart: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>'
+    practice: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    tests: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/></svg>',
+    profile: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
   };
 
   function isIosSafari() {
@@ -31,9 +31,7 @@
     toast.className = `toast ${type !== 'info' ? 'is-' + type : ''}`;
     toast.textContent = message;
     region.appendChild(toast);
-    setTimeout(() => {
-      toast.remove();
-    }, 3400);
+    setTimeout(() => toast.remove(), 3500);
   }
 
   function closeDialog() {
@@ -77,30 +75,41 @@
         { label: 'Cancel', className: 'btn btn-secondary', id: 'dlg-cancel-btn' },
         { label: confirmLabel, className: 'btn btn-primary', id: 'dlg-confirm-btn' }
       ]);
-      document.getElementById('dlg-cancel-btn').addEventListener('click', () => {
-        closeDialog();
-        resolve(false);
-      });
-      document.getElementById('dlg-confirm-btn').addEventListener('click', () => {
-        closeDialog();
-        resolve(true);
-      });
+      document.getElementById('dlg-cancel-btn').addEventListener('click', () => { closeDialog(); resolve(false); });
+      document.getElementById('dlg-confirm-btn').addEventListener('click', () => { closeDialog(); resolve(true); });
     });
   }
 
   function updateNavHighlight(route) {
-    const mapRoute = route === 'results' ? 'performance' : (route === 'chapter' ? 'learn' : route);
+    let mapped = route;
+    if (route === 'chapter') mapped = 'learn';
+    else if (['daily', 'mistakes', 'vocab'].includes(route)) mapped = 'practice';
+    else if (['exam', 'results', 'performance'].includes(route)) mapped = 'tests';
+
     document.querySelectorAll('[data-route]').forEach((el) => {
-      el.classList.toggle('active', el.getAttribute('data-route') === mapRoute);
+      el.classList.toggle('active', el.getAttribute('data-route') === mapped);
     });
   }
 
   async function navigate(route, params = {}) {
     global.ARExamination.stopExamTimer();
-    updateNavHighlight(route);
-
+    const user = global.ARAuth.getCurrentUser();
     const main = document.getElementById('main-content');
     if (!main) return;
+
+    if (!user) {
+      global.ARAuth.renderAuthGate(main, { bootstrapped: true, onAuthenticated: () => restartApp() });
+      return;
+    }
+
+    if (user.role === 'parent') {
+      updateShellForRole('parent');
+      await global.ARParent.renderParentDashboard(main);
+      return;
+    }
+
+    updateShellForRole('student');
+    updateNavHighlight(route);
 
     try {
       if (route === 'dashboard') {
@@ -111,10 +120,12 @@
         await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'notes');
       } else if (route === 'practice') {
         if (params.customQuestions) {
-          await global.ARPractice.startChapterPractice(main, 'custom', 'Mixed', params.customQuestions, params.customTitle);
+          await global.ARPractice.startChapterPractice(main, 'custom', 'Mixed', params.customQuestions, params.customTitle, params.onReassessComplete);
         } else {
-          await global.ARPractice.renderSubjectsAndChapters(main, { ...params, mode: 'practice' });
+          await global.ARPractice.renderPracticeHub(main);
         }
+      } else if (route === 'tests') {
+        await global.ARPractice.renderTestsHub(main);
       } else if (route === 'exam') {
         await global.ARExamination.renderExamView(main, params);
       } else if (route === 'results') {
@@ -125,10 +136,10 @@
         await global.ARMistakes.renderMistakeNotebook(main);
       } else if (route === 'daily') {
         await global.ARDaily.renderDailyChallenge(main);
-      } else if (route === 'parent') {
-        await global.ARParent.renderParentDashboard(main);
-      } else if (route === 'admin') {
-        await global.ARAdmin.renderAdminPanel(main);
+      } else if (route === 'vocab') {
+        await global.ARVocab.renderVocabularyHub(main);
+      } else if (route === 'profile') {
+        await global.ARProfile.renderProfile(main);
       } else {
         await global.ARDashboard.renderDashboard(main);
       }
@@ -137,12 +148,26 @@
         <div class="card empty-state">
           <h3>Something went wrong</h3>
           <p class="small-note">${global.ARAnalytics.escapeHtml(err && err.message ? err.message : 'Unable to load view.')}</p>
-          <button type="button" class="btn btn-primary btn-sm" onclick="window.ARApp.navigate('dashboard')">Return to Dashboard</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="window.ARApp.navigate('dashboard')">Return Home</button>
         </div>
       `;
     }
 
     global.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function updateShellForRole(role) {
+    const header = document.getElementById('app-header');
+    const bnav = document.getElementById('bottom-nav');
+    const desktopNav = document.querySelector('.desktop-nav');
+    if (header) header.classList.remove('hidden');
+    if (role === 'parent') {
+      if (bnav) bnav.classList.add('hidden');
+      if (desktopNav) desktopNav.classList.add('hidden');
+    } else {
+      if (bnav) bnav.classList.remove('hidden');
+      if (desktopNav) desktopNav.classList.remove('hidden');
+    }
   }
 
   function updateConnectionUI() {
@@ -151,56 +176,101 @@
     const label = pill.querySelector('.status-label');
     if (navigator.onLine) {
       pill.classList.remove('is-offline');
-      if (label) label.textContent = 'Online & Synced';
+      if (label) label.textContent = 'Online';
     } else {
       pill.classList.add('is-offline');
       if (label) label.textContent = 'Offline Mode';
     }
   }
 
+  function openInstallHelp() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then(() => { deferredInstallPrompt = null; });
+      return;
+    }
+    openCustomDialog(
+      'Install ALI RAJA on iPad or iPhone',
+      `
+        <ol class="concept-list" style="margin-top:0;">
+          <li>Open <strong>https://aliraja.vercel.app</strong> in <strong>Safari</strong>.</li>
+          <li>Tap the <strong>Share</strong> icon (square with upward arrow).</li>
+          <li>Tap <strong>Add to Home Screen</strong> &rarr; <strong>Add</strong>.</li>
+          <li>Launch <strong>ALI RAJA</strong> from your Home Screen for full-screen standalone &amp; offline mode.</li>
+        </ol>
+      `,
+      [{ label: 'Got It', className: 'btn btn-primary', close: true }]
+    );
+  }
+
   function setupInstallButton() {
     const btn = document.getElementById('btn-install-pwa');
     if (!btn) return;
-
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
       btn.classList.remove('hidden');
     });
-
     if (isIosSafari()) {
       btn.classList.remove('hidden');
       btn.textContent = 'Add to Home';
     }
-
-    btn.addEventListener('click', async () => {
-      if (deferredInstallPrompt) {
-        deferredInstallPrompt.prompt();
-        await deferredInstallPrompt.userChoice;
-        deferredInstallPrompt = null;
-        btn.classList.add('hidden');
-        return;
-      }
-      openCustomDialog(
-        'Install ALI RAJA on iPad or iPhone',
-        `
-          <ol class="concept-list" style="margin-top:0;">
-            <li>Open this app in <strong>Safari</strong>.</li>
-            <li>Tap the <strong>Share</strong> button (square with an upward arrow) in the Safari toolbar.</li>
-            <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
-            <li>Tap <strong>Add</strong> — ALI RAJA will open full-screen with offline access.</li>
-          </ol>
-        `,
-        [{ label: 'Got It', className: 'btn btn-primary', close: true }]
-      );
-    });
+    btn.addEventListener('click', openInstallHelp);
   }
 
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Service worker registration skipped on unsupported origins
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      reg.addEventListener('updatefound', () => {
+        const newWorker = reg.installing;
+        if (!newWorker) return;
+        newWorker.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            newWorker.postMessage({ type: 'SKIP_WAITING' });
+            showToast('ALI RAJA updated — refreshing to latest version...', 'info');
+          }
+        });
+      });
+    }).catch(() => {});
+
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
     });
+  }
+
+  async function restartApp(defaultUsername = 'ali.raja') {
+    const main = document.getElementById('main-content');
+    const authRes = await global.ARAuth.initSession();
+    if (!authRes.authenticated) {
+      global.ARAuth.renderAuthGate(main, {
+        bootstrapped: authRes.bootstrapped,
+        defaultUsername,
+        onAuthenticated: () => restartApp()
+      });
+      return;
+    }
+
+    if (navigator.onLine) {
+      await global.ARStorage.flushSyncQueue();
+      await global.ARStorage.hydrateFromServer();
+    }
+
+    if (authRes.user.role === 'parent') {
+      updateShellForRole('parent');
+      await global.ARParent.renderParentDashboard(main);
+      return;
+    }
+
+    updateShellForRole('student');
+    const activeExam = await global.ARStorage.getActiveExam();
+    if (activeExam && activeExam.questions && activeExam.questions.length > 0) {
+      await navigate('exam', { autoResume: true });
+    } else {
+      await navigate('dashboard');
+    }
   }
 
   async function bootstrap() {
@@ -211,9 +281,7 @@
 
     document.getElementById('dialog-close-btn')?.addEventListener('click', closeDialog);
     document.querySelectorAll('[data-route]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        navigate(btn.getAttribute('data-route'));
-      });
+      btn.addEventListener('click', () => navigate(btn.getAttribute('data-route')));
     });
 
     updateConnectionUI();
@@ -221,26 +289,21 @@
       updateConnectionUI();
       const flushed = await global.ARStorage.flushSyncQueue();
       if (flushed > 0) {
-        showToast(`Back online — ${flushed} local update(s) synced.`, 'success');
+        showToast(`Back online — ${flushed} offline update(s) synced to MongoDB!`, 'success');
+      } else {
+        showToast('Back online!', 'success');
       }
     });
     window.addEventListener('offline', () => {
       updateConnectionUI();
-      showToast('Offline mode active — all practice and exams keep saving locally.', 'warning');
+      showToast('Offline Mode — downloaded notes, glossary, and exams keep working.', 'warning');
     });
 
     setupInstallButton();
     registerServiceWorker();
 
     await global.ARStorage.initSeedData();
-    await global.ARStorage.flushSyncQueue();
-
-    const activeExam = await global.ARStorage.getActiveExam();
-    if (activeExam && activeExam.questions && activeExam.questions.length > 0) {
-      await navigate('exam', { autoResume: true });
-    } else {
-      await navigate('dashboard');
-    }
+    await restartApp();
 
     const splash = document.getElementById('app-splash');
     if (splash) splash.classList.add('is-hidden');
@@ -248,6 +311,8 @@
 
   global.ARApp = {
     navigate,
+    restartApp,
+    openInstallHelp,
     showToast,
     openCustomDialog,
     confirmDialog,

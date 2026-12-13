@@ -1,0 +1,19 @@
+{
+  "name": "ali-raja-jmi-2027",
+  "version": "3.0.0",
+  "private": true,
+  "description": "ALI RAJA — AI-powered offline-first PWA for JMI Class 9 Entrance Preparation 2027",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "bootstrap": "node scripts/bootstrap.js",
+    "migrate": "node scripts/migrate.js",
+    "test": "node tests/verify.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "argon2": "^0.41.1",
+    "mongodb": "^6.12.0"
+  }
+}

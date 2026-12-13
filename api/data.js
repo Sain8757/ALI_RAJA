@@ -1,0 +1,258 @@
+'use strict';
+
+const { seedSyllabusAndQuestionsIfNeeded } = require('../lib/db');
+const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
+const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
+
+function todayKey(date = new Date()) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function resolveStudentUserId(db, authUser) {
+  if (authUser.role === 'student') return authUser.userId;
+  const student = await db.collection('users').findOne({ username: 'ali.raja', role: 'student' });
+  return student ? student.userId : authUser.userId;
+}
+
+async function handleGetBootstrap(db, studentUserId) {
+  await seedSyllabusAndQuestionsIfNeeded(db);
+
+  const [subjects, chapters, questions, progressDocs, examAttempts, vocabDocs, studyPlan, achievements, aiNotes] = await Promise.all([
+    db.collection('subjects').find({}).sort({ sectionNumber: 1 }).toArray(),
+    db.collection('chapters').find({}).sort({ order: 1 }).toArray(),
+    db.collection('questions').find({}).toArray(),
+    db.collection('studentProgress').find({ userId: studentUserId }).toArray(),
+    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }).sort({ submittedAt: -1 }).limit(200).toArray(),
+    db.collection('vocabulary').find({}).toArray(),
+    db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }),
+    db.collection('achievements').find({ userId: studentUserId }).sort({ unlockedAt: -1 }).toArray(),
+    db.collection('aiContent').find({ type: 'notes' }).toArray()
+  ]);
+
+  const chaptersBySub = new Map();
+  for (const ch of chapters) {
+    if (!chaptersBySub.has(ch.subjectId)) chaptersBySub.set(ch.subjectId, []);
+    chaptersBySub.get(ch.subjectId).push(ch);
+  }
+  const mergedSubjects = subjects.map((s) => ({
+    ...s,
+    chapters: chaptersBySub.get(s.id) || []
+  }));
+
+  const chapterStates = {};
+  const mistakes = [];
+  const studyLogs = [];
+  const attempts = [];
+  let settings = null;
+
+  for (const doc of progressDocs) {
+    if (doc.recordType === 'settings') {
+      settings = doc.value;
+    } else if (doc.recordType === 'chapter_state' && doc.chapterId) {
+      chapterStates[doc.chapterId] = doc.value;
+    } else if (doc.recordType === 'mistake') {
+      mistakes.push(doc.value);
+    } else if (doc.recordType === 'study_log') {
+      studyLogs.push(doc.value);
+    } else if (doc.recordType === 'practice_attempt') {
+      attempts.push(doc.value);
+    }
+  }
+
+  return {
+    subjects: mergedSubjects,
+    questions,
+    settings,
+    chapterStates,
+    mistakes: mistakes.sort((a, b) => (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0)),
+    examAttempts,
+    studyLogs: studyLogs.sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey))),
+    practiceAttempts: attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)),
+    vocabulary: vocabDocs,
+    studyPlan,
+    achievements,
+    aiNotes
+  };
+}
+
+module.exports = withAuth(async function handler(req, res) {
+  const { db, user } = req.auth;
+  const studentUserId = await resolveStudentUserId(db, user);
+  const resource = (req.query && req.query.resource) || 'bootstrap';
+
+  if (req.method === 'GET') {
+    if (resource === 'bootstrap') {
+      const payload = await handleGetBootstrap(db, studentUserId);
+      return sendJson(res, 200, { ok: true, ...payload });
+    }
+
+    if (resource === 'chapter') {
+      const chapterId = String((req.query && req.query.chapterId) || '').trim();
+      if (!chapterId) return sendError(res, 400, 'chapterId is required', 'BAD_REQUEST');
+      const [chapter, aiNotes, glossary, chapterQuestions, progressDoc, chapterAttempts] = await Promise.all([
+        db.collection('chapters').findOne({ id: chapterId }),
+        db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
+        db.collection('vocabulary').find({ chapterId }).toArray(),
+        db.collection('questions').find({ chapterId }).toArray(),
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `chapter:${chapterId}` }),
+        db.collection('examAttempts').find({ userId: studentUserId, chapterId, status: 'submitted' }).sort({ submittedAt: -1 }).toArray()
+      ]);
+      if (!chapter) return sendError(res, 404, 'Chapter not found', 'NOT_FOUND');
+      return sendJson(res, 200, {
+        ok: true,
+        chapter,
+        aiNotes,
+        glossary,
+        questions: chapterQuestions,
+        state: progressDoc ? progressDoc.value : null,
+        examHistory: chapterAttempts
+      });
+    }
+
+    return sendError(res, 400, 'Unknown resource.', 'BAD_RESOURCE');
+  }
+
+  if (req.method !== 'POST') {
+    return sendError(res, 405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
+  }
+
+  const body = await readJsonBody(req);
+  const now = new Date();
+
+  if (resource === 'chapterState') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only the student account can modify chapter learning state.', 'FORBIDDEN');
+    }
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required', 'BAD_REQUEST');
+
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found', 'NOT_FOUND');
+
+    const existing = await db.collection('studentProgress').findOne({
+      userId: studentUserId,
+      recordKey: `chapter:${chapterId}`
+    });
+    const prev = (existing && existing.value) || {
+      aiNotesDone: false,
+      dailyMcqDone: false,
+      chapterTestDone: false,
+      revisionDone: false,
+      vocabDone: false,
+      notesRead: false,
+      conceptsReviewed: false,
+      revisionMarked: false,
+      customNotes: '',
+      lastVisitedAt: null
+    };
+    const patch = sanitizeSectionFlags(body);
+    const merged = {
+      ...prev,
+      ...patch,
+      lastVisitedAt: body.lastVisitedAt || Date.now(),
+      updatedAt: Date.now()
+    };
+
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: `chapter:${chapterId}` },
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: `chapter:${chapterId}`,
+          recordType: 'chapter_state',
+          chapterId,
+          subjectId: chapter.subjectId,
+          value: merged,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+
+    return sendJson(res, 200, { ok: true, state: merged });
+  }
+
+  if (resource === 'vocabulary') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only student can update vocabulary progress.', 'FORBIDDEN');
+    }
+    const wordId = String(body.wordId || '').trim();
+    const action = String(body.action || '').trim();
+    if (!wordId || !['toggle_save', 'toggle_favourite', 'mark_mastered'].includes(action)) {
+      return sendError(res, 400, 'Valid wordId and action required.', 'BAD_REQUEST');
+    }
+    const word = await db.collection('vocabulary').findOne({ wordId });
+    if (!word) return sendError(res, 404, 'Vocabulary word not found.', 'NOT_FOUND');
+
+    const field = action === 'toggle_save' ? 'savedByUsers' : (action === 'toggle_favourite' ? 'favouriteByUsers' : 'masteredByUsers');
+    const arr = Array.isArray(word[field]) ? word[field] : [];
+    const exists = arr.includes(studentUserId);
+    const updateOp = exists
+      ? { $pull: { [field]: studentUserId } }
+      : { $addToSet: { [field]: studentUserId } };
+
+    await db.collection('vocabulary').updateOne({ wordId }, updateOp);
+    const updated = await db.collection('vocabulary').findOne({ wordId });
+    return sendJson(res, 200, { ok: true, word: updated });
+  }
+
+  if (resource === 'mistake') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only student can update mistakes.', 'FORBIDDEN');
+    }
+    const questionId = String(body.questionId || '').trim();
+    if (!questionId) return sendError(res, 400, 'questionId required.', 'BAD_REQUEST');
+
+    const recKey = `mistake:${questionId}`;
+    const existing = await db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: recKey });
+    if (!existing) return sendError(res, 404, 'Mistake not found.', 'NOT_FOUND');
+
+    const nextVal = { ...existing.value };
+    if (typeof body.revised === 'boolean') nextVal.revised = body.revised;
+    if (typeof body.incrementSuccess === 'boolean' && body.incrementSuccess) {
+      nextVal.revisedSuccessCount = (nextVal.revisedSuccessCount || 0) + 1;
+      nextVal.revised = true;
+    }
+    nextVal.updatedAt = Date.now();
+
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: recKey },
+      { $set: { value: nextVal, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, mistake: nextVal });
+  }
+
+  if (resource === 'question') {
+    if (user.role !== 'parent') {
+      return sendError(res, 403, 'Only Parent/Admin can modify the verified question bank.', 'FORBIDDEN');
+    }
+    const items = Array.isArray(body.questions) ? body.questions : [body.question];
+    const [subs, chs] = await Promise.all([
+      db.collection('subjects').find({}, { projection: { id: 1 } }).toArray(),
+      db.collection('chapters').find({}, { projection: { id: 1 } }).toArray()
+    ]);
+    const validSubs = new Set(subs.map((s) => s.id));
+    const validChs = new Set(chs.map((c) => c.id));
+
+    const saved = [];
+    for (const raw of items) {
+      const check = validateQuestionInput(raw, validSubs, validChs);
+      if (!check.valid) {
+        return sendError(res, 400, check.errors.join(' '), 'VALIDATION_ERROR');
+      }
+      const doc = {
+        ...check.question,
+        questionId: check.question.id,
+        isAIGenerated: false,
+        verified: true,
+        updatedAt: now
+      };
+      await db.collection('questions').updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
+      saved.push(doc);
+    }
+    return sendJson(res, 200, { ok: true, savedCount: saved.length, questions: saved });
+  }
+
+  return sendError(res, 400, 'Unknown POST resource.', 'BAD_RESOURCE');
+});

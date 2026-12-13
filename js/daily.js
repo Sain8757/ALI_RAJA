@@ -44,6 +44,36 @@
     return picked;
   }
 
+  async function setTodaysChallengeQuestions(preferredQuestions) {
+    const today = global.ARStorage.todayKey();
+    const [subjects, allQuestions] = await Promise.all([
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getQuestions()
+    ]);
+    const questionMap = new Map(allQuestions.map((question) => [question.id, question]));
+    const uploadedQuestions = preferredQuestions
+      .map((question) => questionMap.get(question.id))
+      .filter(Boolean);
+    const selectedUploaded = pickDailyQuestions(uploadedQuestions, subjects, `${today}:uploaded`, 20);
+    const selectedIds = new Set(selectedUploaded.map((question) => question.id));
+    const remainingQuestions = allQuestions.filter((question) => !selectedIds.has(question.id));
+    const selectedRemaining = pickDailyQuestions(remainingQuestions, subjects, today, 20 - selectedUploaded.length);
+    const dailySet = [...selectedUploaded, ...selectedRemaining].sort((a, b) => (
+      seededHash(`${today}:daily-order:${a.id}`) - seededHash(`${today}:daily-order:${b.id}`)
+    ));
+
+    await global.ARStorage.saveDailyChallengeState(today, {
+      dateKey: today,
+      questionIds: dailySet.map((question) => question.id),
+      answers: {},
+      index: 0,
+      completed: false,
+      score: 0,
+      accuracy: 0
+    });
+    return selectedUploaded.length;
+  }
+
   function getLast7Days() {
     const list = [];
     for (let i = 6; i >= 0; i--) {
@@ -285,5 +315,5 @@
     });
   }
 
-  global.ARDaily = { renderDailyChallenge };
+  global.ARDaily = { renderDailyChallenge, setTodaysChallengeQuestions };
 })(window);
