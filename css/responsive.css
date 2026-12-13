@@ -66,6 +66,15 @@
   .chapter-card { padding: 15px; gap: 11px; }
   .chapter-card .row-wrap { gap: 5px; }
   .chapter-card .badge { padding: 4px 8px; font-size: 0.7rem; }
+  .subject-shelf { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .subject-book-card { grid-template-columns: minmax(105px, 0.62fr) minmax(0, 1fr); gap: 12px; padding: 11px; }
+  .subject-cover { padding: 10px 9px 9px 13px; }
+  .subject-cover-title { font-size: 0.9rem; }
+  .subject-cover-brand { font-size: 0.58rem; }
+  .subject-cover-brand span { font-size: 0.48rem; }
+  .subject-book-info { gap: 7px; }
+  .subject-book-info > strong { font-size: 0.98rem; }
+  .subject-book-meta { font-size: 0.78rem; }
   .history-controls + .status-pill + #btn-install-pwa { display: none; }
 }
 

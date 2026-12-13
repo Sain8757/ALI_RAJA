@@ -153,6 +153,9 @@
 
   async function navigate(route, params = {}, options = {}) {
     global.ARExamination.stopExamTimer();
+    if (route === 'learn' && !options.fromHistory && !Object.prototype.hasOwnProperty.call(params, 'subjectFilter')) {
+      params = { ...params, subjectFilter: 'all' };
+    }
     const user = global.ARAuth.getCurrentUser();
     const main = document.getElementById('main-content');
     if (!main) return;

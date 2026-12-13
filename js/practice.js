@@ -57,9 +57,45 @@
     return shuffled;
   }
 
+  function renderSubjectCover(subject, index, esc) {
+    const themes = [
+      ['#145B75', '#29A79B'], ['#304B86', '#7185C5'], ['#126A66', '#78B966'],
+      ['#1D7185', '#55B7C0'], ['#8C4E55', '#E28F72'], ['#8B562C', '#D6A14B'],
+      ['#176B8A', '#4FA7C2'], ['#5C4B84', '#A579B8'], ['#46705C', '#A4B96A'],
+      ['#A04E57', '#E9A15F']
+    ];
+    const motifs = [
+      '<path d="M28 52h44v44H28zM38 62h24v24H38z"/><circle cx="50" cy="74" r="6"/>',
+      '<path d="M27 86 51 38l24 48H27zM39 70h24"/><circle cx="51" cy="62" r="8"/>',
+      '<circle cx="51" cy="64" r="9"/><ellipse cx="51" cy="64" rx="33" ry="13"/><ellipse cx="51" cy="64" rx="13" ry="33"/>',
+      '<path d="M51 92c-24-14-26-38-2-53 20 16 21 38 2 53zM49 85 60 56M49 74l-10-12"/>',
+      '<path d="M27 45h17c9 0 14 5 14 14v34c0-9-5-14-14-14H27zM75 45H58v48c0-9 5-14 17-14h17V45z"/>',
+      '<path d="M51 39v50M33 48h36M29 48l-9 23h18L29 48zM73 48 64 71h18L73 48zM36 91h30"/>',
+      '<circle cx="51" cy="65" r="31"/><path d="M20 65h62M51 34c12 13 12 49 0 62M51 34c-12 13-12 49 0 62M27 48h48M27 82h48"/>',
+      '<path d="M51 37v51M33 47h36M29 47l-9 23h18L29 47zM73 47l-9 23h18L73 47zM35 92h32"/><circle cx="51" cy="37" r="5"/>',
+      '<circle cx="34" cy="53" r="11"/><circle cx="68" cy="53" r="11"/><circle cx="51" cy="83" r="11"/><path d="m43 59 7 15 10-15M34 42V32M68 42V32"/>',
+      '<path d="M26 48h18c8 0 13 5 13 13v31c0-8-5-13-13-13H26zM76 48H58v44c0-8 5-13 18-13h16V48z"/><path d="m51 31 3 8 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z"/>'
+    ];
+    const [start, end] = themes[index % themes.length];
+    const chapterCount = (subject.chapters || []).length;
+
+    return `
+      <div class="subject-cover" style="--cover-start:${start};--cover-end:${end};">
+        <span class="subject-cover-brand">ALI RAJA <span>LEARNING SERIES</span></span>
+        <svg class="subject-cover-art" viewBox="0 0 102 112" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${motifs[index % motifs.length]}</svg>
+        <span class="subject-cover-title">${esc(subject.shortName || subject.name)}</span>
+        <span class="subject-cover-footer">CLASS 8 <span>${chapterCount} CHAPTERS</span></span>
+      </div>
+    `;
+  }
+
   async function renderSubjectsAndChapters(container, options = {}) {
     const mode = options.mode || 'learn';
-    if (options.subjectFilter) currentSectionFilter = options.subjectFilter;
+    if (Object.prototype.hasOwnProperty.call(options, 'subjectFilter')) {
+      const nextFilter = options.subjectFilter || 'all';
+      if (nextFilter !== currentSectionFilter) currentChapterSearch = '';
+      currentSectionFilter = nextFilter;
+    }
 
     if (options.chapterId) {
       if (options.customQuestions) {
@@ -86,9 +122,13 @@
     });
 
     const esc = global.ARAnalytics.escapeHtml;
-    const filteredSections = currentSectionFilter === 'all' ? subjects : subjects.filter((s) => s.id === currentSectionFilter);
+    const selectedSubject = currentSectionFilter === 'all' ? null : subjects.find((subject) => subject.id === currentSectionFilter) || null;
+    const showBookShelf = mode === 'learn' && !selectedSubject;
+    const filteredSections = showBookShelf
+      ? []
+      : (currentSectionFilter === 'all' ? subjects : subjects.filter((s) => s.id === currentSectionFilter));
 
-    const tabsHtml = `
+    const tabsHtml = mode === 'practice' ? `
       <div class="subject-tabs" role="tablist" aria-label="Filter by Independent Section">
         <button type="button" class="filter-chip ${currentSectionFilter === 'all' ? 'active' : ''}" data-sub="all">
           All 10 Sections (${stats.totalChapters})
@@ -99,7 +139,32 @@
           </button>
         `).join('')}
       </div>
-    `;
+    ` : '';
+
+    const searchTerm = currentChapterSearch.trim().toLowerCase();
+    const subjectShelfHtml = showBookShelf ? `
+      <div class="subject-shelf">
+        ${subjects.map((subject, index) => {
+          const subjectStat = stats.subjectStats.find((item) => item.id === subject.id) || { completedChapters: 0, totalChapters: (subject.chapters || []).length, accuracy: null };
+          const progressPct = subjectStat.totalChapters > 0 ? Math.round((subjectStat.completedChapters / subjectStat.totalChapters) * 100) : 0;
+          const subjectLabel = subject.shortName || subject.name;
+          const searchable = `${subject.name} ${subjectLabel}`.toLowerCase();
+          if (searchTerm && !searchable.includes(searchTerm)) return '';
+          return `
+            <button type="button" class="subject-book-card" data-select-subject="${esc(subject.id)}" aria-label="Open ${esc(subjectLabel)}, ${(subject.chapters || []).length} chapters">
+              ${renderSubjectCover(subject, index, esc)}
+              <span class="subject-book-info">
+                <span class="subject-book-kicker">${esc(subject.shortName || subject.name)}</span>
+                <strong>${esc(subject.name)}</strong>
+                <span class="subject-book-meta">${subjectStat.totalChapters} chapters · ${subjectStat.completedChapters} completed</span>
+                <span class="progress-track subject-book-progress"><span class="progress-fill" style="width:${progressPct}%;"></span></span>
+                <span class="subject-book-open">Open chapters <span aria-hidden="true">&rarr;</span></span>
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
 
     const sectionsHtml = filteredSections.map((sub) => {
       const subStat = stats.subjectStats.find((st) => st.id === sub.id) || { completedChapters: 0, totalChapters: (sub.chapters || []).length };
@@ -168,42 +233,56 @@
       <div class="page-header learn-hero">
         <div>
           <span class="learn-kicker">YOUR LEARNING LIBRARY</span>
-          <h1 class="page-title">${mode === 'learn' ? 'Choose a subject' : 'Chapter practice'}</h1>
-          <p class="page-subtitle">Browse your 10 subjects, search for a chapter, and keep track of your progress.</p>
+          <h1 class="page-title">${showBookShelf ? 'Choose a subject' : (selectedSubject ? esc(selectedSubject.shortName || selectedSubject.name) : 'Chapter practice')}</h1>
+          <p class="page-subtitle">${showBookShelf ? 'Open a book to see its chapters and start learning.' : 'Choose a chapter to read, practise, or take a test.'}</p>
         </div>
         <div class="learn-hero-side">
-          <div class="learn-unit-count"><strong>${stats.totalChapters}</strong><span>chapters to explore</span></div>
-          <button type="button" class="btn btn-secondary btn-sm" data-back-dash>
+          <div class="learn-unit-count"><strong>${selectedSubject ? (selectedSubject.chapters || []).length : stats.totalChapters}</strong><span>chapters to explore</span></div>
+          ${selectedSubject ? `
+            <button type="button" class="btn btn-secondary btn-sm" data-back-subjects>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+              All subjects
+            </button>
+          ` : `
+            <button type="button" class="btn btn-secondary btn-sm" data-back-dash>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
             Home
-          </button>
+            </button>
+          `}
         </div>
       </div>
 
       <div class="learn-tools">
         <label class="learn-search-wrap" for="chap-search-input">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input id="chap-search-input" type="search" class="input" placeholder="Find a chapter..." value="${esc(currentChapterSearch)}">
+          <input id="chap-search-input" type="search" class="input" placeholder="${showBookShelf ? 'Find a subject...' : 'Find a chapter...'}" value="${esc(currentChapterSearch)}">
         </label>
-        <span class="learn-progress-count"><strong>${stats.chaptersCompleted}</strong> of ${stats.totalChapters} chapters completed</span>
+        <span class="learn-progress-count"><strong>${selectedSubject ? (stats.subjectStats.find((item) => item.id === selectedSubject.id)?.completedChapters || 0) : stats.chaptersCompleted}</strong> of ${selectedSubject ? (selectedSubject.chapters || []).length : stats.totalChapters} chapters completed</span>
       </div>
 
-      ${tabsHtml}
-      ${sectionsHtml || '<div class="card empty-state"><h3>No matching chapters</h3><p>Clear the search box or switch sections above.</p></div>'}
+      ${showBookShelf
+        ? (subjectShelfHtml || '<div class="card empty-state"><h3>No matching subjects</h3><p>Try another subject name.</p></div>')
+        : `${tabsHtml}${sectionsHtml || '<div class="card empty-state"><h3>No matching chapters</h3><p>Clear the search box or switch sections above.</p></div>'}`}
     `;
 
-    container.querySelector('[data-back-dash]').addEventListener('click', () => global.ARApp.navigate('dashboard'));
+    container.querySelector('[data-back-dash]')?.addEventListener('click', () => global.ARApp.navigate('dashboard'));
+    container.querySelector('[data-back-subjects]')?.addEventListener('click', () => global.ARApp.navigate('learn', { subjectFilter: 'all' }));
     container.querySelector('#chap-search-input').addEventListener('input', async (e) => {
       currentChapterSearch = e.target.value;
       const cursorPosition = e.target.selectionStart;
-      await renderSubjectsAndChapters(container, { mode });
+      await renderSubjectsAndChapters(container, { mode, subjectFilter: currentSectionFilter });
       const searchInput = container.querySelector('#chap-search-input');
       searchInput.focus({ preventScroll: true });
       searchInput.setSelectionRange(cursorPosition, cursorPosition);
     });
+    container.querySelectorAll('[data-select-subject]').forEach((btn) => {
+      btn.addEventListener('click', () => global.ARApp.navigate('learn', { subjectFilter: btn.getAttribute('data-select-subject') }));
+    });
     container.querySelectorAll('[data-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        global.ARApp.navigate('learn', { subjectFilter: btn.getAttribute('data-sub') });
+        const subjectFilter = btn.getAttribute('data-sub');
+        if (mode === 'learn') global.ARApp.navigate('learn', { subjectFilter });
+        else renderSubjectsAndChapters(container, { mode, subjectFilter });
       });
     });
     container.querySelectorAll('[data-open-chapter]').forEach((btn) => {
