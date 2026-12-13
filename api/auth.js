@@ -4,7 +4,7 @@ const { getDb, seedSyllabusAndQuestionsIfNeeded } = require('../lib/db');
 const {
   LOGIN_MAX_ATTEMPTS,
   LOGIN_LOCK_WINDOW_MS,
-  SESSION_TTL_MS,
+  SESSION_COOKIE_MAX_AGE_SEC,
   verifyPassword,
   createSession,
   buildSessionCookie,
@@ -109,7 +109,7 @@ module.exports = async function handler(req, res) {
       await seedSyllabusAndQuestionsIfNeeded(db);
 
       const { rawToken, session } = await createSession(db, user, req);
-      res.setHeader('Set-Cookie', buildSessionCookie(rawToken, SESSION_TTL_MS / 1000, req));
+      res.setHeader('Set-Cookie', buildSessionCookie(rawToken, SESSION_COOKIE_MAX_AGE_SEC, req));
 
       return sendJson(res, 200, {
         ok: true,

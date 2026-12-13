@@ -67,26 +67,26 @@
       <section class="card card-navy hero-banner">
         <div class="hero-grid">
           <div>
-            <span class="hero-eyebrow">JMI CLASS 9 ENTRANCE PREPARATION 2027</span>
+            <span class="hero-eyebrow">YOUR JMI STUDY SPACE</span>
             <h1 class="hero-title">Assalamu Alaikum, ${esc(settings.studentName)}</h1>
             <p class="hero-sub">
               ${studyPlan && studyPlan.focusNote
                 ? `<strong>Today’s Focus:</strong> ${esc(studyPlan.focusNote)}`
-                : `Today’s Study Plan: Complete ${summary.dailyGoal} questions &amp; 1 chapter section.`}
+                : `Ready for a fresh start? Complete ${summary.dailyGoal} questions and one chapter section today.`}
             </p>
             <div class="row-wrap">
               ${continueCh ? `
                 <button type="button" class="btn btn-sky" id="dash-continue-btn">
-                  Continue: ${esc(continueCh.title.replace(/^Chapter \d+:\s*|^Topic \d+:\s*/i, ''))}
+                  Continue learning
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-secondary" id="dash-buddy-btn">AI Study Buddy</button>
+              <button type="button" class="btn btn-secondary" id="dash-buddy-btn">Ask your AI tutor</button>
             </div>
           </div>
 
           <div class="goal-panel">
             <div class="goal-top">
-              <span class="goal-label">Daily Completion Target</span>
+              <span class="goal-label">Today’s learning goal</span>
               <span class="goal-value">${summary.todayQuestions} / ${summary.dailyGoal} Qs</span>
             </div>
             <div class="progress-track progress-track-light" role="progressbar" aria-valuenow="${summary.dailyProgressPct}" aria-valuemin="0" aria-valuemax="100">
@@ -108,25 +108,25 @@
       <section class="grid-3" style="margin-bottom:20px;" aria-label="Quick Actions">
         <button type="button" class="action-card" id="dash-quick-chapter-test">
           <div>
-            <span class="badge badge-sky">Quick Test</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Quick Chapter Test</h2>
-            <p class="action-card-desc">Adaptive 25, 50, or 100-question chapter assessment.</p>
+            <span class="badge badge-sky">Practice</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Practice a chapter</h2>
+            <p class="action-card-desc">Choose one chapter and try a short or full test.</p>
           </div>
           <div class="action-card-meta">
-            <span>${continueCh ? esc(continueCh.shortName || continueCh.title) : 'Pick chapter'}</span>
-            <span>Start &rarr;</span>
+            <span>${continueCh ? esc(continueCh.shortName || continueCh.title) : 'Choose a subject'}</span>
+            <span>Open &rarr;</span>
           </div>
         </button>
 
         <button type="button" class="action-card action-card-featured" data-nav="tests">
           <div>
-            <span class="badge badge-sky">100 Qs • 120 Min</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Full JMI Mock Test</h2>
-            <p class="action-card-desc">Pre-frozen offline-ready full entrance examination.</p>
+            <span class="badge badge-sky">Exam practice</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Full mock exam</h2>
+            <p class="action-card-desc">Try a complete JMI-style exam and check your score.</p>
           </div>
           <div class="action-card-meta">
-            <span>Latest: ${esc(latestScoreText)}</span>
-            <span>Open &rarr;</span>
+            <span>Last score: ${esc(latestScoreText)}</span>
+            <span>View exams &rarr;</span>
           </div>
         </button>
 
@@ -214,9 +214,10 @@
 
       <section aria-label="10 Independent Syllabus Sections">
         <h2 class="section-heading">
-          <span>Your 10 Syllabus Books (${summary.totalChapters} Units)</span>
-          <span class="small-note">Overall Progress: ${summary.overallPrepPct}%</span>
+          <span>Your subjects and chapters</span>
+          <span class="small-note">${summary.overallPrepPct}% complete</span>
         </h2>
+        <p class="page-subtitle" style="margin:-8px 0 14px;">Pick a subject, then open a chapter to learn and practise.</p>
         <div class="grid-2">
           ${subjects.map((sub) => {
             const st = summary.subjectStats.find((x) => x.id === sub.id) || { completedChapters: 0, totalChapters: (sub.chapters || []).length, accuracy: null };

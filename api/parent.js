@@ -24,7 +24,10 @@ module.exports = withAuth(async function handler(req, res) {
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
-        expiresAt: { $gt: new Date() }
+        $or: [
+          { expiresAt: { $exists: false } },
+          { expiresAt: { $gt: new Date() } }
+        ]
       }, { projection: { tokenHash: 0, csrfToken: 0 } }).sort({ lastSeenAt: -1 }).toArray(),
       db.collection('studyPlans').findOne({ userId: student.userId, dateKey: todayKey() }),
       db.collection('aiUsageLogs').find({ userId: student.userId }).sort({ createdAt: -1 }).limit(30).toArray()

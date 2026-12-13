@@ -154,9 +154,9 @@
       }).join('');
 
       return `
-        <section style="margin-bottom:28px;">
+        <section class="learn-subject-group" style="margin-bottom:28px;">
           <div class="section-heading" style="flex-wrap:wrap;">
-            <span>${esc(sub.bookHeading || sub.name)}</span>
+            <span>${esc(sub.shortName || sub.name)} • ${subStat.totalChapters} chapters</span>
             <span class="badge badge-navy">${subStat.completedChapters}/${subStat.totalChapters} Done</span>
           </div>
           <div class="grid-2">${chaptersHtml}</div>
@@ -165,17 +165,27 @@
     }).join('');
 
     container.innerHTML = `
-      <div class="page-header">
+      <div class="page-header learn-hero">
         <div>
-          <h1 class="page-title">${mode === 'learn' ? 'Learn — 10 Syllabus Sections (110 Units)' : 'Chapter Practice & Tests'}</h1>
-          <p class="page-subtitle">Meer Academic Press JMI &amp; AMU Entrance Guide 2027–28 (Old &amp; New NCERT strictly separate).</p>
+          <span class="learn-kicker">YOUR LEARNING LIBRARY</span>
+          <h1 class="page-title">${mode === 'learn' ? 'Choose a subject' : 'Chapter practice'}</h1>
+          <p class="page-subtitle">Browse your 10 subjects, search for a chapter, and keep track of your progress.</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" data-back-dash>&larr; Home</button>
+        <div class="learn-hero-side">
+          <div class="learn-unit-count"><strong>${stats.totalChapters}</strong><span>chapters to explore</span></div>
+          <button type="button" class="btn btn-secondary btn-sm" data-back-dash>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            Home
+          </button>
+        </div>
       </div>
 
-      <div class="row-wrap" style="justify-content:space-between;margin-bottom:14px;">
-        <input id="chap-search-input" type="search" class="input" style="max-width:340px;" placeholder="Search any chapter or topic..." value="${esc(currentChapterSearch)}">
-        <span class="small-note">Completed: <strong>${stats.chaptersCompleted} / ${stats.totalChapters}</strong> chapters</span>
+      <div class="learn-tools">
+        <label class="learn-search-wrap" for="chap-search-input">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <input id="chap-search-input" type="search" class="input" placeholder="Find a chapter..." value="${esc(currentChapterSearch)}">
+        </label>
+        <span class="learn-progress-count"><strong>${stats.chaptersCompleted}</strong> of ${stats.totalChapters} chapters completed</span>
       </div>
 
       ${tabsHtml}
@@ -183,19 +193,25 @@
     `;
 
     container.querySelector('[data-back-dash]').addEventListener('click', () => global.ARApp.navigate('dashboard'));
-    container.querySelector('#chap-search-input').addEventListener('input', (e) => {
+    container.querySelector('#chap-search-input').addEventListener('input', async (e) => {
       currentChapterSearch = e.target.value;
-      renderSubjectsAndChapters(container, { mode });
+      const cursorPosition = e.target.selectionStart;
+      await renderSubjectsAndChapters(container, { mode });
+      const searchInput = container.querySelector('#chap-search-input');
+      searchInput.focus({ preventScroll: true });
+      searchInput.setSelectionRange(cursorPosition, cursorPosition);
     });
     container.querySelectorAll('[data-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        currentSectionFilter = btn.getAttribute('data-sub');
-        renderSubjectsAndChapters(container, { mode });
+        global.ARApp.navigate('learn', { subjectFilter: btn.getAttribute('data-sub') });
       });
     });
     container.querySelectorAll('[data-open-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        renderChapterPage(container, btn.getAttribute('data-open-chapter'), btn.getAttribute('data-open-tab') || 'notes');
+        global.ARApp.navigate('chapter', {
+          chapterId: btn.getAttribute('data-open-chapter'),
+          tab: btn.getAttribute('data-open-tab') || 'notes'
+        });
       });
     });
   }
@@ -314,17 +330,22 @@
     `;
 
     container.querySelector('#cp-back-section').addEventListener('click', () => {
-      currentSectionFilter = section.id;
-      renderSubjectsAndChapters(container, { mode: 'learn', subjectFilter: section.id });
+      global.ARApp.goBack('learn', { subjectFilter: section.id });
     });
     container.querySelector('#cp-buddy-btn').addEventListener('click', () => {
       global.ARStudyBuddy.openStudyBuddy({ chapter });
     });
     container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => renderChapterPage(container, chapterId, btn.getAttribute('data-cp-tab')));
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', {
+        chapterId,
+        tab: btn.getAttribute('data-cp-tab')
+      }));
     });
     container.querySelectorAll('[data-jump-ch]').forEach((btn) => {
-      btn.addEventListener('click', () => renderChapterPage(container, btn.getAttribute('data-jump-ch'), activeTab));
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', {
+        chapterId: btn.getAttribute('data-jump-ch'),
+        tab: activeTab
+      }));
     });
 
     const panel = container.querySelector('#cp-tab-panel');

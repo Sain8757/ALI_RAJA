@@ -27,6 +27,12 @@
 
 @media (max-width: 640px) {
   .header-inner { height: 60px; }
+  .header-actions { gap: 5px; }
+  .history-controls { gap: 3px; padding-right: 5px; }
+  .history-btn { width: 32px; height: 32px; }
+  .history-btn svg { width: 16px; height: 16px; }
+  .brand-logo { width: 36px; height: 36px; }
+  .brand-name { font-size: 0.96rem; }
   .brand-sub { display: none; }
   .status-pill .status-label { display: none; }
   .status-pill { padding: 6px 8px; }
@@ -47,6 +53,20 @@
   .exam-topbar { padding: 10px 12px; }
   .exam-timer-pill { font-size: 1rem; padding: 6px 12px; }
   .chapter-tab-btn { min-width: 100px; padding: 8px 10px; font-size: 0.84rem; }
+
+  .learn-hero { align-items: flex-start; gap: 10px; padding: 4px 0 14px; }
+  .learn-hero .page-subtitle { max-width: 35ch; font-size: 0.88rem; }
+  .learn-hero-side { width: 100%; justify-content: space-between; }
+  .learn-unit-count strong { font-size: 1.15rem; }
+  .learn-tools { align-items: stretch; flex-direction: column; gap: 8px; margin: 14px 0 10px; }
+  .learn-search-wrap { width: 100%; }
+  .learn-progress-count { align-self: flex-end; font-size: 0.78rem; }
+  .subject-tabs { margin-right: -12px; padding-right: 12px; }
+  .filter-chip { min-height: 38px; padding: 7px 11px; font-size: 0.82rem; }
+  .chapter-card { padding: 15px; gap: 11px; }
+  .chapter-card .row-wrap { gap: 5px; }
+  .chapter-card .badge { padding: 4px 8px; font-size: 0.7rem; }
+  .history-controls + .status-pill + #btn-install-pwa { display: none; }
 }
 
 @media (min-width: 1025px) {

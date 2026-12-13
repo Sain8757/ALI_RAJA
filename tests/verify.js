@@ -14,6 +14,8 @@ const {
   verifyPassword,
   generateOpaqueToken,
   hashToken,
+  createSession,
+  SESSION_COOKIE_MAX_AGE_SEC,
   verifyCsrf,
   parseCookies,
   buildSessionCookie
@@ -88,6 +90,15 @@ async function run() {
 
   const cookieStr = buildSessionCookie('abc123', 3600, { headers: { 'x-forwarded-proto': 'https' } });
   assert(cookieStr.includes('HttpOnly') && cookieStr.includes('SameSite=Lax') && cookieStr.includes('Secure'));
+  assert(cookieStr.includes('Max-Age=3600'));
+  let createdSession;
+  await createSession(
+    { collection: () => ({ insertOne: async (session) => { createdSession = session; } }) },
+    { userId: 'test-user', username: 'student', role: 'student' },
+    { headers: { 'user-agent': 'verification-test' } }
+  );
+  assert.strictEqual(createdSession.expiresAt, undefined, 'New sessions remain active until explicitly revoked');
+  assert.strictEqual(SESSION_COOKIE_MAX_AGE_SEC, 10 * 365 * 24 * 60 * 60);
   const parsed = parseCookies({ headers: { cookie: 'ar_session=abc123; other=1' } });
   assert.strictEqual(parsed.ar_session, 'abc123');
 

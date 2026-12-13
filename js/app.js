@@ -8,6 +8,7 @@
   'use strict';
 
   let deferredInstallPrompt = null;
+  let maxAppHistoryIndex = 0;
 
   const BOTTOM_ICONS = {
     home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
@@ -91,7 +92,66 @@
     });
   }
 
-  async function navigate(route, params = {}) {
+  function getHistoryParams(route, params = {}) {
+    if (route === 'chapter') return { chapterId: params.chapterId, tab: params.tab || 'notes' };
+    if (route === 'learn') return { subjectFilter: params.subjectFilter || 'all' };
+    if (route === 'exam') return { autoResume: Boolean(params.autoResume) };
+    if (route === 'results') return { reportId: params.reportId || null };
+    return {};
+  }
+
+  function updateHistoryButtons() {
+    const state = history.state;
+    const index = state && state.appRoute ? Number(state.index) || 0 : 0;
+    const back = document.getElementById('nav-back-btn');
+    const forward = document.getElementById('nav-forward-btn');
+    if (back) back.disabled = index <= 0;
+    if (forward) forward.disabled = index >= maxAppHistoryIndex;
+  }
+
+  function writeRouteHistory(route, params, replace = false) {
+    const current = history.state && history.state.appRoute ? history.state : null;
+    const index = current ? Number(current.index) || 0 : 0;
+    const nextIndex = current && !replace ? index + 1 : index;
+    const state = {
+      appRoute: true,
+      index: nextIndex,
+      route,
+      params: getHistoryParams(route, params)
+    };
+    const url = `${location.pathname}${location.search}#${route}`;
+      if (replace || !current) {
+        history.replaceState(state, '', url);
+        if (!current) maxAppHistoryIndex = nextIndex;
+        else maxAppHistoryIndex = Math.max(maxAppHistoryIndex, nextIndex);
+      } else {
+        history.pushState(state, '', url);
+        maxAppHistoryIndex = nextIndex;
+      }
+    try { sessionStorage.setItem('aliRajaHistoryMaxIndex', String(maxAppHistoryIndex)); } catch (_err) {}
+    updateHistoryButtons();
+  }
+
+  function goBack(fallbackRoute = 'dashboard', fallbackParams = {}) {
+    const state = history.state;
+    if (state && state.appRoute && Number(state.index) > 0) history.back();
+    else navigate(fallbackRoute, fallbackParams, { replaceHistory: true });
+  }
+
+  function setupHistoryControls() {
+    try { maxAppHistoryIndex = Number(sessionStorage.getItem('aliRajaHistoryMaxIndex')) || 0; } catch (_err) {}
+    document.getElementById('nav-back-btn')?.addEventListener('click', () => goBack());
+    document.getElementById('nav-forward-btn')?.addEventListener('click', () => history.forward());
+    window.addEventListener('popstate', (event) => {
+      if (event.state && event.state.appRoute) {
+        navigate(event.state.route, event.state.params || {}, { fromHistory: true });
+      }
+      updateHistoryButtons();
+    });
+    updateHistoryButtons();
+  }
+
+  async function navigate(route, params = {}, options = {}) {
     global.ARExamination.stopExamTimer();
     const user = global.ARAuth.getCurrentUser();
     const main = document.getElementById('main-content');
@@ -107,6 +167,8 @@
       await global.ARParent.renderParentDashboard(main);
       return;
     }
+
+    if (!options.fromHistory) writeRouteHistory(route, params, Boolean(options.replaceHistory));
 
     updateShellForRole('student');
     updateNavHighlight(route);
@@ -160,13 +222,16 @@
     const header = document.getElementById('app-header');
     const bnav = document.getElementById('bottom-nav');
     const desktopNav = document.querySelector('.desktop-nav');
+    const historyControls = document.querySelector('.history-controls');
     if (header) header.classList.remove('hidden');
     if (role === 'parent') {
       if (bnav) bnav.classList.add('hidden');
       if (desktopNav) desktopNav.classList.add('hidden');
+      if (historyControls) historyControls.classList.add('hidden');
     } else {
       if (bnav) bnav.classList.remove('hidden');
       if (desktopNav) desktopNav.classList.remove('hidden');
+      if (historyControls) historyControls.classList.remove('hidden');
     }
   }
 
@@ -267,9 +332,11 @@
     updateShellForRole('student');
     const activeExam = await global.ARStorage.getActiveExam();
     if (activeExam && activeExam.questions && activeExam.questions.length > 0) {
-      await navigate('exam', { autoResume: true });
+      await navigate('exam', { autoResume: true }, { replaceHistory: true });
+    } else if (history.state && history.state.appRoute) {
+      await navigate(history.state.route, history.state.params || {}, { replaceHistory: true });
     } else {
-      await navigate('dashboard');
+      await navigate('dashboard', {}, { replaceHistory: true });
     }
   }
 
@@ -278,6 +345,8 @@
       const key = el.getAttribute('data-icon');
       if (BOTTOM_ICONS[key]) el.innerHTML = BOTTOM_ICONS[key];
     });
+
+    setupHistoryControls();
 
     document.getElementById('dialog-close-btn')?.addEventListener('click', closeDialog);
     document.querySelectorAll('[data-route]').forEach((btn) => {
@@ -311,6 +380,7 @@
 
   global.ARApp = {
     navigate,
+    goBack,
     restartApp,
     openInstallHelp,
     showToast,
