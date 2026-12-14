@@ -104,6 +104,25 @@
     return allocated;
   }
 
+  function buildSelectedExamDifficultyQuotas(questionCount) {
+    const total = Math.max(0, Math.floor(Number(questionCount) || 0));
+    const weights = { Easy: 40, Moderate: 40, Hard: 20 };
+    const quotas = { Easy: 0, Moderate: 0, Hard: 0 };
+    const difficulties = Object.keys(weights);
+
+    for (let assigned = 0; assigned < total; assigned++) {
+      const nextPosition = assigned + 1;
+      const nextDifficulty = difficulties.reduce((best, difficulty) => {
+        const deficit = (nextPosition * weights[difficulty]) / 100 - quotas[difficulty];
+        const bestDeficit = (nextPosition * weights[best]) / 100 - quotas[best];
+        return deficit > bestDeficit ? difficulty : best;
+      }, difficulties[0]);
+      quotas[nextDifficulty]++;
+    }
+
+    return quotas;
+  }
+
   function recordCurrentQuestionTime() {
     if (!activeExam) return;
     const now = Date.now();
@@ -239,7 +258,7 @@
 
     for (const [chapterIndex, chapter] of selectedChapters.entries()) {
       const targetCount = baseCount + (chapterIndex < remainder ? 1 : 0);
-      const remainingQuotas = buildDifficultyQuotas(targetCount);
+      const remainingQuotas = buildSelectedExamDifficultyQuotas(targetCount);
       let stalledBatches = 0;
 
       while (Object.values(remainingQuotas).some((remaining) => remaining > 0)) {
