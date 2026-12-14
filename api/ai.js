@@ -78,7 +78,11 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'generate_mcqs') {
     if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
-    const existingQs = await db.collection('questions').find({ chapterId: chapter.id }).toArray();
+    const existingQs = await db.collection('questions')
+      .find({ chapterId: chapter.id }, { projection: { question: 1 } })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .toArray();
     const count = Math.min(20, Math.max(1, Number(body.count) || 10));
     const generated = await generateChapterMcqs({
       db,
@@ -88,7 +92,7 @@ module.exports = withAuth(async function handler(req, res) {
       chapter,
       count,
       distribution: body.distribution || null,
-      avoidQuestions: existingQs.map((q) => q.question),
+      avoidQuestions: existingQs.map((q) => q.question).filter(Boolean),
       targetTopics: Array.isArray(body.targetTopics) ? body.targetTopics : []
     });
     return sendJson(res, 200, { ok: true, generatedCount: generated.length, questions: generated });
