@@ -11,7 +11,7 @@
   'use strict';
 
   const DB_NAME = 'ali_raja_jmi_2027';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const QUESTION_BANK_VERSION = '2.3.0';
   const EXAM_BACKUP_KEY = 'ar_active_exam_backup_v2';
   const LS_FALLBACK_PREFIX = 'ar_ls_fallback_';
@@ -111,6 +111,9 @@
           if (!db.objectStoreNames.contains('vocabulary')) {
             const st = db.createObjectStore('vocabulary', { keyPath: 'wordId' });
             st.createIndex('byChapter', 'chapterId', { unique: false });
+          }
+          if (!db.objectStoreNames.contains('chapterPdfs')) {
+            db.createObjectStore('chapterPdfs', { keyPath: 'chapterId' });
           }
         };
         req.onsuccess = (event) => {
@@ -874,6 +877,55 @@
     return chapterId ? all.filter((w) => w.chapterId === chapterId) : all;
   }
 
+  async function getChapterPdf(chapterId) {
+    const db = await openDB();
+    if (!db || usingFallback) return memoryFallback.chapterPdfs?.[chapterId] || null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('chapterPdfs', 'readonly');
+        const req = tx.objectStore('chapterPdfs').get(chapterId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(memoryFallback.chapterPdfs?.[chapterId] || null);
+      } catch (_err) {
+        resolve(memoryFallback.chapterPdfs?.[chapterId] || null);
+      }
+    });
+  }
+
+  async function saveChapterPdf(chapterId, record) {
+    const entry = { ...record, chapterId, cachedAt: Date.now() };
+    memoryFallback.chapterPdfs = memoryFallback.chapterPdfs || {};
+    memoryFallback.chapterPdfs[chapterId] = entry;
+    const db = await openDB();
+    if (!db || usingFallback) return entry;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('chapterPdfs', 'readwrite');
+        tx.objectStore('chapterPdfs').put(entry);
+        tx.oncomplete = () => resolve(entry);
+        tx.onerror = () => resolve(entry);
+      } catch (_err) {
+        resolve(entry);
+      }
+    });
+  }
+
+  async function deleteChapterPdf(chapterId) {
+    if (memoryFallback.chapterPdfs) delete memoryFallback.chapterPdfs[chapterId];
+    const db = await openDB();
+    if (!db || usingFallback) return true;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('chapterPdfs', 'readwrite');
+        tx.objectStore('chapterPdfs').delete(chapterId);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(true);
+      } catch (_err) {
+        resolve(true);
+      }
+    });
+  }
+
   async function getStudyPlan() {
     return getKV('studyPlan', null);
   }
@@ -979,6 +1031,9 @@
     getAllDownloadedAiNotes,
     saveVocabularyList,
     getAllVocabulary,
+    getChapterPdf,
+    saveChapterPdf,
+    deleteChapterPdf,
     getStudyPlan,
     getAchievements,
     flushSyncQueue,

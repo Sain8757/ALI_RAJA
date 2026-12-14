@@ -33,12 +33,20 @@
       global.ARStorage.getDailyChapterExamResults()
     ]);
 
-    let serverMeta = { sessions: [], studyPlan: null, recentAiLogs: [] };
+    let serverMeta = { sessions: [], studyPlan: null, recentAiLogs: [], geminiKeys: [], envGeminiKeyConfigured: false };
     if (navigator.onLine) {
       try {
         serverMeta = await global.ARApi.getParentOverview();
       } catch (_err) {}
     }
+
+    const allChapterEntries = subjects.flatMap((s) => (s.chapters || []).map((c) => ({
+      ...c,
+      subjectName: s.shortName || s.name
+    })));
+    const selectedMediaChapterId = global._parentMediaChapterId && allChapterEntries.some((c) => c.id === global._parentMediaChapterId)
+      ? global._parentMediaChapterId
+      : (allChapterEntries[0]?.id || '');
 
     const esc = global.ARAnalytics.escapeHtml;
     const summary = global.ARAnalytics.computeDashboardSummary({
@@ -232,6 +240,120 @@
         ` : '<p class="small-note">No mock examinations completed yet.</p>'}
       </div>
 
+      <div class="card" style="margin-bottom:20px;">
+        <h2 class="section-heading">Chapter Videos (YouTube) &amp; NCERT Book PDF Manager</h2>
+        <p class="small-note" style="margin-top:0;">
+          Add up to <strong>3 YouTube video links</strong> per chapter (student can only watch videos inside chapters where you add links) and upload the chapter’s <strong>NCERT PDF</strong>.
+        </p>
+
+        <div class="form-field" style="margin-bottom:16px;">
+          <label class="form-label" for="par-media-ch">Select Chapter</label>
+          <select id="par-media-ch" class="select">
+            ${allChapterEntries.map((c) => {
+              const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
+              const pdfTag = c.ncertPdf ? ' • PDF ✓' : '';
+              const vidTag = vCount > 0 ? ` • ${vCount} Video${vCount > 1 ? 's' : ''}` : '';
+              return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${vidTag}${pdfTag}</option>`;
+            }).join('')}
+          </select>
+        </div>
+
+        <div class="grid-2" style="align-items:start;">
+          <form id="par-videos-form" class="card card-sky stack" style="gap:10px;">
+            <div class="row-wrap" style="justify-content:space-between;">
+              <strong style="color:var(--navy-900);">YouTube Videos (Max 3)</strong>
+              <span class="badge badge-navy" id="par-vid-count-badge">0 / 3</span>
+            </div>
+            ${[0, 1, 2].map((slot) => `
+              <div class="card card-compact stack" style="gap:6px;background:var(--white);">
+                <div class="small-note" style="font-weight:700;color:var(--navy-900);">Video #${slot + 1}</div>
+                <input type="text" class="input" id="par-yt-title-${slot}" maxlength="140" placeholder="Video title (e.g. Part ${slot + 1}: Concept Explanation)">
+                <input type="url" class="input" id="par-yt-url-${slot}" placeholder="https://www.youtube.com/watch?v=... or youtu.be/...">
+              </div>
+            `).join('')}
+            <div class="row-wrap" style="justify-content:space-between;">
+              <button type="button" class="btn btn-danger btn-sm" id="par-yt-clear" ${!navigator.onLine ? 'disabled' : ''}>Clear All Videos</button>
+              <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>Save Chapter Videos</button>
+            </div>
+          </form>
+
+          <div class="card card-sky stack" style="gap:12px;">
+            <div class="row-wrap" style="justify-content:space-between;">
+              <strong style="color:var(--navy-900);">NCERT Book PDF</strong>
+              <span class="badge badge-neutral" id="par-pdf-status-badge">No PDF</span>
+            </div>
+            <div id="par-pdf-current-info" class="small-note">No NCERT PDF uploaded for this chapter yet.</div>
+            <div class="form-field">
+              <label class="form-label" for="par-pdf-file">Upload Chapter NCERT PDF (max 25 MB)</label>
+              <input id="par-pdf-file" type="file" accept="application/pdf,.pdf" class="input" style="padding:8px;">
+            </div>
+            <div id="par-pdf-progress-wrap" class="hidden">
+              <div class="small-note" id="par-pdf-progress-text" style="margin-bottom:4px;">Uploading PDF...</div>
+              <div class="progress-track"><div class="progress-fill" id="par-pdf-progress-bar" style="width:0%;"></div></div>
+            </div>
+            <div class="row-wrap" style="justify-content:space-between;">
+              <button type="button" class="btn btn-danger btn-sm" id="par-pdf-delete" disabled>Remove PDF</button>
+              <button type="button" class="btn btn-primary btn-sm" id="par-pdf-upload" ${!navigator.onLine ? 'disabled' : ''}>Upload NCERT PDF</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+          <div>
+            <h2 class="section-heading" style="margin:0;">Gemini AI API Keys (Auto-Fallback Pool)</h2>
+            <p class="small-note" style="margin:4px 0 0;">
+              Add multiple Gemini API keys. When one key hits its quota/rate limit, the app automatically switches to the next active key.
+            </p>
+          </div>
+          <span class="badge badge-sky">
+            ${(serverMeta.geminiKeys || []).length} Saved${serverMeta.envGeminiKeyConfigured ? ' + Server Default' : ''}
+          </span>
+        </div>
+
+        <form id="par-gemini-add-form" class="form-grid" style="margin-bottom:16px;">
+          <div class="form-field">
+            <label class="form-label" for="par-gem-label">Key Label (Optional)</label>
+            <input id="par-gem-label" type="text" class="input" maxlength="60" placeholder="e.g. Backup Key 1">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="par-gem-keys">Gemini API Key(s) — one or multiple lines</label>
+            <textarea id="par-gem-keys" class="textarea" style="min-height:48px;" placeholder="AIzaSy... (paste 1 key or multiple keys separated by new lines)" required></textarea>
+          </div>
+          <div class="form-field form-field-full row-wrap" style="justify-content:space-between;">
+            <button type="button" class="btn btn-secondary btn-sm" id="par-gem-reset-cd" ${(serverMeta.geminiKeys || []).length === 0 || !navigator.onLine ? 'disabled' : ''}>
+              Reset Cooldowns
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>
+              Add Gemini API Key(s)
+            </button>
+          </div>
+        </form>
+
+        ${(serverMeta.geminiKeys || []).length > 0 ? `
+          <div class="stack" style="gap:8px;">
+            ${serverMeta.geminiKeys.map((k) => {
+              const badgeCls = k.status === 'rate_limited' ? 'badge-danger' : (k.status === 'warning' ? 'badge-warning' : 'badge-success');
+              const badgeLabel = k.status === 'rate_limited' ? 'Limit Reached (Cooldown)' : (k.status === 'warning' ? 'Warning' : 'Active');
+              return `
+                <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div class="row-wrap" style="gap:8px;">
+                      <strong>${esc(k.label)}</strong>
+                      <code>${esc(k.maskedKey)}</code>
+                      <span class="badge ${badgeCls}">${badgeLabel}</span>
+                    </div>
+                    ${k.lastError ? `<div class="small-note" style="color:var(--danger-text);margin-top:4px;">Last error: ${esc(k.lastError)}</div>` : ''}
+                  </div>
+                  <button type="button" class="btn btn-danger btn-sm" data-rem-gkey="${esc(k.id)}">Remove</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>'}
+      </div>
+
       <div class="card">
         <h2 class="section-heading">Syllabus Weightage &amp; Question Bank</h2>
         <p class="small-note" style="margin-top:0;">Configure verified JMI chapter importance (never assumed equal) or export a full backup.</p>
@@ -297,6 +419,203 @@
         global.ARApp.showToast('Student session revoked.', 'success');
         renderParentDashboard(container);
       });
+    });
+
+    function encodeBytesToBase64(uint8Arr) {
+      let binary = '';
+      const sliceSize = 8192;
+      for (let i = 0; i < uint8Arr.length; i += sliceSize) {
+        const slice = uint8Arr.subarray(i, i + sliceSize);
+        binary += String.fromCharCode.apply(null, slice);
+      }
+      return btoa(binary);
+    }
+
+    const mediaChapterSelect = container.querySelector('#par-media-ch');
+    function syncMediaEditorForChapter(chId) {
+      global._parentMediaChapterId = chId;
+      const ch = allChapterEntries.find((c) => c.id === chId) || {};
+      const vids = Array.isArray(ch.youtubeVideos) ? ch.youtubeVideos.slice(0, 3) : [];
+      const countBadge = container.querySelector('#par-vid-count-badge');
+      if (countBadge) countBadge.textContent = `${vids.length} / 3`;
+      [0, 1, 2].forEach((slot) => {
+        const titleEl = container.querySelector(`#par-yt-title-${slot}`);
+        const urlEl = container.querySelector(`#par-yt-url-${slot}`);
+        if (titleEl) titleEl.value = vids[slot]?.title || '';
+        if (urlEl) urlEl.value = vids[slot]?.url || '';
+      });
+
+      const pdfBadge = container.querySelector('#par-pdf-status-badge');
+      const pdfInfo = container.querySelector('#par-pdf-current-info');
+      const pdfDelBtn = container.querySelector('#par-pdf-delete');
+      if (ch.ncertPdf && ch.ncertPdf.uploadId) {
+        const sizeMb = (Number(ch.ncertPdf.fileSize || 0) / (1024 * 1024)).toFixed(2);
+        if (pdfBadge) {
+          pdfBadge.className = 'badge badge-success';
+          pdfBadge.textContent = 'PDF Uploaded';
+        }
+        if (pdfInfo) {
+          pdfInfo.innerHTML = `<strong>${esc(ch.ncertPdf.fileName)}</strong> (${sizeMb} MB) • Uploaded ${ch.ncertPdf.uploadedAt ? new Date(ch.ncertPdf.uploadedAt).toLocaleString() : ''}`;
+        }
+        if (pdfDelBtn) pdfDelBtn.disabled = !navigator.onLine;
+      } else {
+        if (pdfBadge) {
+          pdfBadge.className = 'badge badge-neutral';
+          pdfBadge.textContent = 'No PDF';
+        }
+        if (pdfInfo) pdfInfo.textContent = 'No NCERT PDF uploaded for this chapter yet.';
+        if (pdfDelBtn) pdfDelBtn.disabled = true;
+      }
+    }
+
+    if (mediaChapterSelect) {
+      syncMediaEditorForChapter(mediaChapterSelect.value);
+      mediaChapterSelect.addEventListener('change', () => syncMediaEditorForChapter(mediaChapterSelect.value));
+    }
+
+    container.querySelector('#par-videos-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const chapterId = mediaChapterSelect?.value;
+      if (!chapterId) return;
+      const videos = [0, 1, 2].map((slot) => ({
+        title: container.querySelector(`#par-yt-title-${slot}`)?.value.trim() || '',
+        url: container.querySelector(`#par-yt-url-${slot}`)?.value.trim() || ''
+      })).filter((v) => v.url);
+
+      try {
+        await global.ARApi.parentAction('set_chapter_videos', { chapterId, videos });
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast(`Saved ${videos.length} video(s) for chapter!`, 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not save chapter videos.', 'danger');
+      }
+    });
+
+    container.querySelector('#par-yt-clear')?.addEventListener('click', async () => {
+      const chapterId = mediaChapterSelect?.value;
+      if (!chapterId) return;
+      try {
+        await global.ARApi.parentAction('set_chapter_videos', { chapterId, videos: [] });
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast('Chapter videos cleared.', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not clear videos.', 'danger');
+      }
+    });
+
+    container.querySelector('#par-pdf-upload')?.addEventListener('click', async () => {
+      const chapterId = mediaChapterSelect?.value;
+      const fileInput = container.querySelector('#par-pdf-file');
+      const file = fileInput?.files?.[0];
+      if (!chapterId || !file) {
+        global.ARApp.showToast('Choose a PDF file first.', 'warning');
+        return;
+      }
+      if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+        global.ARApp.showToast('Please select a valid .pdf file.', 'warning');
+        return;
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        global.ARApp.showToast('PDF size must be 25 MB or less.', 'warning');
+        return;
+      }
+
+      const uploadBtn = container.querySelector('#par-pdf-upload');
+      const progWrap = container.querySelector('#par-pdf-progress-wrap');
+      const progText = container.querySelector('#par-pdf-progress-text');
+      const progBar = container.querySelector('#par-pdf-progress-bar');
+
+      uploadBtn.disabled = true;
+      progWrap?.classList.remove('hidden');
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const chunkSize = 1500 * 1024; // 1.5 MB per chunk -> ~2 MB base64 JSON
+        const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
+        const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+        for (let idx = 0; idx < totalChunks; idx++) {
+          const start = idx * chunkSize;
+          const end = Math.min(bytes.length, start + chunkSize);
+          const chunkBytes = bytes.subarray(start, end);
+          const dataBase64 = encodeBytesToBase64(chunkBytes);
+
+          if (progText) progText.textContent = `Uploading part ${idx + 1} of ${totalChunks}...`;
+          if (progBar) progBar.style.width = `${Math.round(((idx + 1) / totalChunks) * 100)}%`;
+
+          await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
+            chapterId,
+            uploadId,
+            fileName: file.name,
+            fileSize: file.size,
+            chunkIndex: idx,
+            totalChunks,
+            dataBase64
+          });
+        }
+
+        await global.ARStorage.deleteChapterPdf(chapterId);
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'PDF upload failed.', 'danger');
+        uploadBtn.disabled = false;
+      }
+    });
+
+    container.querySelector('#par-pdf-delete')?.addEventListener('click', async () => {
+      const chapterId = mediaChapterSelect?.value;
+      if (!chapterId) return;
+      const ok = await global.ARApp.confirmDialog('Remove NCERT PDF?', 'Delete the uploaded NCERT PDF for this chapter?', 'Remove');
+      if (!ok) return;
+      try {
+        await global.ARApi.parentAction('delete_chapter_pdf', { chapterId });
+        await global.ARStorage.deleteChapterPdf(chapterId);
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast('NCERT PDF removed.', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not remove PDF.', 'danger');
+      }
+    });
+
+    container.querySelector('#par-gemini-add-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const label = container.querySelector('#par-gem-label')?.value.trim() || '';
+      const keysText = container.querySelector('#par-gem-keys')?.value.trim() || '';
+      try {
+        const res = await global.ARApi.parentAction('add_gemini_keys', { label, keysText });
+        global.ARApp.showToast(`Added ${res.addedCount || 0} Gemini API key(s)!`, 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not add Gemini API key(s).', 'danger');
+      }
+    });
+
+    container.querySelectorAll('[data-rem-gkey]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await global.ARApi.parentAction('remove_gemini_key', { keyId: btn.getAttribute('data-rem-gkey') });
+          global.ARApp.showToast('Gemini API key removed.', 'success');
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not remove key.', 'danger');
+        }
+      });
+    });
+
+    container.querySelector('#par-gem-reset-cd')?.addEventListener('click', async () => {
+      try {
+        await global.ARApi.parentAction('reset_gemini_cooldowns', {});
+        global.ARApp.showToast('All Gemini key cooldowns reset.', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not reset cooldowns.', 'danger');
+      }
     });
 
     container.querySelector('#par-imp-save')?.addEventListener('click', async () => {

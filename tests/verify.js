@@ -24,13 +24,20 @@ const {
   validateQuestionInput,
   validateUsername,
   validatePasswordStrength,
-  sanitizeSectionFlags
+  sanitizeSectionFlags,
+  extractYouTubeVideoId,
+  validateChapterVideosInput
 } = require('../lib/validation');
 const {
   buildDifficultyQuotas,
+  allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam
 } = require('../lib/examEngine');
+const {
+  maskApiKey,
+  parseApiKeysInput
+} = require('../lib/gemini');
 
 async function run() {
   console.log('1. Verifying Master Syllabus (10 sections, 110 learning units) & Question Bank...');
@@ -175,6 +182,43 @@ async function run() {
   for (const rel of assetMatches) {
     assert(fs.existsSync(path.join(process.cwd(), rel)), `Missing SW precache asset: ${rel}`);
   }
+
+  console.log('7. Verifying YouTube links, Mixed 25-Q quotas, and Gemini key helpers...');
+  assert.strictEqual(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.strictEqual(extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?si=123'), 'dQw4w9WgXcQ');
+  assert.strictEqual(extractYouTubeVideoId('https://youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.strictEqual(extractYouTubeVideoId('https://example.com/video'), null);
+
+  const valid3 = validateChapterVideosInput([
+    { title: 'V1', url: 'https://youtu.be/dQw4w9WgXcQ' },
+    { title: 'V2', url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE' },
+    { title: 'V3', url: 'https://www.youtube.com/shorts/aqz-KE-bpKQ' }
+  ]);
+  assert.strictEqual(valid3.valid, true);
+  assert.strictEqual(valid3.videos.length, 3);
+  const invalid4 = validateChapterVideosInput([
+    { url: 'https://youtu.be/dQw4w9WgXcQ' },
+    { url: 'https://youtu.be/M7lc1UVf-VE' },
+    { url: 'https://youtu.be/aqz-KE-bpKQ' },
+    { url: 'https://youtu.be/oHg5SJYRHA0' }
+  ]);
+  assert.strictEqual(invalid4.valid, false);
+
+  const mixedOne = allocateSelectedChapterQuotas([25], 'Mixed');
+  assert.deepStrictEqual(mixedOne, [{ Easy: 10, Moderate: 10, Hard: 5 }]);
+  const mixedMany = allocateSelectedChapterQuotas([3, 3, 3, 3, 3, 2, 2, 2, 2, 2], 'Mixed');
+  const sumMixed = mixedMany.reduce((acc, q) => ({
+    Easy: acc.Easy + q.Easy,
+    Moderate: acc.Moderate + q.Moderate,
+    Hard: acc.Hard + q.Hard
+  }), { Easy: 0, Moderate: 0, Hard: 0 });
+  assert.deepStrictEqual(sumMixed, { Easy: 10, Moderate: 10, Hard: 5 });
+
+  assert.strictEqual(maskApiKey('AIzaSyA1234567890XYZ'), 'AIzaSy••••0XYZ');
+  assert.deepStrictEqual(
+    parseApiKeysInput('AIzaSyA1234567890AAA\nAIzaSyA1234567890BBB, AIzaSyA1234567890AAA'),
+    ['AIzaSyA1234567890AAA', 'AIzaSyA1234567890BBB']
+  );
 
   console.log('ALL VERIFICATION CHECKS PASSED!');
 }

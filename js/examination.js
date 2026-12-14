@@ -104,14 +104,32 @@
     return allocated;
   }
 
-  function buildSelectedExamDifficultyQuotas(questionCount, difficultyMode) {
-    const total = Math.max(0, Math.floor(Number(questionCount) || 0));
-    const quotas = { Easy: 0, Moderate: 0, Hard: 0 };
-    if (!Object.prototype.hasOwnProperty.call(quotas, difficultyMode)) {
-      throw new Error('Choose Easy, Moderate, or Hard difficulty.');
+  function allocateSelectedChapterQuotas(chapterCountList, difficultyMode = 'Mixed') {
+    const total = chapterCountList.reduce((sum, count) => sum + count, 0);
+    if (['Easy', 'Moderate', 'Hard'].includes(difficultyMode)) {
+      return chapterCountList.map((count) => ({
+        Easy: difficultyMode === 'Easy' ? count : 0,
+        Moderate: difficultyMode === 'Moderate' ? count : 0,
+        Hard: difficultyMode === 'Hard' ? count : 0
+      }));
     }
-    quotas[difficultyMode] = total;
-    return quotas;
+    if (difficultyMode !== 'Mixed') {
+      throw new Error('Choose Mixed, Easy, Moderate, or Hard difficulty.');
+    }
+
+    const pattern = ['Easy', 'Moderate', 'Easy', 'Moderate', 'Hard'];
+    const slots = [];
+    for (let i = 0; i < total; i++) {
+      slots.push(pattern[i % pattern.length]);
+    }
+    let cursor = 0;
+    return chapterCountList.map((count) => {
+      const quotas = { Easy: 0, Moderate: 0, Hard: 0 };
+      for (let j = 0; j < count; j++) {
+        quotas[slots[cursor++] || 'Moderate']++;
+      }
+      return quotas;
+    });
   }
 
   function recordCurrentQuestionTime() {
@@ -226,7 +244,7 @@
     enterExamSimulator(container);
   }
 
-  async function launchSelectedChaptersExam(container, chapterIds, difficultyMode, onProgress = () => {}) {
+  async function launchSelectedChaptersExam(container, chapterIds, difficultyMode = 'Mixed', onProgress = () => {}) {
     if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
       throw new Error('Connect online and sign in to generate Gemini questions.');
     }
@@ -244,13 +262,14 @@
     const questionCount = 25;
     const baseCount = Math.floor(questionCount / selectedChapters.length);
     const remainder = questionCount % selectedChapters.length;
+    const targetCounts = selectedChapters.map((_ch, idx) => baseCount + (idx < remainder ? 1 : 0));
+    const perChapterQuotas = allocateSelectedChapterQuotas(targetCounts, difficultyMode);
     const questionIds = [];
     const generatedQuestions = [];
     let requestCount = 0;
 
     for (const [chapterIndex, chapter] of selectedChapters.entries()) {
-      const targetCount = baseCount + (chapterIndex < remainder ? 1 : 0);
-      const remainingQuotas = buildSelectedExamDifficultyQuotas(targetCount, difficultyMode);
+      const remainingQuotas = { ...perChapterQuotas[chapterIndex] };
       let stalledBatches = 0;
 
       while (Object.values(remainingQuotas).some((remaining) => remaining > 0)) {
@@ -287,7 +306,7 @@
 
         if (generatedQuestions.length === beforeBatch) {
           stalledBatches++;
-          if (stalledBatches >= 3) {
+          if (stalledBatches >= 4) {
             const missing = Object.entries(remainingQuotas)
               .filter(([, count]) => count > 0)
               .map(([difficulty, count]) => `${count} ${difficulty}`)
@@ -300,7 +319,7 @@
 
         onProgress({
           generated: generatedQuestions.length,
-          total: 100,
+          total: questionCount,
           chapter: chapter.title,
           chapterName: chapter.subjectName,
           chapterIndex: chapterIndex + 1,
@@ -339,7 +358,9 @@
       deadlineMs: prepared.deadlineMs,
       durationSec: prepared.durationSec,
       questionLimitSec: Number(prepared.questionLimitSec) || 70,
+      lockAnswerOnSelect: Boolean(prepared.lockAnswerOnSelect !== undefined ? prepared.lockAnswerOnSelect : true),
       questionDeadlines: {},
+      timedOutQuestions: {},
       marksPerQuestion: prepared.marksPerQuestion || 1,
       negativeMarking: Boolean(prepared.negativeMarking),
       negativeMarkValue: Number(prepared.negativeMarkValue || 0),
@@ -360,8 +381,9 @@
   function ensureCurrentQuestionDeadline() {
     if (!activeExam || !activeExam.questionLimitSec) return false;
     activeExam.questionDeadlines = activeExam.questionDeadlines || {};
+    activeExam.timedOutQuestions = activeExam.timedOutQuestions || {};
     const question = activeExam.questions[activeExam.currentIndex];
-    if (!question || activeExam.questionDeadlines[question.id]) return false;
+    if (!question || activeExam.timedOutQuestions[question.id] || activeExam.questionDeadlines[question.id]) return false;
     activeExam.questionDeadlines[question.id] = Date.now() + activeExam.questionLimitSec * 1000;
     return true;
   }
@@ -369,10 +391,12 @@
   async function advanceAfterQuestionTimeout(container) {
     if (!activeExam || questionAdvanceLock) return;
     const question = activeExam.questions[activeExam.currentIndex];
-    if (!question || Date.now() < activeExam.questionDeadlines?.[question.id]) return;
+    if (!question || activeExam.timedOutQuestions?.[question.id] || Date.now() < activeExam.questionDeadlines?.[question.id]) return;
 
     questionAdvanceLock = true;
     try {
+      activeExam.timedOutQuestions = activeExam.timedOutQuestions || {};
+      activeExam.timedOutQuestions[question.id] = true;
       recordCurrentQuestionTime();
       if (activeExam.currentIndex >= activeExam.questions.length - 1) {
         await finalizeExamSubmission(container, true);
@@ -601,13 +625,16 @@
           const question = activeExam.questions[activeExam.currentIndex];
           const questionPill = container.querySelector('#exam-question-timer-pill');
           const questionText = container.querySelector('#exam-question-timer-text');
-          const remaining = Math.ceil(Math.max(0, (activeExam.questionDeadlines[question.id] - Date.now()) / 1000));
+          const isExpired = Boolean(activeExam.timedOutQuestions?.[question.id]);
+          const remaining = isExpired
+            ? 0
+            : Math.ceil(Math.max(0, (activeExam.questionDeadlines[question.id] - Date.now()) / 1000));
           if (questionText) questionText.textContent = global.ARTimer.formatDuration(remaining);
           if (questionPill) {
-            questionPill.classList.toggle('is-warning', remaining <= 30);
+            questionPill.classList.toggle('is-warning', remaining <= 30 && remaining > 10);
             questionPill.classList.toggle('is-critical', remaining <= 10);
           }
-          if (remaining === 0) advanceAfterQuestionTimeout(container);
+          if (remaining === 0 && !isExpired) advanceAfterQuestionTimeout(container);
         }
       },
       onExpire: () => finalizeExamSubmission(container, true)
@@ -630,8 +657,16 @@
     const unattemptedCount = total - answeredCount;
     const remSec = Math.ceil(Math.max(0, activeExam.deadlineMs - Date.now()) / 1000);
 
+    const isLockedMode = Boolean(activeExam.lockAnswerOnSelect || activeExam.examType === 'selected_chapters');
+    const isAnswerLocked = isLockedMode && selected !== undefined;
+    const isQuestionExpired = Boolean(
+      activeExam.questionLimitSec &&
+      (activeExam.timedOutQuestions?.[q.id] || Date.now() >= activeExam.questionDeadlines?.[q.id])
+    );
+    const optionsDisabled = isAnswerLocked || isQuestionExpired;
+
     const optionsHtml = q.options.map((opt, i) => `
-      <button type="button" class="option-btn ${selected === i ? 'is-selected' : ''}" data-exam-opt="${i}">
+      <button type="button" class="option-btn ${selected === i ? 'is-selected' : ''} ${optionsDisabled ? 'is-locked' : ''}" data-exam-opt="${i}" ${optionsDisabled ? 'disabled' : ''}>
         <span class="option-key">${LETTERS[i]}</span>
         <span class="option-label">${esc(opt)}</span>
       </button>
@@ -674,6 +709,8 @@
               <span class="badge badge-navy">Q${idx + 1}</span>
               <span class="badge badge-sky">${esc(sectionNameLookup[q.subject || q.subjectId] || q.subject || '')}</span>
               <span class="badge badge-neutral">${esc(q.difficulty === 'Difficult' ? 'Hard' : (q.difficulty || 'Moderate'))}</span>
+              ${isAnswerLocked ? '<span class="badge badge-warning">Answer Locked</span>' : ''}
+              ${isQuestionExpired && !isAnswerLocked ? '<span class="badge badge-danger">Time Up (70s)</span>' : ''}
             </div>
             ${isMarked ? '<span class="badge badge-review">Marked for Review</span>' : ''}
           </div>
@@ -686,9 +723,11 @@
               <button type="button" class="btn btn-secondary btn-sm" id="exam-mark-btn">
                 ${isMarked ? 'Unmark Review' : 'Mark for Review'}
               </button>
-              <button type="button" class="btn btn-ghost btn-sm" id="exam-clear-btn" ${selected === undefined ? 'disabled' : ''}>
-                Clear Response
-              </button>
+              ${!isLockedMode ? `
+                <button type="button" class="btn btn-ghost btn-sm" id="exam-clear-btn" ${selected === undefined ? 'disabled' : ''}>
+                  Clear Response
+                </button>
+              ` : '<span class="small-note">Selected option cannot be changed</span>'}
             </div>
             <div class="row-wrap" style="gap:8px;">
               <button type="button" class="btn btn-secondary" id="exam-prev-btn" ${idx === 0 ? 'disabled' : ''}>&larr; Prev</button>
@@ -725,7 +764,10 @@
 
     container.querySelectorAll('[data-exam-opt]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        if (activeExam.questionLimitSec && Date.now() >= activeExam.questionDeadlines[q.id]) {
+        if (isLockedMode && activeExam.answers[q.id] !== undefined) {
+          return;
+        }
+        if (activeExam.questionLimitSec && (activeExam.timedOutQuestions?.[q.id] || Date.now() >= activeExam.questionDeadlines[q.id])) {
           await advanceAfterQuestionTimeout(container);
           return;
         }
@@ -743,7 +785,8 @@
       renderExamWorkspace(container);
     });
 
-    container.querySelector('#exam-clear-btn').addEventListener('click', async () => {
+    container.querySelector('#exam-clear-btn')?.addEventListener('click', async () => {
+      if (isLockedMode) return;
       delete activeExam.answers[q.id];
       recordCurrentQuestionTime();
       await persistExam();

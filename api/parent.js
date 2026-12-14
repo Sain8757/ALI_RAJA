@@ -1,8 +1,10 @@
 'use strict';
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
-const { hashPassword } = require('../lib/security');
-const { validatePasswordStrength } = require('../lib/validation');
+const { hashPassword, generateOpaqueToken } = require('../lib/security');
+const { validatePasswordStrength, validateChapterVideosInput } = require('../lib/validation');
+const { parseApiKeysInput, buildPublicGeminiKeySummary } = require('../lib/gemini');
+const { getOptionalEnv } = require('../lib/env');
 
 function todayKey(date = new Date()) {
   const d = new Date(date);
@@ -20,7 +22,7 @@ module.exports = withAuth(async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
-    const [sessions, studyPlan, aiLogs] = await Promise.all([
+    const [sessions, studyPlan, aiLogs, parentDoc] = await Promise.all([
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
@@ -30,7 +32,8 @@ module.exports = withAuth(async function handler(req, res) {
         ]
       }, { projection: { tokenHash: 0, csrfToken: 0 } }).sort({ lastSeenAt: -1 }).toArray(),
       db.collection('studyPlans').findOne({ userId: student.userId, dateKey: todayKey() }),
-      db.collection('aiUsageLogs').find({ userId: student.userId }).sort({ createdAt: -1 }).limit(30).toArray()
+      db.collection('aiUsageLogs').find({ userId: student.userId }).sort({ createdAt: -1 }).limit(30).toArray(),
+      db.collection('users').findOne({ userId: req.auth.user.userId }, { projection: { geminiApiKeys: 1 } })
     ]);
 
     return sendJson(res, 200, {
@@ -43,7 +46,9 @@ module.exports = withAuth(async function handler(req, res) {
       },
       sessions,
       studyPlan,
-      recentAiLogs: aiLogs
+      recentAiLogs: aiLogs,
+      geminiKeys: buildPublicGeminiKeySummary(parentDoc?.geminiApiKeys || []),
+      envGeminiKeyConfigured: Boolean(getOptionalEnv('GEMINI_API_KEY') || getOptionalEnv('GEMINI_API_KEYS'))
     });
   }
 
@@ -52,7 +57,7 @@ module.exports = withAuth(async function handler(req, res) {
   }
 
   const action = String((req.query && req.query.action) || '');
-  const body = await readJsonBody(req);
+  const body = await readJsonBody(req, 3.5 * 1024 * 1024);
   const now = new Date();
 
   if (action === 'set_targets') {
@@ -168,6 +173,184 @@ module.exports = withAuth(async function handler(req, res) {
     }
     await db.collection('chapters').updateOne({ id: chapterId }, { $set: updates });
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (action === 'set_chapter_videos') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1 } });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    const check = validateChapterVideosInput(body.videos || []);
+    if (!check.valid) {
+      return sendError(res, 400, check.errors.join(' '), 'INVALID_CHAPTER_VIDEOS');
+    }
+
+    await db.collection('chapters').updateOne(
+      { id: chapterId },
+      { $set: { youtubeVideos: check.videos, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, chapterId, youtubeVideos: check.videos });
+  }
+
+  if (action === 'upload_chapter_pdf_chunk') {
+    const chapterId = String(body.chapterId || '').trim();
+    const uploadId = String(body.uploadId || '').trim();
+    const fileName = String(body.fileName || '').trim().slice(0, 180);
+    const fileSize = Number(body.fileSize || 0);
+    const chunkIndex = Number(body.chunkIndex);
+    const totalChunks = Number(body.totalChunks);
+    const dataBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+
+    if (!chapterId || !uploadId || !fileName || !dataBase64) {
+      return sendError(res, 400, 'Missing required PDF upload fields.', 'BAD_REQUEST');
+    }
+    if (!/\.pdf$/i.test(fileName)) {
+      return sendError(res, 400, 'Only PDF (.pdf) files are allowed.', 'INVALID_FILE_TYPE');
+    }
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 25 * 1024 * 1024) {
+      return sendError(res, 400, 'PDF size must be between 1 byte and 25 MB.', 'INVALID_FILE_SIZE');
+    }
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 20) {
+      return sendError(res, 400, 'Invalid PDF chunk count.', 'INVALID_CHUNKS');
+    }
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+      return sendError(res, 400, 'Invalid PDF chunk index.', 'INVALID_CHUNK_INDEX');
+    }
+    if (dataBase64.length > 2.6 * 1024 * 1024) {
+      return sendError(res, 400, 'PDF chunk exceeds size limit.', 'CHUNK_TOO_LARGE');
+    }
+
+    const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1 } });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    await db.collection('chapterPdfChunks').updateOne(
+      { chapterId, uploadId, chunkIndex },
+      {
+        $set: {
+          chapterId,
+          uploadId,
+          chunkIndex,
+          totalChunks,
+          dataBase64,
+          updatedAt: now
+        },
+        $setOnInsert: { createdAt: now }
+      },
+      { upsert: true }
+    );
+
+    const uploadedCount = await db.collection('chapterPdfChunks').countDocuments({ chapterId, uploadId });
+    if (uploadedCount >= totalChunks) {
+      const ncertPdf = {
+        uploadId,
+        fileName,
+        fileSize,
+        mimeType: 'application/pdf',
+        totalChunks,
+        uploadedAt: now.getTime(),
+        uploadedBy: req.auth.user.username
+      };
+      await db.collection('chapters').updateOne(
+        { id: chapterId },
+        { $set: { ncertPdf, updatedAt: now } }
+      );
+      await db.collection('chapterPdfChunks').deleteMany({ chapterId, uploadId: { $ne: uploadId } });
+      return sendJson(res, 200, { ok: true, completed: true, chapterId, ncertPdf });
+    }
+
+    return sendJson(res, 200, { ok: true, completed: false, chunkIndex, uploadedCount, totalChunks });
+  }
+
+  if (action === 'delete_chapter_pdf') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    await Promise.all([
+      db.collection('chapters').updateOne({ id: chapterId }, { $set: { ncertPdf: null, updatedAt: now } }),
+      db.collection('chapterPdfChunks').deleteMany({ chapterId })
+    ]);
+    return sendJson(res, 200, { ok: true, chapterId });
+  }
+
+  if (action === 'add_gemini_keys') {
+    const parsedKeys = parseApiKeysInput(body.keysText || body.keys || body.apiKey || '');
+    if (parsedKeys.length === 0) {
+      return sendError(res, 400, 'Enter at least one valid Gemini API key.', 'INVALID_API_KEY');
+    }
+    const baseLabel = String(body.label || '').trim().slice(0, 60);
+    const parentDoc = await db.collection('users').findOne(
+      { userId: req.auth.user.userId },
+      { projection: { geminiApiKeys: 1 } }
+    );
+    const existing = Array.isArray(parentDoc?.geminiApiKeys) ? [...parentDoc.geminiApiKeys] : [];
+    const existingSet = new Set(existing.map((k) => k.apiKey));
+
+    let addedCount = 0;
+    for (const rawKey of parsedKeys) {
+      if (existingSet.has(rawKey)) continue;
+      if (existing.length >= 25) break;
+      existingSet.add(rawKey);
+      const nextNum = existing.length + 1;
+      existing.push({
+        id: `gkey_${generateOpaqueToken(6)}`,
+        label: baseLabel ? (parsedKeys.length > 1 ? `${baseLabel} #${addedCount + 1}` : baseLabel) : `Gemini Key ${nextNum}`,
+        apiKey: rawKey,
+        addedAt: now,
+        rateLimitedUntil: null,
+        lastError: null,
+        lastErrorAt: null,
+        lastUsedAt: null
+      });
+      addedCount++;
+    }
+
+    await db.collection('users').updateOne(
+      { userId: req.auth.user.userId },
+      { $set: { geminiApiKeys: existing, updatedAt: now } }
+    );
+    return sendJson(res, 200, {
+      ok: true,
+      addedCount,
+      geminiKeys: buildPublicGeminiKeySummary(existing)
+    });
+  }
+
+  if (action === 'remove_gemini_key') {
+    const keyId = String(body.keyId || '').trim();
+    if (!keyId) return sendError(res, 400, 'keyId is required.', 'BAD_REQUEST');
+    await db.collection('users').updateOne(
+      { userId: req.auth.user.userId },
+      { $pull: { geminiApiKeys: { id: keyId } }, $set: { updatedAt: now } }
+    );
+    const updated = await db.collection('users').findOne(
+      { userId: req.auth.user.userId },
+      { projection: { geminiApiKeys: 1 } }
+    );
+    return sendJson(res, 200, {
+      ok: true,
+      geminiKeys: buildPublicGeminiKeySummary(updated?.geminiApiKeys || [])
+    });
+  }
+
+  if (action === 'reset_gemini_cooldowns') {
+    const parentDoc = await db.collection('users').findOne(
+      { userId: req.auth.user.userId },
+      { projection: { geminiApiKeys: 1 } }
+    );
+    const nextKeys = (Array.isArray(parentDoc?.geminiApiKeys) ? parentDoc.geminiApiKeys : []).map((k) => ({
+      ...k,
+      rateLimitedUntil: null,
+      lastError: null,
+      lastErrorAt: null
+    }));
+    await db.collection('users').updateOne(
+      { userId: req.auth.user.userId },
+      { $set: { geminiApiKeys: nextKeys, updatedAt: now } }
+    );
+    return sendJson(res, 200, {
+      ok: true,
+      geminiKeys: buildPublicGeminiKeySummary(nextKeys)
+    });
   }
 
   return sendError(res, 400, 'Unknown parent action.', 'BAD_ACTION');

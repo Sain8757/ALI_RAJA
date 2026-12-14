@@ -1,16 +1,15 @@
 'use strict';
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
-const { getOptionalEnv } = require('../lib/env');
 const {
   shuffleArray,
   buildProceduralMathVariants,
-  buildDifficultyQuotas,
+  allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam,
   newAttemptId
 } = require('../lib/examEngine');
-const { generateChapterMcqs } = require('../lib/gemini');
+const { generateChapterMcqs, hasAvailableGeminiKey } = require('../lib/gemini');
 
 function todayKey(date = new Date()) {
   const d = new Date(date);
@@ -180,7 +179,7 @@ module.exports = withAuth(async function handler(req, res) {
     const examType = String(body.examType || 'mock_exam').trim();
     const chapterId = body.chapterId ? String(body.chapterId).trim() : null;
     const settings = await getStudentSettings(db, user.userId);
-    const hasGemini = Boolean(getOptionalEnv('GEMINI_API_KEY'));
+    const hasGemini = await hasAvailableGeminiKey(db);
     const useGemini = Boolean(body.useGemini) && hasGemini;
 
     const recentAttempts = await db.collection('examAttempts')
@@ -199,6 +198,7 @@ module.exports = withAuth(async function handler(req, res) {
     let subjectId = null;
     let chapterIds = [];
     let questionLimitSec = null;
+    let lockAnswerOnSelect = false;
 
     if (examType === 'selected_chapters') {
       chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
@@ -207,9 +207,9 @@ module.exports = withAuth(async function handler(req, res) {
       if (chapterIds.length === 0 || chapterIds.length > 20) {
         return sendError(res, 400, 'Select between 1 and 20 chapters.', 'INVALID_CHAPTER_SELECTION');
       }
-      const difficultyMode = String(body.difficultyMode || 'Moderate');
-      if (!['Easy', 'Moderate', 'Hard'].includes(difficultyMode)) {
-        return sendError(res, 400, 'Choose Easy, Moderate, or Hard mode.', 'INVALID_DIFFICULTY_MODE');
+      const difficultyMode = String(body.difficultyMode || 'Mixed');
+      if (!['Mixed', 'Easy', 'Moderate', 'Hard'].includes(difficultyMode)) {
+        return sendError(res, 400, 'Choose Mixed, Easy, Moderate, or Hard mode.', 'INVALID_DIFFICULTY_MODE');
       }
       const questionIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
         .map((id) => String(id || '').trim())
@@ -237,10 +237,12 @@ module.exports = withAuth(async function handler(req, res) {
 
       const baseCount = Math.floor(25 / selectedChapters.length);
       const remainder = 25 % selectedChapters.length;
+      const targetCounts = selectedChapters.map((_chapter, index) => baseCount + (index < remainder ? 1 : 0));
+      const perChapterQuotas = allocateSelectedChapterQuotas(targetCounts, difficultyMode);
+
       for (const [index, chapter] of selectedChapters.entries()) {
-        const targetCount = baseCount + (index < remainder ? 1 : 0);
         const chapterQuestions = paperQuestions.filter((question) => question.chapterId === chapter.id);
-        const remainingQuotas = buildDifficultyQuotas(targetCount, difficultyMode);
+        const remainingQuotas = { ...perChapterQuotas[index] };
         for (const question of chapterQuestions) {
           const difficulty = question.difficulty === 'Difficult' ? 'Hard' : question.difficulty;
           if (!Object.prototype.hasOwnProperty.call(remainingQuotas, difficulty) || remainingQuotas[difficulty] <= 0) {
@@ -256,7 +258,9 @@ module.exports = withAuth(async function handler(req, res) {
       selectedQuestions = shuffleArray(paperQuestions);
       chapterIds = selectedChapters.map((chapter) => chapter.id);
       questionLimitSec = 70;
-      title = `Gemini AI ${difficultyMode} Exam — ${selectedChapters.length} Selected`;
+      durationSec = 25 * 70;
+      lockAnswerOnSelect = true;
+      title = `Selected Chapters (${difficultyMode}) Exam — ${selectedChapters.length} Chapter${selectedChapters.length === 1 ? '' : 's'}`;
     } else if (examType === 'daily_chapter' || examType === 'chapter_test') {
       if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
       const chapter = await db.collection('chapters').findOne({ id: chapterId });
@@ -399,6 +403,7 @@ module.exports = withAuth(async function handler(req, res) {
       negativeMarkValue: Number(settings.negativeMarkValue || 0),
       durationSec,
       questionLimitSec,
+      lockAnswerOnSelect,
       startedAt: now,
       deadlineAt,
       createdAt: now
@@ -420,6 +425,7 @@ module.exports = withAuth(async function handler(req, res) {
         negativeMarkValue: frozenExam.negativeMarkValue,
         durationSec: frozenExam.durationSec,
         questionLimitSec: frozenExam.questionLimitSec,
+        lockAnswerOnSelect: Boolean(frozenExam.lockAnswerOnSelect),
         startedAtMs: now.getTime(),
         deadlineMs: deadlineAt.getTime(),
         questions: selectedQuestions

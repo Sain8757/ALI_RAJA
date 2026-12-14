@@ -1757,3 +1757,261 @@ body {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* ---------------- YouTube-Style In-App Chapter Video Player ---------------- */
+.yt-watch-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 16px;
+  align-items: start;
+}
+
+.yt-primary-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.yt-player-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #0F0F0F;
+  box-shadow: var(--shadow-lg);
+}
+
+.yt-player-frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.yt-offline-placeholder {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.yt-offline-placeholder img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.45;
+}
+
+.yt-offline-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  color: #FFFFFF;
+  font-weight: 700;
+  background: rgba(9, 24, 50, 0.55);
+}
+
+.yt-video-title {
+  margin: 0 0 10px;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--navy-900);
+  line-height: 1.35;
+}
+
+.yt-channel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yt-channel-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--navy-800), var(--teal-600));
+  color: #FFFFFF;
+  font-size: 0.84rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.yt-channel-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.yt-playlist-panel {
+  position: sticky;
+  top: 86px;
+}
+
+.yt-playlist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yt-playlist-item {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 7px;
+  border: 1.5px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  text-align: left;
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.yt-playlist-item:hover {
+  border-color: var(--sky-500);
+  background: var(--sky-50);
+}
+
+.yt-playlist-item.is-active {
+  border-color: var(--teal-600);
+  background: #E7F7F3;
+}
+
+.yt-thumb-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0F172A;
+}
+
+.yt-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.yt-thumb-badge {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.yt-item-info {
+  min-width: 0;
+}
+
+.yt-item-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--navy-900);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.yt-item-sub {
+  margin-top: 3px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------- NCERT PDF Reader ---------------- */
+.ncert-pdf-wrap {
+  width: 100%;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  background: #EEF4FA;
+}
+
+.ncert-pdf-frame {
+  display: block;
+  width: 100%;
+  height: min(76vh, 860px);
+  min-height: 460px;
+  border: 0;
+}
+
+/* ---------------- Vocabulary 4 Meanings, Synonyms, Antonyms & NCERT Line ---------------- */
+.vocab-details-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.vocab-meanings-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+
+.vocab-meanings-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.vocab-meanings-list li {
+  margin-bottom: 3px;
+}
+
+.vocab-syn-ant-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vocab-pill-group {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.vocab-ncert-line {
+  background: var(--sky-50);
+  border-left: 3px solid var(--sky-600);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.88rem;
+  color: var(--navy-900);
+}
+
+/* ---------------- Selected Exam 4-Option Difficulty & Locked Option ---------------- */
+.difficulty-selector-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+}
+
+.option-btn.is-locked:disabled {
+  cursor: default;
+  opacity: 0.92;
+}
+
+.option-btn.is-locked:not(.is-selected):disabled {
+  opacity: 0.6;
+}

@@ -27,6 +27,61 @@
     return allWords[hash % allWords.length];
   }
 
+  function isWordEnriched(word) {
+    return Boolean(
+      word &&
+      Array.isArray(word.meanings) && word.meanings.length >= 4 &&
+      Array.isArray(word.synonyms) && word.synonyms.length >= 3 &&
+      Array.isArray(word.antonyms) && word.antonyms.length >= 3 &&
+      String(word.ncertLine || '').trim()
+    );
+  }
+
+  function renderLexicalDetailsHtml(word, esc) {
+    const meanings = Array.isArray(word.meanings) ? word.meanings.filter(Boolean).slice(0, 4) : [];
+    const synonyms = Array.isArray(word.synonyms) ? word.synonyms.filter(Boolean).slice(0, 3) : [];
+    const antonyms = Array.isArray(word.antonyms) ? word.antonyms.filter(Boolean).slice(0, 3) : [];
+
+    return `
+      <div class="vocab-details-stack">
+        ${meanings.length > 0 ? `
+          <div class="vocab-meanings-box">
+            <div class="small-note" style="font-weight:700;color:var(--navy-900);margin-bottom:4px;">4 Meanings</div>
+            <ol class="vocab-meanings-list">
+              ${meanings.map((m) => `<li>${esc(m)}</li>`).join('')}
+            </ol>
+          </div>
+        ` : ''}
+        ${(synonyms.length > 0 || antonyms.length > 0) ? `
+          <div class="vocab-syn-ant-grid">
+            ${synonyms.length > 0 ? `
+              <div class="vocab-pill-group">
+                <span class="small-note" style="font-weight:700;color:var(--success-text);">Synonyms (3):</span>
+                <div class="row-wrap" style="gap:5px;margin-top:4px;">
+                  ${synonyms.map((s) => `<span class="badge badge-success">${esc(s)}</span>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${antonyms.length > 0 ? `
+              <div class="vocab-pill-group">
+                <span class="small-note" style="font-weight:700;color:var(--danger-text);">Antonyms (3):</span>
+                <div class="row-wrap" style="gap:5px;margin-top:4px;">
+                  ${antonyms.map((a) => `<span class="badge badge-danger">${esc(a)}</span>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+        ${word.ncertLine ? `
+          <div class="vocab-ncert-line">
+            <span class="small-note" style="font-weight:700;color:var(--navy-900);">NCERT Line:</span>
+            <span>"${esc(word.ncertLine)}"</span>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
   function renderWordCard(word, esc) {
     const saved = isFlagged(word, 'savedByUsers');
     const fav = isFlagged(word, 'favouriteByUsers');
@@ -54,10 +109,11 @@
         <div style="font-size:0.93rem;color:var(--text-primary);margin-bottom:4px;">
           <strong>English:</strong> ${esc(word.englishMeaning)}
         </div>
-        <div style="font-size:0.93rem;color:var(--navy-800);margin-bottom:4px;">
+        <div style="font-size:0.93rem;color:var(--navy-800);margin-bottom:6px;">
           <strong>Hindi:</strong> ${esc(word.hindiMeaning)} ${word.hindiDefinition ? `— <span class="small-note">${esc(word.hindiDefinition)}</span>` : ''}
         </div>
-        ${word.exampleSentence ? `<div class="small-note" style="font-style:italic;margin-top:4px;">"${esc(word.exampleSentence)}"</div>` : ''}
+        ${renderLexicalDetailsHtml(word, esc)}
+        ${word.exampleSentence ? `<div class="small-note" style="font-style:italic;margin-top:6px;">Example: "${esc(word.exampleSentence)}"</div>` : ''}
       </article>
     `;
   }
@@ -72,7 +128,7 @@
           <span class="badge badge-sky">${word.pronunciation ? '/' + esc(word.pronunciation) + '/' : 'Glossary Word'}</span>
         </div>
         <div>
-          <div class="small-note" style="font-weight:700;">English Meaning</div>
+          <div class="small-note" style="font-weight:700;">English Definition</div>
           <div>${esc(word.englishMeaning)}</div>
         </div>
         <div style="background:var(--sky-50);padding:10px 12px;border-radius:10px;border:1px solid var(--border-sky);">
@@ -80,6 +136,7 @@
           <div><strong>${esc(word.hindiMeaning)}</strong></div>
           ${word.hindiDefinition ? `<div class="small-note" style="margin-top:4px;">${esc(word.hindiDefinition)}</div>` : ''}
         </div>
+        ${renderLexicalDetailsHtml(word, esc)}
         ${word.exampleSentence ? `
           <div>
             <div class="small-note" style="font-weight:700;">Example</div>
@@ -164,11 +221,13 @@
     let filterMode = 'all';
 
     function draw() {
+      const enrichedCount = words.filter(isWordEnriched).length;
+      const needsUpgrade = words.length < 25 || enrichedCount < 25;
       const visible = words.filter((w) => {
         if (filterMode === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
         if (filterMode === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
         if (searchTerm) {
-          const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning}`.toLowerCase();
+          const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning} ${(w.meanings || []).join(' ')} ${(w.synonyms || []).join(' ')} ${(w.antonyms || []).join(' ')} ${w.ncertLine || ''}`.toLowerCase();
           if (!hay.includes(searchTerm.toLowerCase())) return false;
         }
         return true;
@@ -179,10 +238,13 @@
           <div class="card card-sky">
             <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
               <div>
-                <h2 class="section-heading" style="margin:0;">Vocabulary Builder (${words.length} Words)</h2>
-                <p class="small-note" style="margin:4px 0 0;">Stored offline automatically. Tap any word in AI Notes to see its meaning popup.</p>
+                <h2 class="section-heading" style="margin:0;">Vocabulary Builder (${words.length} / 25+ Words)</h2>
+                <p class="small-note" style="margin:4px 0 0;">Includes 4 meanings, Hindi definition, 3 synonyms, 3 antonyms &amp; NCERT line per word.</p>
               </div>
               <div class="row-wrap" style="gap:8px;">
+                <span class="badge ${words.length >= 25 && enrichedCount >= 25 ? 'badge-success' : 'badge-warning'}">
+                  ${enrichedCount}/25 Full Entries
+                </span>
                 <button type="button" class="btn ${chState.vocabDone ? 'btn-success' : 'btn-primary'} btn-sm" id="vb-toggle-done">
                   ${chState.vocabDone ? '✓ Vocabulary Complete' : 'Mark Vocabulary Complete'}
                 </button>
@@ -190,13 +252,13 @@
             </div>
 
             <div class="row-wrap" style="justify-content:space-between;gap:8px;">
-              <input id="vb-search" type="search" class="input" style="max-width:260px;" placeholder="Search word or meaning..." value="${esc(searchTerm)}">
+              <input id="vb-search" type="search" class="input" style="max-width:260px;" placeholder="Search word, synonym, meaning..." value="${esc(searchTerm)}">
               <div class="row-wrap" style="gap:6px;">
                 <button type="button" class="filter-chip ${filterMode === 'all' ? 'active' : ''}" data-vb-filter="all">All (${words.length})</button>
                 <button type="button" class="filter-chip ${filterMode === 'saved' ? 'active' : ''}" data-vb-filter="saved">Saved</button>
                 <button type="button" class="filter-chip ${filterMode === 'fav' ? 'active' : ''}" data-vb-filter="fav">Favourites</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="vb-gen-btn" ${!navigator.onLine ? 'disabled' : ''}>
-                  ${navigator.onLine ? (words.length ? 'Generate More Words (AI)' : 'Generate Chapter Glossary (AI)') : 'Offline (Internet Needed for AI)'}
+                  ${navigator.onLine ? (needsUpgrade ? 'Generate / Upgrade 25+ Words (AI)' : 'Generate More Words (AI)') : 'Offline (Internet Needed for AI)'}
                 </button>
                 <button type="button" class="btn btn-primary btn-sm" id="vb-quiz-btn" ${words.length < 4 ? 'disabled' : ''}>
                   Quick Vocab Test
@@ -230,7 +292,13 @@
 
       panel.querySelector('#vb-search')?.addEventListener('input', (e) => {
         searchTerm = e.target.value;
+        const pos = e.target.selectionStart;
         draw();
+        const nextInput = panel.querySelector('#vb-search');
+        if (nextInput) {
+          nextInput.focus({ preventScroll: true });
+          if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+        }
       });
 
       panel.querySelectorAll('[data-vb-filter]').forEach((btn) => {
@@ -248,7 +316,7 @@
           const res = await global.ARApi.aiRequest({
             action: 'vocabulary',
             chapterId: chapter.id,
-            forceMore: words.length > 0
+            forceMore: !needsUpgrade
           });
           if (Array.isArray(res.glossary)) {
             await global.ARStorage.saveVocabularyList(res.glossary);
@@ -365,7 +433,7 @@
         if (tab === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
         if (tab === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
         if (search) {
-          const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning}`.toLowerCase();
+          const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning} ${(w.meanings || []).join(' ')} ${(w.synonyms || []).join(' ')} ${(w.antonyms || []).join(' ')} ${w.ncertLine || ''}`.toLowerCase();
           if (!hay.includes(search.toLowerCase())) return false;
         }
         return true;

@@ -3,6 +3,8 @@
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { checkAiRateLimit } = require('../lib/security');
 const {
+  getGeminiKeyPool,
+  isVocabEntryEnriched,
   generateChapterNotes,
   generateChapterVocabulary,
   generateChapterMcqs,
@@ -32,7 +34,9 @@ module.exports = withAuth(async function handler(req, res) {
     }
   }
 
-  const limitCheck = await checkAiRateLimit(db, user.userId, 45);
+  const keyPool = await getGeminiKeyPool(db);
+  const dynamicHourlyCap = Math.min(250, 45 * Math.max(1, keyPool.length));
+  const limitCheck = await checkAiRateLimit(db, user.userId, dynamicHourlyCap);
   if (!limitCheck.allowed) {
     return sendError(res, 429, 'Hourly AI generation limit reached. You can continue using cached notes and offline questions.', 'AI_RATE_LIMITED');
   }
@@ -62,7 +66,8 @@ module.exports = withAuth(async function handler(req, res) {
   if (action === 'vocabulary') {
     if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
     const existing = await db.collection('vocabulary').find({ chapterId: chapter.id }).toArray();
-    if (existing.length >= 8 && !body.forceMore) {
+    const enrichedCount = existing.filter(isVocabEntryEnriched).length;
+    if (existing.length >= 25 && enrichedCount >= 25 && !body.forceMore) {
       return sendJson(res, 200, { ok: true, cached: true, glossary: existing });
     }
     const glossary = await generateChapterVocabulary({

@@ -110,6 +110,41 @@ module.exports = withAuth(async function handler(req, res) {
       });
     }
 
+    if (resource === 'chapterPdfChunk') {
+      const chapterId = String((req.query && req.query.chapterId) || '').trim();
+      const chunkIndex = Number(req.query && req.query.chunkIndex);
+      if (!chapterId || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
+        return sendError(res, 400, 'Valid chapterId and chunkIndex are required.', 'BAD_REQUEST');
+      }
+      const chapter = await db.collection('chapters').findOne(
+        { id: chapterId },
+        { projection: { id: 1, ncertPdf: 1 } }
+      );
+      if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+      if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+        return sendError(res, 404, 'No NCERT PDF uploaded for this chapter.', 'PDF_NOT_FOUND');
+      }
+      const chunk = await db.collection('chapterPdfChunks').findOne({
+        chapterId,
+        uploadId: chapter.ncertPdf.uploadId,
+        chunkIndex
+      });
+      if (!chunk) {
+        return sendError(res, 404, 'PDF chunk not found.', 'PDF_CHUNK_NOT_FOUND');
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        chapterId,
+        uploadId: chapter.ncertPdf.uploadId,
+        fileName: chapter.ncertPdf.fileName,
+        fileSize: chapter.ncertPdf.fileSize,
+        mimeType: chapter.ncertPdf.mimeType || 'application/pdf',
+        totalChunks: chapter.ncertPdf.totalChunks,
+        chunkIndex,
+        dataBase64: chunk.dataBase64
+      });
+    }
+
     return sendError(res, 400, 'Unknown resource.', 'BAD_RESOURCE');
   }
 

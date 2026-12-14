@@ -15,6 +15,14 @@
   let activeSession = null;
   let currentSectionFilter = 'all';
   let currentChapterSearch = '';
+  let activePdfBlobUrl = null;
+
+  function revokeActivePdfUrl() {
+    if (activePdfBlobUrl) {
+      try { URL.revokeObjectURL(activePdfBlobUrl); } catch (_err) {}
+      activePdfBlobUrl = null;
+    }
+  }
 
   function syllabusBadge(status) {
     if (status === 'verified_official') return '<span class="badge badge-success">Verified JMI Syllabus</span>';
@@ -102,7 +110,7 @@
         await startChapterPractice(container, options.chapterId, options.difficulty || 'All', options.customQuestions, options.customTitle, options.onReassessComplete);
         return;
       }
-      await renderChapterPage(container, options.chapterId, options.tab || 'notes');
+      await renderChapterPage(container, options.chapterId, options.tab || 'video');
       return;
     }
 
@@ -197,6 +205,8 @@
               ${syllabusBadge(ch.syllabusStatus)}
               ${importanceBadge(ch.examImportance)}
               <span class="badge badge-neutral">${chStat.sectionsCompletedCount}/5 Sections</span>
+              ${(ch.youtubeVideos || []).length > 0 ? `<span class="badge badge-sky">${ch.youtubeVideos.length} Video${ch.youtubeVideos.length > 1 ? 's' : ''}</span>` : ''}
+              ${ch.ncertPdf ? '<span class="badge badge-success">NCERT PDF</span>' : ''}
             </div>
 
             <div>
@@ -210,7 +220,7 @@
             </div>
 
             <div class="row-wrap" style="margin-top:auto;padding-top:4px;gap:6px;">
-              <button type="button" class="btn btn-primary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="notes">Open Chapter</button>
+              <button type="button" class="btn btn-primary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="video">Open Chapter</button>
               <button type="button" class="btn btn-secondary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="daily_mcq">Daily MCQ</button>
               <button type="button" class="btn btn-subtle btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="test">Test</button>
             </div>
@@ -289,7 +299,7 @@
       btn.addEventListener('click', () => {
         global.ARApp.navigate('chapter', {
           chapterId: btn.getAttribute('data-open-chapter'),
-          tab: btn.getAttribute('data-open-tab') || 'notes'
+          tab: btn.getAttribute('data-open-tab') || 'video'
         });
       });
     });
@@ -304,8 +314,9 @@
     return { section: null, chapter: null, subjects };
   }
 
-  async function renderChapterPage(container, chapterId, activeTab = 'notes') {
-    const [
+  async function renderChapterPage(container, chapterId, activeTab = 'video') {
+    revokeActivePdfUrl();
+    let [
       { section, chapter, subjects },
       questions,
       attempts,
@@ -336,6 +347,30 @@
       return renderSubjectsAndChapters(container, { mode: 'learn' });
     }
 
+    // Sync latest chapter metadata (parent YouTube videos, NCERT PDF, notes, vocabulary) when online
+    if (navigator.onLine && global.ARApi?.getCsrfToken()) {
+      try {
+        const detail = await global.ARApi.fetchChapterDetail(chapterId);
+        if (detail && detail.chapter) {
+          chapter = { ...chapter, ...detail.chapter };
+          const updatedSubjects = subjects.map((s) => (
+            s.id === section.id
+              ? { ...s, chapters: (s.chapters || []).map((c) => (c.id === chapterId ? chapter : c)) }
+              : s
+          ));
+          subjects = updatedSubjects;
+          await global.ARStorage.saveSubjects(updatedSubjects);
+        }
+        if (detail && detail.aiNotes && !aiNotesDoc) {
+          aiNotesDoc = await global.ARStorage.saveDownloadedAiNotes(chapterId, detail.aiNotes);
+        }
+        if (detail && Array.isArray(detail.glossary) && detail.glossary.length > glossaryWords.length) {
+          await global.ARStorage.saveVocabularyList(detail.glossary);
+          glossaryWords = detail.glossary;
+        }
+      } catch (_err) {}
+    }
+
     // Record lastVisitedAt without marking chapter completed
     await global.ARStorage.saveChapterState(chapterId, { lastVisitedAt: Date.now() });
     const refreshedStates = await global.ARStorage.getAllChapterStates();
@@ -350,6 +385,7 @@
     const chMistakes = mistakes.filter((m) => m.chapter === chapterId);
     const chState = refreshedStates[chapterId] || {};
     const esc = global.ARAnalytics.escapeHtml;
+    const videos = Array.isArray(chapter.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3) : [];
 
     const sectionChapters = section.chapters || [];
     const curPos = sectionChapters.findIndex((c) => c.id === chapterId);
@@ -382,21 +418,27 @@
         <div class="progress-fill" style="width:${chStat.progressPct}%;"></div>
       </div>
 
-      <div class="chapter-tabs" role="tablist" aria-label="Chapter 5 Sections">
+      <div class="chapter-tabs" role="tablist" aria-label="Chapter Sections">
+        <button type="button" class="chapter-tab-btn ${activeTab === 'video' ? 'active' : ''}" data-cp-tab="video">
+          1. Chapter Video ${videos.length > 0 ? `(${videos.length})` : ''}
+        </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'notes' ? 'active' : ''}" data-cp-tab="notes">
-          ${chStat.aiNotesDone ? '✓ ' : ''}1. AI Notes
+          ${chStat.aiNotesDone ? '✓ ' : ''}2. AI Notes
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
-          ${chStat.dailyMcqDone ? '✓ ' : ''}2. Daily MCQ Exam
+          ${chStat.dailyMcqDone ? '✓ ' : ''}3. Daily MCQ Exam
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'test' ? 'active' : ''}" data-cp-tab="test">
-          ${chStat.chapterTestDone ? '✓ ' : ''}3. Chapter Test
+          ${chStat.chapterTestDone ? '✓ ' : ''}4. Chapter Test
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'revision' ? 'active' : ''}" data-cp-tab="revision">
-          ${chStat.revisionDone ? '✓ ' : ''}4. Revision &amp; Mistakes
+          ${chStat.revisionDone ? '✓ ' : ''}5. Revision &amp; Mistakes
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'vocab' ? 'active' : ''}" data-cp-tab="vocab">
-          ${chStat.vocabDone ? '✓ ' : ''}5. Vocabulary (${glossaryWords.length})
+          ${chStat.vocabDone ? '✓ ' : ''}6. Vocabulary (${glossaryWords.length})
+        </button>
+        <button type="button" class="chapter-tab-btn ${activeTab === 'ncert' ? 'active' : ''}" data-cp-tab="ncert">
+          7. NCERT Book ${chapter.ncertPdf ? '✓' : ''}
         </button>
       </div>
 
@@ -428,7 +470,9 @@
     });
 
     const panel = container.querySelector('#cp-tab-panel');
-    if (activeTab === 'notes') {
+    if (activeTab === 'video') {
+      renderChapterVideoTab(panel, container, section, chapter);
+    } else if (activeTab === 'notes') {
       renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions);
     } else if (activeTab === 'daily_mcq') {
       renderDailyMcqExamTab(panel, container, section, chapter, chQuestions, dailyChapterExams, practiceRotation);
@@ -436,9 +480,268 @@
       renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory);
     } else if (activeTab === 'revision') {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
+    } else if (activeTab === 'ncert') {
+      renderNcertBookTab(panel, container, section, chapter);
     } else {
       global.ARVocab.renderChapterVocabTab(panel, container, chapter, chState, () => renderChapterPage(container, chapterId, 'vocab'));
     }
+  }
+
+  function renderChapterVideoTab(panel, rootContainer, section, chapter) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const videos = Array.isArray(chapter.youtubeVideos)
+      ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3)
+      : [];
+
+    if (videos.length === 0) {
+      panel.innerHTML = `
+        <div class="card empty-state">
+          <span class="badge badge-warning">Parent Controlled</span>
+          <h3>No Chapter Video Added Yet</h3>
+          <p class="small-note" style="max-width:460px;margin:8px auto 16px;">
+            Only videos added by Parent for <strong>${esc(chapter.title)}</strong> can be opened and watched here inside the app.
+          </p>
+          <button type="button" class="btn btn-primary btn-sm" id="cv-go-notes">Go to 2. AI Notes &rarr;</button>
+        </div>
+      `;
+      panel.querySelector('#cv-go-notes')?.addEventListener('click', () => {
+        global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: 'notes' });
+      });
+      return;
+    }
+
+    let selectedIdx = 0;
+
+    function drawPlayer(autoplay = false) {
+      const current = videos[selectedIdx] || videos[0];
+      const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(current.videoId)}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${autoplay ? '&autoplay=1' : ''}`;
+
+      panel.innerHTML = `
+        <div class="stack">
+          ${!navigator.onLine ? `
+            <div class="notice-banner is-warning">
+              <div><strong>Offline Mode:</strong> Connect to the internet to stream YouTube chapter videos inside the app.</div>
+            </div>
+          ` : ''}
+
+          <div class="yt-watch-shell">
+            <div class="yt-primary-col">
+              <div class="yt-player-frame">
+                ${navigator.onLine ? `
+                  <iframe
+                    src="${embedUrl}"
+                    title="${esc(current.title || chapter.title)}"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    allowfullscreen
+                  ></iframe>
+                ` : `
+                  <div class="yt-offline-placeholder">
+                    <img src="https://i.ytimg.com/vi/${encodeURIComponent(current.videoId)}/hqdefault.jpg" alt="${esc(current.title)}">
+                    <div class="yt-offline-overlay">Internet connection required to play video</div>
+                  </div>
+                `}
+              </div>
+
+              <div class="yt-video-meta card card-compact">
+                <div class="row-wrap" style="justify-content:space-between;align-items:flex-start;gap:10px;">
+                  <div>
+                    <h2 class="yt-video-title">${esc(current.title || `Chapter Video ${selectedIdx + 1}`)}</h2>
+                    <div class="yt-channel-row">
+                      <span class="yt-channel-avatar">AR</span>
+                      <div>
+                        <div class="yt-channel-name">${esc(section.shortName || section.name)} • ${esc(chapter.title)}</div>
+                        <div class="small-note">Video ${selectedIdx + 1} of ${videos.length} • Plays inside ALI RAJA (YouTube locked)</div>
+                      </div>
+                    </div>
+                  </div>
+                  <span class="badge badge-sky">In-App Player</span>
+                </div>
+              </div>
+            </div>
+
+            <aside class="yt-playlist-panel card card-compact" aria-label="Chapter Video Playlist">
+              <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+                <strong style="color:var(--navy-900);">Chapter Videos</strong>
+                <span class="badge badge-navy">${videos.length} / 3</span>
+              </div>
+              <div class="yt-playlist-list">
+                ${videos.map((vid, idx) => `
+                  <button type="button" class="yt-playlist-item ${idx === selectedIdx ? 'is-active' : ''}" data-yt-idx="${idx}">
+                    <div class="yt-thumb-wrap">
+                      <img src="https://i.ytimg.com/vi/${encodeURIComponent(vid.videoId)}/hqdefault.jpg" alt="" loading="lazy">
+                      <span class="yt-thumb-badge">${idx === selectedIdx ? 'Playing' : `#${idx + 1}`}</span>
+                    </div>
+                    <div class="yt-item-info">
+                      <div class="yt-item-title">${esc(vid.title || `Chapter Video ${idx + 1}`)}</div>
+                      <div class="yt-item-sub">${esc(chapter.title)}</div>
+                    </div>
+                  </button>
+                `).join('')}
+              </div>
+            </aside>
+          </div>
+        </div>
+      `;
+
+      panel.querySelectorAll('[data-yt-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextIdx = Number(btn.getAttribute('data-yt-idx'));
+          if (nextIdx !== selectedIdx) {
+            selectedIdx = nextIdx;
+            drawPlayer(true);
+          }
+        });
+      });
+    }
+
+    drawPlayer(false);
+  }
+
+  function decodeBase64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  async function renderNcertBookTab(panel, rootContainer, section, chapter) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const pdfMeta = chapter.ncertPdf || null;
+
+    if (!pdfMeta || !pdfMeta.uploadId) {
+      panel.innerHTML = `
+        <div class="card empty-state">
+          <span class="badge badge-sky">NCERT Book</span>
+          <h3>No NCERT Chapter PDF Uploaded Yet</h3>
+          <p class="small-note" style="max-width:460px;margin:8px auto 0;">
+            Ask Parent to upload the NCERT PDF for <strong>${esc(chapter.title)}</strong> from the Parent Portal. Once uploaded, you can read it right here.
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    const sizeMb = (Number(pdfMeta.fileSize || 0) / (1024 * 1024)).toFixed(2);
+    panel.innerHTML = `
+      <div class="stack">
+        <div class="card card-sky">
+          <div class="row-wrap" style="justify-content:space-between;gap:12px;">
+            <div>
+              <span class="badge badge-navy">NCERT Book PDF</span>
+              <h2 class="section-heading" style="margin:8px 0 4px;">${esc(pdfMeta.fileName || chapter.title + '.pdf')}</h2>
+              <p class="small-note" style="margin:0;">
+                Size: ${sizeMb} MB • Uploaded ${pdfMeta.uploadedAt ? new Date(pdfMeta.uploadedAt).toLocaleDateString() : 'by Parent'}
+              </p>
+            </div>
+            <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="ncert-reload-btn">Reload PDF</button>
+              <button type="button" class="btn btn-primary btn-sm" id="ncert-fullscreen-btn" disabled>Open Fullscreen Reader</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="ncert-viewer-host" class="card" style="padding:14px;">
+          <div class="empty-state" style="padding:28px 16px;">
+            <strong id="ncert-load-status">Loading NCERT Book PDF...</strong>
+            <p class="small-note" id="ncert-load-sub" style="margin:6px 0 0;">Checking offline cache...</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const host = panel.querySelector('#ncert-viewer-host');
+    const fullBtn = panel.querySelector('#ncert-fullscreen-btn');
+    const reloadBtn = panel.querySelector('#ncert-reload-btn');
+
+    async function loadPdf(forceNetwork = false) {
+      revokeActivePdfUrl();
+      if (fullBtn) fullBtn.disabled = true;
+      host.innerHTML = `
+        <div class="empty-state" style="padding:28px 16px;">
+          <strong id="ncert-load-status">Loading NCERT Book PDF...</strong>
+          <p class="small-note" id="ncert-load-sub" style="margin:6px 0 0;">Checking offline cache...</p>
+        </div>
+      `;
+
+      try {
+        let bytes = null;
+        if (!forceNetwork) {
+          const cached = await global.ARStorage.getChapterPdf(chapter.id);
+          if (cached && cached.uploadId === pdfMeta.uploadId && cached.bytes) {
+            bytes = cached.bytes instanceof Uint8Array ? cached.bytes : new Uint8Array(cached.bytes);
+          }
+        }
+
+        if (!bytes) {
+          if (!navigator.onLine) {
+            throw new Error('You are offline and this NCERT PDF is not cached yet. Connect once to download it.');
+          }
+          const totalChunks = Math.max(1, Number(pdfMeta.totalChunks) || 1);
+          const chunkArrays = [];
+          let totalLen = 0;
+
+          for (let idx = 0; idx < totalChunks; idx++) {
+            const subEl = host.querySelector('#ncert-load-sub');
+            if (subEl) subEl.textContent = `Downloading part ${idx + 1} of ${totalChunks}...`;
+            const res = await global.ARApi.fetchChapterPdfChunk(chapter.id, idx);
+            const arr = decodeBase64ToBytes(res.dataBase64);
+            chunkArrays.push(arr);
+            totalLen += arr.length;
+          }
+
+          bytes = new Uint8Array(totalLen);
+          let offset = 0;
+          for (const arr of chunkArrays) {
+            bytes.set(arr, offset);
+            offset += arr.length;
+          }
+
+          await global.ARStorage.saveChapterPdf(chapter.id, {
+            uploadId: pdfMeta.uploadId,
+            fileName: pdfMeta.fileName,
+            fileSize: pdfMeta.fileSize,
+            mimeType: pdfMeta.mimeType || 'application/pdf',
+            bytes
+          });
+        }
+
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        activePdfBlobUrl = URL.createObjectURL(blob);
+
+        host.innerHTML = `
+          <div class="ncert-pdf-wrap">
+            <iframe
+              class="ncert-pdf-frame"
+              src="${activePdfBlobUrl}#toolbar=1&navpanes=0&view=FitH"
+              title="NCERT Book PDF — ${esc(chapter.title)}"
+            ></iframe>
+          </div>
+          <p class="small-note" style="margin:10px 0 0;text-align:center;">
+            Saved offline on this device. On iPad/iPhone, tap <strong>Open Fullscreen Reader</strong> if you want full-page scrolling.
+          </p>
+        `;
+
+        if (fullBtn) {
+          fullBtn.disabled = false;
+          fullBtn.onclick = () => {
+            if (activePdfBlobUrl) window.open(activePdfBlobUrl, '_blank', 'noopener');
+          };
+        }
+      } catch (err) {
+        host.innerHTML = `
+          <div class="empty-state" style="padding:24px 16px;">
+            <h3>Could Not Load NCERT PDF</h3>
+            <p class="small-note">${esc(err && err.message ? err.message : 'Unable to open PDF.')}</p>
+          </div>
+        `;
+      }
+    }
+
+    reloadBtn?.addEventListener('click', () => loadPdf(true));
+    loadPdf(false);
   }
 
   function renderAiNotesTab(panel, rootContainer, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions) {
@@ -808,11 +1111,11 @@
             </button>
           </div>
           <div class="grid-3" style="gap:10px;">
-            <div class="stat-tile"><div class="stat-label">1. AI Notes</div><div class="stat-val">${chStat.aiNotesDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">2. Daily MCQ</div><div class="stat-val">${chStat.dailyMcqDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">3. Chapter Test</div><div class="stat-val">${chStat.chapterTestDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">4. Revision</div><div class="stat-val">${chStat.revisionDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">5. Vocabulary</div><div class="stat-val">${chStat.vocabDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">2. AI Notes</div><div class="stat-val">${chStat.aiNotesDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">3. Daily MCQ</div><div class="stat-val">${chStat.dailyMcqDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">4. Chapter Test</div><div class="stat-val">${chStat.chapterTestDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">5. Revision</div><div class="stat-val">${chStat.revisionDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">6. Vocabulary</div><div class="stat-val">${chStat.vocabDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">Accuracy</div><div class="stat-val">${chStat.attemptsCount > 0 ? chStat.accuracy + '%' : '—'}</div></div>
           </div>
         </div>

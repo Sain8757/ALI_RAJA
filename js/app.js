@@ -93,7 +93,7 @@
   }
 
   function getHistoryParams(route, params = {}) {
-    if (route === 'chapter') return { chapterId: params.chapterId, tab: params.tab || 'notes' };
+    if (route === 'chapter') return { chapterId: params.chapterId, tab: params.tab || 'video' };
     if (route === 'learn') return { subjectFilter: params.subjectFilter || 'all' };
     if (route === 'exam') return { autoResume: Boolean(params.autoResume) };
     if (route === 'results') return { reportId: params.reportId || null };
@@ -182,7 +182,7 @@
       } else if (route === 'learn') {
         await global.ARPractice.renderSubjectsAndChapters(main, { ...params, mode: 'learn' });
       } else if (route === 'chapter') {
-        await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'notes');
+        await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'video');
       } else if (route === 'practice') {
         if (params.customQuestions) {
           await global.ARPractice.startChapterPractice(main, 'custom', 'Mixed', params.customQuestions, params.customTitle, params.onReassessComplete);

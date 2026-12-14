@@ -15,6 +15,8 @@
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .exam-layout { grid-template-columns: 1fr; }
+  .yt-watch-shell { grid-template-columns: 1fr; }
+  .yt-playlist-panel { position: static; }
   .palette-card { position: static; }
   .palette-card.is-collapsed-mobile .palette-drawer-body { display: none; }
   .palette-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); max-height: 280px; }
@@ -78,6 +80,9 @@
   .history-controls + .status-pill + #btn-install-pwa { display: none; }
   .timetable-card { align-items: flex-start; flex-direction: column; padding: 15px; }
   .timetable-card .btn { width: 100%; }
+  .vocab-syn-ant-grid { grid-template-columns: 1fr; }
+  .difficulty-selector-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ncert-pdf-frame { height: 65vh; min-height: 360px; }
 }
 
 @media (min-width: 1025px) {
