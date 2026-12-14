@@ -1665,3 +1665,34 @@ body {
   font-size: 0.86rem;
   font-weight: 800;
 }
+
+.difficulty-selector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  width: min(420px, 100%);
+  padding: 4px;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  border-radius: 10px;
+  background: #EAF5F2;
+}
+
+.difficulty-option {
+  min-height: 42px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #536877;
+  font-size: 0.9rem;
+  font-weight: 800;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.difficulty-option:hover { color: var(--teal-700); }
+
+.difficulty-option.active {
+  border-color: rgba(15, 118, 110, 0.14);
+  background: #FFFFFF;
+  color: var(--teal-700);
+  box-shadow: 0 2px 6px rgba(15, 70, 65, 0.1), inset 0 1px #FFFFFF;
+}

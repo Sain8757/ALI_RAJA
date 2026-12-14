@@ -207,11 +207,15 @@ module.exports = withAuth(async function handler(req, res) {
       if (chapterIds.length === 0 || chapterIds.length > 20) {
         return sendError(res, 400, 'Select between 1 and 20 chapters.', 'INVALID_CHAPTER_SELECTION');
       }
+      const difficultyMode = String(body.difficultyMode || 'Moderate');
+      if (!['Easy', 'Moderate', 'Hard'].includes(difficultyMode)) {
+        return sendError(res, 400, 'Choose Easy, Moderate, or Hard mode.', 'INVALID_DIFFICULTY_MODE');
+      }
       const questionIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
         .map((id) => String(id || '').trim())
         .filter(Boolean))];
-      if (questionIds.length !== 100) {
-        return sendError(res, 400, 'Generate exactly 100 questions before preparing the exam.', 'INCOMPLETE_AI_PAPER');
+      if (questionIds.length !== 40) {
+        return sendError(res, 400, 'Generate exactly 40 questions before preparing the exam.', 'INCOMPLETE_AI_PAPER');
       }
 
       const chaptersById = await db.collection('chapters').find({ id: { $in: chapterIds } }).toArray();
@@ -231,12 +235,12 @@ module.exports = withAuth(async function handler(req, res) {
         return sendError(res, 400, 'Some generated questions are missing or do not belong to this student. Generate the paper again.', 'INVALID_AI_PAPER');
       }
 
-      const baseCount = Math.floor(100 / selectedChapters.length);
-      const remainder = 100 % selectedChapters.length;
+      const baseCount = Math.floor(40 / selectedChapters.length);
+      const remainder = 40 % selectedChapters.length;
       for (const [index, chapter] of selectedChapters.entries()) {
         const targetCount = baseCount + (index < remainder ? 1 : 0);
         const chapterQuestions = paperQuestions.filter((question) => question.chapterId === chapter.id);
-        const remainingQuotas = buildDifficultyQuotas(targetCount);
+        const remainingQuotas = buildDifficultyQuotas(targetCount, difficultyMode);
         for (const question of chapterQuestions) {
           const difficulty = question.difficulty === 'Difficult' ? 'Hard' : question.difficulty;
           if (!Object.prototype.hasOwnProperty.call(remainingQuotas, difficulty) || remainingQuotas[difficulty] <= 0) {
@@ -252,7 +256,7 @@ module.exports = withAuth(async function handler(req, res) {
       selectedQuestions = shuffleArray(paperQuestions);
       chapterIds = selectedChapters.map((chapter) => chapter.id);
       questionLimitSec = 70;
-      title = `Gemini AI Chapter Exam — ${selectedChapters.length} Selected`;
+      title = `Gemini AI ${difficultyMode} Exam — ${selectedChapters.length} Selected`;
     } else if (examType === 'daily_chapter' || examType === 'chapter_test') {
       if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
       const chapter = await db.collection('chapters').findOne({ id: chapterId });

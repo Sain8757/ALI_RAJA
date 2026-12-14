@@ -104,22 +104,13 @@
     return allocated;
   }
 
-  function buildSelectedExamDifficultyQuotas(questionCount) {
+  function buildSelectedExamDifficultyQuotas(questionCount, difficultyMode) {
     const total = Math.max(0, Math.floor(Number(questionCount) || 0));
-    const weights = { Easy: 40, Moderate: 40, Hard: 20 };
     const quotas = { Easy: 0, Moderate: 0, Hard: 0 };
-    const difficulties = Object.keys(weights);
-
-    for (let assigned = 0; assigned < total; assigned++) {
-      const nextPosition = assigned + 1;
-      const nextDifficulty = difficulties.reduce((best, difficulty) => {
-        const deficit = (nextPosition * weights[difficulty]) / 100 - quotas[difficulty];
-        const bestDeficit = (nextPosition * weights[best]) / 100 - quotas[best];
-        return deficit > bestDeficit ? difficulty : best;
-      }, difficulties[0]);
-      quotas[nextDifficulty]++;
+    if (!Object.prototype.hasOwnProperty.call(quotas, difficultyMode)) {
+      throw new Error('Choose Easy, Moderate, or Hard difficulty.');
     }
-
+    quotas[difficultyMode] = total;
     return quotas;
   }
 
@@ -235,7 +226,7 @@
     enterExamSimulator(container);
   }
 
-  async function launchSelectedChaptersExam(container, chapterIds, onProgress = () => {}) {
+  async function launchSelectedChaptersExam(container, chapterIds, difficultyMode, onProgress = () => {}) {
     if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
       throw new Error('Connect online and sign in to generate Gemini questions.');
     }
@@ -250,15 +241,16 @@
     const selectedChapters = chapterIds.map((chapterId) => chapters.find((chapter) => chapter.id === chapterId));
     if (selectedChapters.some((chapter) => !chapter)) throw new Error('One of the selected chapters could not be found.');
 
-    const baseCount = Math.floor(100 / selectedChapters.length);
-    const remainder = 100 % selectedChapters.length;
+    const questionCount = 40;
+    const baseCount = Math.floor(questionCount / selectedChapters.length);
+    const remainder = questionCount % selectedChapters.length;
     const questionIds = [];
     const generatedQuestions = [];
     let requestCount = 0;
 
     for (const [chapterIndex, chapter] of selectedChapters.entries()) {
       const targetCount = baseCount + (chapterIndex < remainder ? 1 : 0);
-      const remainingQuotas = buildSelectedExamDifficultyQuotas(targetCount);
+      const remainingQuotas = buildSelectedExamDifficultyQuotas(targetCount, difficultyMode);
       let stalledBatches = 0;
 
       while (Object.values(remainingQuotas).some((remaining) => remaining > 0)) {
@@ -317,14 +309,19 @@
       }
     }
 
-    if (generatedQuestions.length !== 100) {
-      throw new Error(`Gemini generated ${generatedQuestions.length} of 100 questions. No exam was started.`);
+    if (generatedQuestions.length !== questionCount) {
+      throw new Error(`Gemini generated ${generatedQuestions.length} of ${questionCount} questions. No exam was started.`);
     }
 
-    const response = await global.ARApi.prepareExam({ examType: 'selected_chapters', chapterIds, questionIds });
+    const response = await global.ARApi.prepareExam({
+      examType: 'selected_chapters',
+      chapterIds,
+      questionIds,
+      difficultyMode
+    });
     const prepared = response && response.exam;
-    if (!prepared || !Array.isArray(prepared.questions) || prepared.questions.length !== 100) {
-      throw new Error('Gemini did not return a complete 100-question paper. Please try again.');
+    if (!prepared || !Array.isArray(prepared.questions) || prepared.questions.length !== questionCount) {
+      throw new Error(`Gemini did not return a complete ${questionCount}-question paper. Please try again.`);
     }
     await global.ARStorage.mergeQuestions(prepared.questions);
 
@@ -333,6 +330,7 @@
       attemptId: prepared.attemptId,
       clientAttemptId: prepared.attemptId,
       examType: prepared.examType,
+      difficultyMode,
       chapterId: null,
       chapterIds: prepared.chapterIds || chapterIds,
       subjectId: null,

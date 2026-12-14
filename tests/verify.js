@@ -126,6 +126,9 @@ async function run() {
   assert.deepStrictEqual(buildDifficultyQuotas(100), { Easy: 40, Moderate: 40, Hard: 20 });
   assert.deepStrictEqual(buildDifficultyQuotas(5), { Easy: 2, Moderate: 2, Hard: 1 });
   assert.deepStrictEqual(buildDifficultyQuotas(0), { Easy: 0, Moderate: 0, Hard: 0 });
+  assert.deepStrictEqual(buildDifficultyQuotas(40, 'Easy'), { Easy: 40, Moderate: 0, Hard: 0 });
+  assert.deepStrictEqual(buildDifficultyQuotas(40, 'Moderate'), { Easy: 0, Moderate: 40, Hard: 0 });
+  assert.deepStrictEqual(buildDifficultyQuotas(40, 'Hard'), { Easy: 0, Moderate: 0, Hard: 40 });
   const samplePool = [];
   for (let i = 0; i < 40; i++) samplePool.push({ id: `e${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Easy', question: `E${i}?`, options: ['1', '2', '3', '4'], correctIndex: 0 });
   for (let i = 0; i < 40; i++) samplePool.push({ id: `m${i}`, subjectId: 'math-old', chapterId: 'math-old-01', difficulty: 'Moderate', question: `M${i}?`, options: ['1', '2', '3', '4'], correctIndex: 1 });

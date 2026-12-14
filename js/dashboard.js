@@ -154,7 +154,7 @@
           <div>
             <span class="badge badge-navy">Gemini AI • Class 8</span>
             <h2 class="action-card-title" style="margin-top:10px;">Selected-Chapter Exam</h2>
-            <p class="action-card-desc">Choose chapters for 100 fresh AI questions, 120 minutes total, and 70 seconds per question.</p>
+            <p class="action-card-desc">Choose chapters and a difficulty for a 40-question AI test.</p>
           </div>
           <button type="button" class="btn btn-primary" id="dash-open-ai-exam">Choose Chapters</button>
         </div>
@@ -166,9 +166,14 @@
             <div>
               <span class="badge badge-navy">Gemini AI • Class 8 level</span>
               <h2 class="section-heading" style="margin:10px 0 4px;">Choose Exam Chapters</h2>
-              <p class="small-note">100 questions • 120 minutes • 70 seconds per question. Select up to 20 chapters.</p>
+              <p class="small-note">40 questions • 120 minutes • 70 seconds per question. Select up to 20 chapters.</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" id="dash-close-ai-exam" aria-label="Close chapter selection">Close</button>
+          </div>
+          <div class="difficulty-selector" role="radiogroup" aria-label="Question difficulty" style="margin:14px 0;">
+            <button type="button" class="difficulty-option" data-ai-difficulty="Easy" aria-pressed="false">Easy</button>
+            <button type="button" class="difficulty-option active" data-ai-difficulty="Moderate" aria-pressed="true">Moderate</button>
+            <button type="button" class="difficulty-option" data-ai-difficulty="Hard" aria-pressed="false">Hard</button>
           </div>
           <div class="form-field" style="margin:14px 0;">
             <label class="form-label" for="dash-ai-chapter-search">Search chapters</label>
@@ -268,6 +273,7 @@
     const aiStartButton = container.querySelector('#dash-start-ai-exam');
     const aiCloseButton = container.querySelector('#dash-close-ai-exam');
     const aiExamError = container.querySelector('#dash-ai-exam-error');
+    let selectedAiDifficulty = 'Moderate';
     const updateAiSelection = () => {
       const selectedCount = aiChapterChecks.filter((checkbox) => checkbox.checked).length;
       aiSelectedCount.textContent = `${selectedCount} chapter${selectedCount === 1 ? '' : 's'} selected`;
@@ -276,6 +282,16 @@
 
     container.querySelector('#dash-open-ai-exam')?.addEventListener('click', () => aiExamDialog.showModal());
     container.querySelector('#dash-close-ai-exam')?.addEventListener('click', () => aiExamDialog.close());
+    container.querySelectorAll('[data-ai-difficulty]').forEach((button) => {
+      button.addEventListener('click', () => {
+        selectedAiDifficulty = button.getAttribute('data-ai-difficulty');
+        container.querySelectorAll('[data-ai-difficulty]').forEach((option) => {
+          const isSelected = option === button;
+          option.classList.toggle('active', isSelected);
+          option.setAttribute('aria-pressed', String(isSelected));
+        });
+      });
+    });
     container.querySelector('#dash-ai-chapter-search')?.addEventListener('input', (event) => {
       const term = event.target.value.trim().toLowerCase();
       container.querySelectorAll('[data-ai-chapter-label]').forEach((label) => {
@@ -310,10 +326,10 @@
       aiExamError.textContent = '';
       aiStartButton.disabled = true;
       aiCloseButton.disabled = true;
-      aiStartButton.textContent = 'Generating 0/100 questions...';
+      aiStartButton.textContent = 'Generating 0/40 questions...';
       try {
-        await global.ARExamination.launchSelectedChaptersExam(container, chapterIds, (progress) => {
-          aiStartButton.textContent = `Generating ${progress.generated}/100...`;
+        await global.ARExamination.launchSelectedChaptersExam(container, chapterIds, selectedAiDifficulty, (progress) => {
+          aiStartButton.textContent = `Generating ${progress.generated}/40...`;
           aiSelectedCount.textContent = `Chapter ${progress.chapterIndex}/${progress.chapterTotal}: ${progress.chapterName}`;
         });
       } catch (error) {
