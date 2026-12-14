@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.0.5';
+const CACHE_NAME = 'ali-raja-jmi-v3.0.7';
 
 const PRECACHE_ASSETS = [
   './',
@@ -22,11 +22,13 @@ const PRECACHE_ASSETS = [
   './js/daily.js',
   './js/parent.js',
   './js/profile.js',
+  './js/schedule.js',
   './js/app.js',
   './data/subjects.json',
   './data/questions.json',
   './assets/favicon.svg',
   './assets/logo.png',
+  './assets/daily-timetable.png',
   './assets/icon-180.png',
   './assets/icon-192.png',
   './assets/icon-512.png'

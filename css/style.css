@@ -1696,3 +1696,64 @@ body {
   color: var(--teal-700);
   box-shadow: 0 2px 6px rgba(15, 70, 65, 0.1), inset 0 1px #FFFFFF;
 }
+
+.timetable-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 20px;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  border-radius: 12px;
+  background: linear-gradient(120deg, #F0FAF7, #FFFFFF 68%, #FFF8EE);
+  box-shadow: 0 7px 18px rgba(24, 53, 65, 0.06), inset 0 1px #FFFFFF;
+}
+
+.schedule-slot-time {
+  display: inline-flex;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #E7F7F3;
+  color: var(--teal-700);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.schedule-completion {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-weight: 800;
+}
+
+.schedule-completion.is-complete {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.schedule-status-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 14px;
+  padding-left: 20px;
+}
+
+.schedule-status-list li { padding-left: 2px; }
+
+.schedule-timetable-link {
+  display: block;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--teal-700);
+  font-size: 0.88rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

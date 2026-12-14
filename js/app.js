@@ -341,6 +341,7 @@
     } else {
       await navigate('dashboard', {}, { replaceHistory: true });
     }
+    global.ARSchedule?.start();
   }
 
   async function bootstrap() {

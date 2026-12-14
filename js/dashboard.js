@@ -160,6 +160,15 @@
         </div>
       </section>
 
+      <section class="timetable-card" style="margin-bottom:20px;">
+        <div>
+          <span class="badge badge-navy">Mon-Sat + Sunday plan</span>
+          <h2 class="action-card-title" style="margin-top:8px;">Daily study timetable</h2>
+          <p class="action-card-desc">Get a chapter reminder at study time, a break reminder, and a daily completion check.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="dash-view-timetable">View full timetable</button>
+      </section>
+
       <dialog id="dash-ai-exam-dialog" style="width:min(760px, calc(100% - 24px));max-height:88vh;padding:0;border:1px solid var(--border-light);border-radius:8px;color:var(--text-primary);">
         <div class="card" style="margin:0;max-height:88vh;overflow:auto;">
           <div class="row-wrap" style="justify-content:space-between;align-items:flex-start;gap:12px;">
@@ -265,6 +274,9 @@
 
     container.querySelector('#dash-vocab-btn')?.addEventListener('click', () => {
       global.ARApp.navigate('vocab');
+    });
+    container.querySelector('#dash-view-timetable')?.addEventListener('click', () => {
+      global.ARSchedule.openTimetable();
     });
 
     const aiExamDialog = container.querySelector('#dash-ai-exam-dialog');

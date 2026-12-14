@@ -76,6 +76,8 @@
   .subject-book-info > strong { font-size: 0.98rem; }
   .subject-book-meta { font-size: 0.78rem; }
   .history-controls + .status-pill + #btn-install-pwa { display: none; }
+  .timetable-card { align-items: flex-start; flex-direction: column; padding: 15px; }
+  .timetable-card .btn { width: 100%; }
 }
 
 @media (min-width: 1025px) {
