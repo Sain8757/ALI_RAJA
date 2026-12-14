@@ -154,7 +154,7 @@
           <div>
             <span class="badge badge-navy">Gemini AI • Class 8</span>
             <h2 class="action-card-title" style="margin-top:10px;">Selected-Chapter Exam</h2>
-            <p class="action-card-desc">Choose chapters and a difficulty for a 40-question AI test.</p>
+            <p class="action-card-desc">Choose chapters and a difficulty for a 25-question AI test.</p>
           </div>
           <button type="button" class="btn btn-primary" id="dash-open-ai-exam">Choose Chapters</button>
         </div>
@@ -166,7 +166,7 @@
             <div>
               <span class="badge badge-navy">Gemini AI • Class 8 level</span>
               <h2 class="section-heading" style="margin:10px 0 4px;">Choose Exam Chapters</h2>
-              <p class="small-note">40 questions • 120 minutes • 70 seconds per question. Select up to 20 chapters.</p>
+              <p class="small-note">25 questions • 120 minutes • 70 seconds per question. Select up to 20 chapters.</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" id="dash-close-ai-exam" aria-label="Close chapter selection">Close</button>
           </div>
@@ -326,10 +326,10 @@
       aiExamError.textContent = '';
       aiStartButton.disabled = true;
       aiCloseButton.disabled = true;
-      aiStartButton.textContent = 'Generating 0/40 questions...';
+      aiStartButton.textContent = 'Generating 0/25 questions...';
       try {
         await global.ARExamination.launchSelectedChaptersExam(container, chapterIds, selectedAiDifficulty, (progress) => {
-          aiStartButton.textContent = `Generating ${progress.generated}/40...`;
+          aiStartButton.textContent = `Generating ${progress.generated}/25...`;
           aiSelectedCount.textContent = `Chapter ${progress.chapterIndex}/${progress.chapterTotal}: ${progress.chapterName}`;
         });
       } catch (error) {

@@ -241,7 +241,7 @@
     const selectedChapters = chapterIds.map((chapterId) => chapters.find((chapter) => chapter.id === chapterId));
     if (selectedChapters.some((chapter) => !chapter)) throw new Error('One of the selected chapters could not be found.');
 
-    const questionCount = 40;
+    const questionCount = 25;
     const baseCount = Math.floor(questionCount / selectedChapters.length);
     const remainder = questionCount % selectedChapters.length;
     const questionIds = [];

@@ -214,8 +214,8 @@ module.exports = withAuth(async function handler(req, res) {
       const questionIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
         .map((id) => String(id || '').trim())
         .filter(Boolean))];
-      if (questionIds.length !== 40) {
-        return sendError(res, 400, 'Generate exactly 40 questions before preparing the exam.', 'INCOMPLETE_AI_PAPER');
+      if (questionIds.length !== 25) {
+        return sendError(res, 400, 'Generate exactly 25 questions before preparing the exam.', 'INCOMPLETE_AI_PAPER');
       }
 
       const chaptersById = await db.collection('chapters').find({ id: { $in: chapterIds } }).toArray();
@@ -231,12 +231,12 @@ module.exports = withAuth(async function handler(req, res) {
         isAIGenerated: true,
         verified: true
       }).toArray();
-      if (paperQuestions.length !== 100) {
+      if (paperQuestions.length !== 25) {
         return sendError(res, 400, 'Some generated questions are missing or do not belong to this student. Generate the paper again.', 'INVALID_AI_PAPER');
       }
 
-      const baseCount = Math.floor(40 / selectedChapters.length);
-      const remainder = 40 % selectedChapters.length;
+      const baseCount = Math.floor(25 / selectedChapters.length);
+      const remainder = 25 % selectedChapters.length;
       for (const [index, chapter] of selectedChapters.entries()) {
         const targetCount = baseCount + (index < remainder ? 1 : 0);
         const chapterQuestions = paperQuestions.filter((question) => question.chapterId === chapter.id);
