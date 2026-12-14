@@ -193,6 +193,7 @@
               </details>
             `).join('')}
           </div>
+          <div id="dash-ai-exam-error" class="notice-banner is-warning hidden" role="alert" style="margin-top:12px;"></div>
           <div class="row-wrap" style="justify-content:flex-end;margin-top:16px;">
             <button type="button" class="btn btn-primary btn-lg" id="dash-start-ai-exam" disabled>Generate Paper &amp; Start</button>
           </div>
@@ -265,6 +266,8 @@
     const aiChapterChecks = [...container.querySelectorAll('[data-ai-chapter]')];
     const aiSelectedCount = container.querySelector('#dash-ai-selected-count');
     const aiStartButton = container.querySelector('#dash-start-ai-exam');
+    const aiCloseButton = container.querySelector('#dash-close-ai-exam');
+    const aiExamError = container.querySelector('#dash-ai-exam-error');
     const updateAiSelection = () => {
       const selectedCount = aiChapterChecks.filter((checkbox) => checkbox.checked).length;
       aiSelectedCount.textContent = `${selectedCount} chapter${selectedCount === 1 ? '' : 's'} selected`;
@@ -303,16 +306,23 @@
         return;
       }
       const chapterIds = aiChapterChecks.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
+      aiExamError.classList.add('hidden');
+      aiExamError.textContent = '';
       aiStartButton.disabled = true;
-      aiStartButton.textContent = 'Generating 100 questions...';
+      aiCloseButton.disabled = true;
+      aiStartButton.textContent = 'Generating 0/100 questions...';
       try {
-        aiExamDialog.close();
-        await global.ARExamination.launchSelectedChaptersExam(container, chapterIds);
+        await global.ARExamination.launchSelectedChaptersExam(container, chapterIds, (progress) => {
+          aiStartButton.textContent = `Generating ${progress.generated}/100...`;
+          aiSelectedCount.textContent = `Chapter ${progress.chapterIndex}/${progress.chapterTotal}: ${progress.chapterName}`;
+        });
       } catch (error) {
-        aiExamDialog.showModal();
+        aiExamError.textContent = error.message || 'Could not generate the exam paper.';
+        aiExamError.classList.remove('hidden');
         global.ARApp.showToast(error.message || 'Could not generate the exam paper.', 'error');
         updateAiSelection();
       } finally {
+        aiCloseButton.disabled = false;
         aiStartButton.textContent = 'Generate Paper & Start';
       }
     });

@@ -2,11 +2,9 @@
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { getOptionalEnv } = require('../lib/env');
-const { checkAiRateLimit } = require('../lib/security');
 const {
   shuffleArray,
   buildProceduralMathVariants,
-  buildDifficultyBatchQuotas,
   buildDifficultyQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam,
@@ -209,8 +207,11 @@ module.exports = withAuth(async function handler(req, res) {
       if (chapterIds.length === 0 || chapterIds.length > 20) {
         return sendError(res, 400, 'Select between 1 and 20 chapters.', 'INVALID_CHAPTER_SELECTION');
       }
-      if (!hasGemini) {
-        return sendError(res, 503, 'Gemini AI is not configured for this deployment.', 'AI_UNAVAILABLE');
+      const questionIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean))];
+      if (questionIds.length !== 100) {
+        return sendError(res, 400, 'Generate exactly 100 questions before preparing the exam.', 'INCOMPLETE_AI_PAPER');
       }
 
       const chaptersById = await db.collection('chapters').find({ id: { $in: chapterIds } }).toArray();
@@ -219,97 +220,36 @@ module.exports = withAuth(async function handler(req, res) {
       }
       const chapterOrder = new Map(chapterIds.map((id, index) => [id, index]));
       const selectedChapters = chaptersById.sort((a, b) => chapterOrder.get(a.id) - chapterOrder.get(b.id));
-      const sections = await db.collection('subjects')
-        .find({ id: { $in: [...new Set(selectedChapters.map((chapter) => chapter.subjectId))] } })
-        .toArray();
-      const sectionsById = new Map(sections.map((section) => [section.id, section]));
-      const limitCheck = await checkAiRateLimit(db, user.userId, 45);
-      if (!limitCheck.allowed) {
-        return sendError(res, 429, 'Hourly AI generation limit reached. Try this exam later.', 'AI_RATE_LIMITED');
+      const paperQuestions = await db.collection('questions').find({
+        id: { $in: questionIds },
+        chapterId: { $in: chapterIds },
+        createdBy: user.userId,
+        isAIGenerated: true,
+        verified: true
+      }).toArray();
+      if (paperQuestions.length !== 100) {
+        return sendError(res, 400, 'Some generated questions are missing or do not belong to this student. Generate the paper again.', 'INVALID_AI_PAPER');
       }
 
-      const generatedQuestions = [];
       const baseCount = Math.floor(100 / selectedChapters.length);
       const remainder = 100 % selectedChapters.length;
-      try {
-        for (const [index, chapter] of selectedChapters.entries()) {
-          const section = sectionsById.get(chapter.subjectId);
-          if (!section) return sendError(res, 400, 'A selected chapter has no syllabus section.', 'INVALID_CHAPTER_SELECTION');
-          const targetCount = baseCount + (index < remainder ? 1 : 0);
-          const existing = await db.collection('questions').find(
-            { chapterId: chapter.id },
-            { projection: { question: 1 } }
-          ).toArray();
-          const avoidQuestions = existing.map((question) => question.question).filter(Boolean);
-          let chapterQuestions = [];
-          const remainingQuotas = buildDifficultyQuotas(targetCount);
-          let stalledBatches = 0;
-
-          while (Object.values(remainingQuotas).some((remaining) => remaining > 0)) {
-            const batchLimit = await checkAiRateLimit(db, user.userId, 45);
-            if (!batchLimit.allowed) {
-              return sendError(res, 429, 'Hourly AI generation limit reached before the paper was complete.', 'AI_RATE_LIMITED');
-            }
-            const remainingCount = Object.values(remainingQuotas).reduce((sum, remaining) => sum + remaining, 0);
-            const batchCount = Math.min(25, remainingCount);
-            const batchDistribution = buildDifficultyBatchQuotas(remainingQuotas, batchCount);
-            const batch = await generateChapterMcqs({
-              db,
-              userId: user.userId,
-              role: user.role,
-              section,
-              chapter,
-              count: batchCount,
-              distribution: batchDistribution,
-              avoidQuestions
-            });
-
-            const questionsBeforeBatch = chapterQuestions.length;
-            for (const question of batch) {
-              if (question.question) avoidQuestions.push(question.question);
-              const difficulty = question.difficulty === 'Difficult' ? 'Hard' : question.difficulty;
-              if (remainingQuotas[difficulty] > 0) {
-                chapterQuestions.push(question);
-                remainingQuotas[difficulty]--;
-              }
-            }
-
-            if (chapterQuestions.length === questionsBeforeBatch) {
-              stalledBatches++;
-              if (stalledBatches >= 3) break;
-            } else {
-              stalledBatches = 0;
-            }
+      for (const [index, chapter] of selectedChapters.entries()) {
+        const targetCount = baseCount + (index < remainder ? 1 : 0);
+        const chapterQuestions = paperQuestions.filter((question) => question.chapterId === chapter.id);
+        const remainingQuotas = buildDifficultyQuotas(targetCount);
+        for (const question of chapterQuestions) {
+          const difficulty = question.difficulty === 'Difficult' ? 'Hard' : question.difficulty;
+          if (!Object.prototype.hasOwnProperty.call(remainingQuotas, difficulty) || remainingQuotas[difficulty] <= 0) {
+            return sendError(res, 400, `The generated paper has an invalid difficulty mix for ${chapter.title}. Generate it again.`, 'INVALID_AI_PAPER');
           }
-
-          if (chapterQuestions.length < targetCount) {
-            const counts = buildDifficultyQuotas(targetCount);
-            const missing = Object.entries(remainingQuotas)
-              .filter(([, count]) => count > 0)
-              .map(([difficulty, count]) => `${count} ${difficulty}`)
-              .join(', ');
-            console.error('[Selected Chapter Exam] Incomplete Gemini chapter paper', {
-              chapterId: chapter.id,
-              requested: targetCount,
-              generated: chapterQuestions.length,
-              targetDifficultyCounts: counts,
-              missing
-            });
-            return sendError(res, 502, `Gemini generated ${chapterQuestions.length} of ${targetCount} questions for ${chapter.title}. Missing: ${missing || 'questions'}. No exam was started; please try again.`, 'INCOMPLETE_AI_PAPER');
-          }
-          generatedQuestions.push(...chapterQuestions.slice(0, targetCount));
+          remainingQuotas[difficulty]--;
         }
-      } catch (err) {
-        console.error('[Selected Chapter Exam] Gemini generation failed', err);
-        const detail = String(err && err.message ? err.message : 'Gemini request failed').slice(0, 180);
-        return sendError(res, 502, `Gemini generation failed: ${detail}. No exam was started; please try again.`, 'AI_GENERATION_FAILED');
+        if (Object.values(remainingQuotas).some((count) => count !== 0)) {
+          return sendError(res, 400, `The generated paper is incomplete for ${chapter.title}. Generate it again.`, 'INVALID_AI_PAPER');
+        }
       }
 
-      if (generatedQuestions.length < 100) {
-        return sendError(res, 502, `Gemini generated ${generatedQuestions.length} of 100 questions. No exam was started; please try again.`, 'INCOMPLETE_AI_PAPER');
-      }
-
-      selectedQuestions = selectQuestionsWithDistribution(generatedQuestions, 100, null, new Set());
+      selectedQuestions = shuffleArray(paperQuestions);
       chapterIds = selectedChapters.map((chapter) => chapter.id);
       questionLimitSec = 70;
       title = `Gemini AI Chapter Exam — ${selectedChapters.length} Selected`;
