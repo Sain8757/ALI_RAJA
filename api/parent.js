@@ -4,6 +4,7 @@ const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { hashPassword, generateOpaqueToken } = require('../lib/security');
 const { validatePasswordStrength, validateChapterVideosInput, validateCoverImageDataUrl } = require('../lib/validation');
 const { parseApiKeysInput, buildPublicGeminiKeySummary, testParentGeminiKeys } = require('../lib/gemini');
+const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 
 function todayKey(date = new Date()) {
@@ -194,6 +195,65 @@ module.exports = withAuth(async function handler(req, res) {
       { $set: { youtubeVideos: check.videos, updatedAt: now } }
     );
     return sendJson(res, 200, { ok: true, chapterId, youtubeVideos: check.videos });
+  }
+
+  if (action === 'autofill_chapter_videos') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+    const subject = await db.collection('subjects').findOne({ id: chapter.subjectId });
+
+    const candidates = await findBestChapterVideos(chapter.title, subject?.name || '', 3);
+    const check = validateChapterVideosInput(candidates);
+    if (!check.valid || check.videos.length === 0) {
+      return sendError(res, 404, 'Could not find embeddable YouTube One-Shot videos for this chapter right now.', 'YOUTUBE_NOT_FOUND');
+    }
+    if (body.save) {
+      await db.collection('chapters').updateOne(
+        { id: chapterId },
+        { $set: { youtubeVideos: check.videos, updatedAt: now } }
+      );
+    }
+    return sendJson(res, 200, { ok: true, chapterId, videos: check.videos, details: candidates });
+  }
+
+  if (action === 'autofill_batch_videos') {
+    const chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean))].slice(0, 4);
+    if (chapterIds.length === 0) {
+      return sendError(res, 400, 'Provide at least 1 chapterId.', 'BAD_REQUEST');
+    }
+
+    const [chapters, subjects] = await Promise.all([
+      db.collection('chapters').find({ id: { $in: chapterIds } }).toArray(),
+      db.collection('subjects').find({}).toArray()
+    ]);
+    const subMap = new Map(subjects.map((s) => [s.id, s.name]));
+
+    const results = await Promise.all(chapters.map(async (ch) => {
+      try {
+        const candidates = await findBestChapterVideos(ch.title, subMap.get(ch.subjectId) || '', 3);
+        const check = validateChapterVideosInput(candidates);
+        if (!check.valid || check.videos.length === 0) {
+          return { chapterId: ch.id, ok: false, count: 0 };
+        }
+        await db.collection('chapters').updateOne(
+          { id: ch.id },
+          { $set: { youtubeVideos: check.videos, updatedAt: now } }
+        );
+        return { chapterId: ch.id, ok: true, count: check.videos.length };
+      } catch (_err) {
+        return { chapterId: ch.id, ok: false, count: 0 };
+      }
+    }));
+
+    return sendJson(res, 200, {
+      ok: true,
+      updatedCount: results.filter((r) => r.ok).length,
+      results
+    });
   }
 
   if (action === 'upload_chapter_pdf_chunk') {

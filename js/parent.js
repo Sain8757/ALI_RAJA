@@ -291,10 +291,13 @@
 
         <div class="grid-2" style="align-items:start;">
           <form id="par-videos-form" class="card card-sky stack" style="gap:10px;">
-            <div class="row-wrap" style="justify-content:space-between;">
+            <div class="row-wrap" style="justify-content:space-between;gap:8px;">
               <strong style="color:var(--navy-900);">YouTube Videos (Max 3)</strong>
               <span class="badge badge-navy" id="par-vid-count-badge">0 / 3</span>
             </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="par-yt-autofill-one" ${!navigator.onLine ? 'disabled' : ''}>
+              Auto-Find Best 3 JMI/AMU 1-Shot Videos
+            </button>
             ${[0, 1, 2].map((slot) => `
               <div class="card card-compact stack" style="gap:6px;background:var(--white);">
                 <div class="small-note" style="font-weight:700;color:var(--navy-900);">Video #${slot + 1}</div>
@@ -347,7 +350,19 @@
               Both Ready: <strong>${allChapterEntries.filter((c) => c.ncertPdf && c.ncertPdf.uploadId && Array.isArray(c.youtubeVideos) && c.youtubeVideos.length > 0).length}/${allChapterEntries.length}</strong>
             </p>
           </div>
-          <input id="par-chk-search" type="search" class="input" style="max-width:240px;" placeholder="Filter chapters...">
+          <div class="row-wrap" style="gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="par-yt-autofill-all" ${!navigator.onLine ? 'disabled' : ''}>
+              Auto-Fill Best 3 JMI/AMU Videos (Missing Chapters)
+            </button>
+            <input id="par-chk-search" type="search" class="input" style="max-width:220px;" placeholder="Filter chapters...">
+          </div>
+        </div>
+        <div id="par-yt-bulk-wrap" class="card card-compact card-sky hidden" style="margin-bottom:12px;">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:6px;">
+            <span class="small-note" id="par-yt-bulk-text" style="font-weight:700;color:var(--navy-900);">Searching best JMI/AMU 1-Shot YouTube videos...</span>
+            <button type="button" class="btn btn-danger btn-sm" id="par-yt-bulk-stop">Stop</button>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="par-yt-bulk-bar" style="width:0%;"></div></div>
         </div>
         <div class="row-wrap" style="gap:6px;margin-bottom:12px;">
           <button type="button" class="filter-chip active" data-chk-filter="all">All (${allChapterEntries.length})</button>
@@ -753,6 +768,69 @@
           container.querySelector('#par-media-manager')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       });
+    });
+
+    container.querySelector('#par-yt-autofill-one')?.addEventListener('click', async () => {
+      const chapterId = mediaChapterSelect?.value;
+      if (!chapterId) return;
+      const btn = container.querySelector('#par-yt-autofill-one');
+      btn.disabled = true;
+      btn.textContent = 'Finding top 3 JMI/AMU 1-Shot videos...';
+      try {
+        const res = await global.ARApi.parentAction('autofill_chapter_videos', { chapterId, save: true });
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast(`Added ${(res.videos || []).length} best 1-Shot video(s)! Aap kisi ko bhi edit kar sakte hain.`, 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not auto-find YouTube videos.', 'danger');
+        btn.disabled = !navigator.onLine;
+        btn.textContent = 'Auto-Find Best 3 JMI/AMU 1-Shot Videos';
+      }
+    });
+
+    container.querySelector('#par-yt-autofill-all')?.addEventListener('click', async () => {
+      const targetChapters = allChapterEntries.filter((c) => !Array.isArray(c.youtubeVideos) || c.youtubeVideos.length < 3);
+      if (targetChapters.length === 0) {
+        global.ARApp.showToast('All 110 chapters already have 3 videos!', 'success');
+        return;
+      }
+      const startBtn = container.querySelector('#par-yt-autofill-all');
+      const wrap = container.querySelector('#par-yt-bulk-wrap');
+      const txt = container.querySelector('#par-yt-bulk-text');
+      const bar = container.querySelector('#par-yt-bulk-bar');
+      const stopBtn = container.querySelector('#par-yt-bulk-stop');
+      let stopRequested = false;
+
+      if (startBtn) startBtn.disabled = true;
+      wrap?.classList.remove('hidden');
+      stopBtn?.addEventListener('click', () => {
+        stopRequested = true;
+        if (txt) txt.textContent = 'Stopping after current batch...';
+      }, { once: true });
+
+      let processed = 0;
+      let updatedChapters = 0;
+      try {
+        for (let i = 0; i < targetChapters.length; i += 3) {
+          if (stopRequested) break;
+          const batch = targetChapters.slice(i, i + 3);
+          if (txt) {
+            txt.textContent = `Finding JMI/AMU 1-Shot videos: ${processed}/${targetChapters.length} (${batch[0].title})...`;
+          }
+          const res = await global.ARApi.parentAction('autofill_batch_videos', {
+            chapterIds: batch.map((c) => c.id)
+          });
+          processed += batch.length;
+          updatedChapters += Number(res.updatedCount || 0);
+          if (bar) bar.style.width = `${Math.round((processed / targetChapters.length) * 100)}%`;
+        }
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast(`Auto-filled best 1-Shot videos for ${updatedChapters} chapter(s)!`, updatedChapters > 0 ? 'success' : 'warning');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Auto-fill paused due to network error.', 'danger');
+        if (startBtn) startBtn.disabled = !navigator.onLine;
+      }
     });
 
     container.querySelector('#par-videos-form')?.addEventListener('submit', async (e) => {

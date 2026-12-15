@@ -46,6 +46,11 @@ const {
   lookupDictionaryWord,
   generatePyqPaperMcqs
 } = require('../lib/gemini');
+const {
+  parseCompactViews,
+  parseDurationSeconds,
+  scoreVideoCandidate
+} = require('../lib/youtubeSearch');
 
 async function run() {
   console.log('1. Verifying Master Syllabus (10 sections, 110 learning units) & Question Bank...');
@@ -256,6 +261,25 @@ async function run() {
     badPyqErr = err;
   }
   assert(badPyqErr && badPyqErr.code === 'INVALID_PYQ_YEAR', 'Expected INVALID_PYQ_YEAR for year < 2016');
+
+  assert.strictEqual(parseCompactViews('1.2M views'), 1200000);
+  assert.strictEqual(parseCompactViews('450K views'), 450000);
+  assert.strictEqual(parseDurationSeconds('1:15:30'), 4530);
+  assert.strictEqual(parseDurationSeconds('42:10'), 2530);
+  const jmiScore = scoreVideoCandidate({
+    title: 'Rational Numbers One Shot Complete Chapter | AMU & JMI Class 9 Entrance',
+    channel: 'Education Adda',
+    views: 250000,
+    durationSec: 3600
+  }, 'Chapter 1: Rational Numbers', 'Mathematics - Old NCERT');
+  const shortScore = scoreVideoCandidate({
+    title: 'Rational Numbers #shorts',
+    channel: 'Random',
+    views: 500000,
+    durationSec: 45
+  }, 'Chapter 1: Rational Numbers', 'Mathematics - Old NCERT');
+  assert(jmiScore > 100, 'Expected JMI/AMU one-shot lecture to score strongly');
+  assert(shortScore < 0, 'Expected short clip to be excluded');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {
