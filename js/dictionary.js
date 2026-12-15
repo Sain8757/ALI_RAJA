@@ -51,10 +51,8 @@
           </div>
           <div class="row-wrap" style="gap:6px;">
             ${speechReady ? `
-              <button type="button" class="btn btn-secondary btn-sm" data-dict-speak="${esc(entry.word)}" data-dict-lang="en-IN">&#128266; English</button>
-              ${entry.hindiMeaning || entry.hindiDefinition ? `
-                <button type="button" class="btn btn-secondary btn-sm" data-dict-speak="${esc(`${entry.hindiMeaning || ''}. ${entry.hindiDefinition || ''}`)}" data-dict-lang="hi-IN">&#128266; Hindi</button>
-              ` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" data-dict-speak="${esc(entry.word)}" data-dict-lang="en-IN">&#128266; Word</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-dict-speak-slow-bilingual="1">&#128266; Slow Eng + Hindi</button>
             ` : ''}
             ${options.showSave !== false ? `
               <button type="button" class="btn btn-primary btn-sm" data-dict-save-wb="${esc(entry.word)}">+ Save Word</button>
@@ -121,7 +119,16 @@
         btn.addEventListener('click', () => {
           const text = btn.getAttribute('data-dict-speak');
           const lang = btn.getAttribute('data-dict-lang') || 'en-IN';
-          global.ARSpeech?.speak(text, lang);
+          global.ARSpeech?.speak(text, lang, 0.78);
+        });
+      });
+
+      scope.querySelectorAll('[data-dict-speak-slow-bilingual]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!liveResult) return;
+          const eng = `${liveResult.word}. ${liveResult.englishMeaning || ''}`;
+          const hin = `${liveResult.hindiMeaning || ''}. ${liveResult.hindiDefinition || ''}`;
+          global.ARSpeech?.speakBilingual(eng, hin);
         });
       });
 

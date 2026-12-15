@@ -1091,6 +1091,24 @@ body.exam-mode-active .main-content {
 .dialog-body { color: var(--text-secondary); font-size: 0.96rem; max-height: 68vh; overflow-y: auto; }
 .dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
+.app-dialog.is-reader-wide {
+  max-width: min(1140px, calc(100vw - 20px));
+  width: 100%;
+}
+
+.app-dialog.is-reader-wide .dialog-surface {
+  padding: 16px 20px;
+}
+
+.app-dialog.is-reader-wide .dialog-body {
+  max-height: 79vh;
+}
+
+.app-dialog.is-reader-wide .ncert-pdf-frame {
+  height: 73vh;
+  min-height: 520px;
+}
+
 .toast-region {
   position: fixed;
   right: max(16px, var(--safe-right));
@@ -1979,9 +1997,13 @@ body {
 .ncert-pdf-frame {
   display: block;
   width: 100%;
-  height: min(76vh, 860px);
-  min-height: 460px;
+  height: min(82vh, 920px);
+  min-height: 560px;
   border: 0;
+}
+
+.ncert-pdf-frame-wrap:fullscreen .ncert-pdf-frame {
+  height: 100vh !important;
 }
 
 /* ---------------- Vocabulary 4 Meanings, Synonyms, Antonyms & NCERT Line ---------------- */

@@ -376,7 +376,10 @@
     });
     container.querySelector('#dash-wod-speak')?.addEventListener('click', () => {
       if (wod && global.ARSpeech) {
-        global.ARSpeech.speak(`${wod.word}. ${wod.englishMeaning || ''}`, 'en-IN');
+        global.ARSpeech.speakBilingual(
+          `${wod.word}. ${wod.englishMeaning || ''}`,
+          `${wod.hindiMeaning || ''}. ${wod.hindiDefinition || ''}`
+        );
       }
     });
     container.querySelectorAll('[data-open-assigned]').forEach((btn) => {

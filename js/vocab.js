@@ -156,7 +156,10 @@
     ]);
 
     global.document.getElementById('vpop-speak-btn')?.addEventListener('click', () => {
-      global.ARSpeech?.speak(`${word.word}. ${word.englishMeaning || ''}`, 'en-IN');
+      global.ARSpeech?.speakBilingual(
+        `${word.word}. ${word.englishMeaning || ''}`,
+        `${word.hindiMeaning || ''}. ${word.hindiDefinition || ''}`
+      );
     });
 
     global.document.getElementById('vpop-save-btn')?.addEventListener('click', async () => {
@@ -371,7 +374,12 @@
       panel.querySelectorAll('[data-vocab-speak]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const w = words.find((item) => item.wordId === btn.getAttribute('data-vocab-speak'));
-          if (w) global.ARSpeech?.speak(`${w.word}. ${w.englishMeaning || ''}`, 'en-IN');
+          if (w) {
+            global.ARSpeech?.speakBilingual(
+              `${w.word}. ${w.englishMeaning || ''}`,
+              `${w.hindiMeaning || ''}. ${w.hindiDefinition || ''}`
+            );
+          }
         });
       });
 
@@ -630,7 +638,12 @@
       container.querySelectorAll('[data-vocab-speak]').forEach((b) => {
         b.addEventListener('click', () => {
           const w = words.find((item) => item.wordId === b.getAttribute('data-vocab-speak'));
-          if (w) global.ARSpeech?.speak(`${w.word}. ${w.englishMeaning || ''}`, 'en-IN');
+          if (w) {
+            global.ARSpeech?.speakBilingual(
+              `${w.word}. ${w.englishMeaning || ''}`,
+              `${w.hindiMeaning || ''}. ${w.hindiDefinition || ''}`
+            );
+          }
         });
       });
     }

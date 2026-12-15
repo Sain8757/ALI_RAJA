@@ -38,16 +38,18 @@
   function closeDialog() {
     const dlg = document.getElementById('app-dialog');
     if (!dlg) return;
+    dlg.classList.remove('is-reader-wide');
     if (typeof dlg.close === 'function' && dlg.open) dlg.close();
     else dlg.removeAttribute('open');
   }
 
-  function openCustomDialog(title, bodyHtml, buttons = []) {
+  function openCustomDialog(title, bodyHtml, buttons = [], options = {}) {
     const dlg = document.getElementById('app-dialog');
     const titleEl = document.getElementById('dialog-title');
     const bodyEl = document.getElementById('dialog-body');
     const footerEl = document.getElementById('dialog-footer');
 
+    dlg.classList.toggle('is-reader-wide', Boolean(options && options.wide));
     titleEl.textContent = title;
     bodyEl.innerHTML = bodyHtml;
     footerEl.innerHTML = '';
@@ -435,6 +437,64 @@
     if (splash) splash.classList.add('is-hidden');
   }
 
+  let cachedSpeechVoices = [];
+  if (typeof global.speechSynthesis !== 'undefined') {
+    const refreshVoices = () => {
+      try {
+        cachedSpeechVoices = global.speechSynthesis.getVoices() || [];
+      } catch (_err) {
+        cachedSpeechVoices = [];
+      }
+    };
+    refreshVoices();
+    if (typeof global.speechSynthesis.addEventListener === 'function') {
+      global.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+    }
+  }
+
+  function pickIndianVoice(lang = 'en-IN') {
+    const voices = cachedSpeechVoices.length > 0
+      ? cachedSpeechVoices
+      : (typeof global.speechSynthesis !== 'undefined' ? (global.speechSynthesis.getVoices() || []) : []);
+    if (!voices.length) return null;
+
+    const wantHindi = String(lang || '').toLowerCase().startsWith('hi');
+    if (wantHindi) {
+      return voices.find((v) => /^hi[-_]in$/i.test(v.lang))
+        || voices.find((v) => /^hi/i.test(v.lang))
+        || voices.find((v) => /lekha|swara|madhur|kalpana|heera|hemant|hindi/i.test(v.name))
+        || null;
+    }
+
+    // Strongly prefer Indian English (en-IN) voices over US/UK voices
+    const enInVoices = voices.filter((v) => /^en[-_]in$/i.test(v.lang));
+    if (enInVoices.length > 0) {
+      return enInVoices.find((v) => /rishi|veena|neerja|prabhat|heera|ravi|isha|google/i.test(v.name)) || enInVoices[0];
+    }
+    return voices.find((v) => /rishi|veena|neerja|prabhat|heera|ravi|isha|sangeeta|neel|india/i.test(v.name))
+      || voices.find((v) => /^en[-_]gb$/i.test(v.lang))
+      || voices.find((v) => /^en/i.test(v.lang))
+      || null;
+  }
+
+  function buildUtterance(text, lang = 'en-IN', customRate = null) {
+    const clean = String(text || '').trim().slice(0, 3500);
+    const isHindi = String(lang || '').toLowerCase().startsWith('hi');
+    const resolvedLang = isHindi ? 'hi-IN' : 'en-IN';
+    const utter = new global.SpeechSynthesisUtterance(clean);
+    utter.lang = resolvedLang;
+    const voice = pickIndianVoice(resolvedLang);
+    if (voice) utter.voice = voice;
+
+    // Clear, slower pace: single words ~0.78, definitions/Hindi explanations ~0.72
+    const wordCount = clean ? clean.split(/\s+/).length : 1;
+    utter.rate = typeof customRate === 'number'
+      ? customRate
+      : (isHindi || wordCount > 2 ? 0.72 : 0.78);
+    utter.pitch = 1.0;
+    return utter;
+  }
+
   global.ARSpeech = {
     isSupported: () => typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined',
     stop: () => {
@@ -442,7 +502,7 @@
         if (typeof global.speechSynthesis !== 'undefined') global.speechSynthesis.cancel();
       } catch (_err) {}
     },
-    speak: (text, lang = 'en-IN') => {
+    speak: (text, lang = 'en-IN', customRate = null) => {
       const clean = String(text || '').trim();
       if (!clean) return false;
       if (!global.ARSpeech.isSupported()) {
@@ -451,10 +511,25 @@
       }
       try {
         global.speechSynthesis.cancel();
-        const utter = new global.SpeechSynthesisUtterance(clean.slice(0, 3500));
-        utter.lang = lang;
-        utter.rate = 0.94;
+        const utter = buildUtterance(clean, lang, customRate);
         global.speechSynthesis.speak(utter);
+        return true;
+      } catch (_err) {
+        return false;
+      }
+    },
+    speakBilingual: (englishText, hindiText) => {
+      const enClean = String(englishText || '').trim();
+      const hiClean = String(hindiText || '').trim();
+      if (!enClean && !hiClean) return false;
+      if (!global.ARSpeech.isSupported()) {
+        showToast('Audio read-aloud is not supported in this browser.', 'warning');
+        return false;
+      }
+      try {
+        global.speechSynthesis.cancel();
+        if (enClean) global.speechSynthesis.speak(buildUtterance(enClean, 'en-IN', 0.72));
+        if (hiClean) global.speechSynthesis.speak(buildUtterance(hiClean, 'hi-IN', 0.70));
         return true;
       } catch (_err) {
         return false;
@@ -602,7 +677,8 @@
     const bodyEl = openCustomDialog(
       `JMI Class 9 Entrance — ${year} Paper`,
       `<div class="empty-state" style="padding:28px 14px;"><strong>Loading ${year} Question Paper PDF...</strong><p class="small-note" style="margin:6px 0 0;">Fetching &amp; caching locally for offline reading...</p></div>`,
-      [{ label: 'Close', className: 'btn btn-primary', close: true }]
+      [{ label: 'Close', className: 'btn btn-primary', close: true }],
+      { wide: true }
     );
 
     let activeUrl = null;
@@ -627,7 +703,7 @@
             <button type="button" class="btn btn-secondary btn-sm" id="pyq-dlg-full">Fullscreen Reader</button>
           </div>
           <div class="ncert-pdf-frame-wrap" id="pyq-dlg-wrap">
-            <iframe class="ncert-pdf-frame" src="${activeUrl}#page=1&view=FitH" title="JMI ${year} Paper PDF"></iframe>
+            <iframe class="ncert-pdf-frame" src="${activeUrl}#page=1&zoom=page-width" title="JMI ${year} Paper PDF"></iframe>
           </div>
         </div>
       `;
