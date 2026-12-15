@@ -38,7 +38,7 @@
   function closeDialog() {
     const dlg = document.getElementById('app-dialog');
     if (!dlg) return;
-    dlg.classList.remove('is-reader-wide');
+    dlg.classList.remove('is-reader-wide', 'is-reader-fullscreen');
     if (typeof dlg.close === 'function' && dlg.open) dlg.close();
     else dlg.removeAttribute('open');
   }
@@ -672,6 +672,229 @@
     `;
   }
 
+  async function mountPdfReader(hostEl, { bytes, blobUrl, title = 'PDF Reader', externalFullBtn = null } = {}) {
+    const esc = global.ARAnalytics ? global.ARAnalytics.escapeHtml : (s) => String(s || '');
+    hostEl.innerHTML = `
+      <div class="pdf-reader-shell" id="ar-pdf-reader-shell">
+        <div class="pdf-reader-toolbar">
+          <div class="row-wrap" style="gap:6px;align-items:center;">
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-prev disabled>&larr; Prev</button>
+            <span class="badge badge-sky" data-pdf-page-ind>Loading...</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-next disabled>Next &rarr;</button>
+          </div>
+          <div class="row-wrap" style="gap:6px;align-items:center;">
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom="-0.2" aria-label="Zoom out">&minus;</button>
+            <span class="small-note" style="color:#fff;font-weight:700;min-width:44px;text-align:center;" data-pdf-zoom-lbl>100%</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom="0.2" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-sky btn-sm" data-pdf-full>Fullscreen</button>
+            ${blobUrl ? `<button type="button" class="btn btn-ghost btn-sm" style="color:#e2e8f0;border-color:rgba(255,255,255,0.28);" data-pdf-tab>New Tab</button>` : ''}
+          </div>
+        </div>
+        <div class="pdf-scroll-stage" data-pdf-stage>
+          <div class="empty-state" style="padding:36px 14px;color:#e2e8f0;">Rendering pages for smooth touch scrolling...</div>
+        </div>
+      </div>
+    `;
+
+    const shell = hostEl.querySelector('#ar-pdf-reader-shell');
+    const stage = shell.querySelector('[data-pdf-stage]');
+    const pageInd = shell.querySelector('[data-pdf-page-ind]');
+    const prevBtn = shell.querySelector('[data-pdf-prev]');
+    const nextBtn = shell.querySelector('[data-pdf-next]');
+    const zoomLbl = shell.querySelector('[data-pdf-zoom-lbl]');
+    const fullBtn = shell.querySelector('[data-pdf-full]');
+    const tabBtn = shell.querySelector('[data-pdf-tab]');
+
+    let isFull = false;
+    let zoomFactor = 1.0;
+    let currentPage = 1;
+    let pdfDoc = null;
+    let observer = null;
+    const renderGeneration = { id: 0 };
+
+    function setFullscreenState(next) {
+      isFull = Boolean(next);
+      shell.classList.toggle('is-fullscreen', isFull);
+      const dlg = document.getElementById('app-dialog');
+      if (dlg && dlg.open && dlg.contains(shell)) {
+        dlg.classList.toggle('is-reader-fullscreen', isFull);
+      }
+      if (fullBtn) fullBtn.textContent = isFull ? 'Exit Fullscreen' : 'Fullscreen';
+      if (externalFullBtn) externalFullBtn.textContent = isFull ? 'Exit Fullscreen' : 'Open Fullscreen Reader';
+      if (pdfDoc) {
+        global.setTimeout(() => queueAllVisibleRenders(true), 60);
+      }
+    }
+
+    fullBtn?.addEventListener('click', () => setFullscreenState(!isFull));
+    if (externalFullBtn) {
+      externalFullBtn.disabled = false;
+      externalFullBtn.onclick = () => setFullscreenState(!isFull);
+    }
+    tabBtn?.addEventListener('click', () => {
+      if (blobUrl) global.open(blobUrl, '_blank', 'noopener');
+    });
+
+    try {
+      const pdfjs = await loadPdfJs();
+      pdfDoc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+      const totalPages = pdfDoc.numPages || 1;
+      const firstPage = await pdfDoc.getPage(1);
+      const baseVp = firstPage.getViewport({ scale: 1 });
+      const aspectRatio = (baseVp.height || 842) / (baseVp.width || 595);
+
+      stage.innerHTML = '';
+      const slots = [];
+      for (let p = 1; p <= totalPages; p++) {
+        const slot = document.createElement('div');
+        slot.className = 'pdf-page-slot';
+        slot.setAttribute('data-page-num', String(p));
+        slot.innerHTML = `<div class="pdf-page-loading">Page ${p} / ${totalPages}</div>`;
+        stage.appendChild(slot);
+        slots.push(slot);
+      }
+
+      const updatePageBadge = (pageNum) => {
+        currentPage = Math.max(1, Math.min(totalPages, pageNum));
+        if (pageInd) pageInd.textContent = `Page ${currentPage} / ${totalPages}`;
+        if (prevBtn) prevBtn.disabled = currentPage <= 1;
+        if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+      };
+      updatePageBadge(1);
+
+      async function renderSlot(slot, genId) {
+        if (!document.body.contains(slot) || genId !== renderGeneration.id) return;
+        const pNum = Number(slot.getAttribute('data-page-num'));
+        if (slot.getAttribute('data-rendered-gen') === String(genId) || slot.getAttribute('data-rendering') === String(genId)) {
+          return;
+        }
+        slot.setAttribute('data-rendering', String(genId));
+        try {
+          const page = await pdfDoc.getPage(pNum);
+          if (genId !== renderGeneration.id || !document.body.contains(slot)) return;
+          const unscaledVp = page.getViewport({ scale: 1 });
+          const availW = Math.max(260, (stage.clientWidth || 680) - 24);
+          const cssWidth = Math.round(availW * zoomFactor);
+          const cssScale = cssWidth / (unscaledVp.width || 595);
+          const dpr = Math.min(2.2, global.devicePixelRatio || 1.5);
+          const renderVp = page.getViewport({ scale: cssScale * dpr });
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(renderVp.width);
+          canvas.height = Math.round(renderVp.height);
+          canvas.style.width = `${cssWidth}px`;
+          canvas.style.height = `${Math.round(cssWidth * aspectRatio)}px`;
+          canvas.className = 'pdf-page-canvas';
+
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+          if (genId !== renderGeneration.id || !document.body.contains(slot)) return;
+
+          slot.innerHTML = '';
+          slot.appendChild(canvas);
+          slot.setAttribute('data-rendered-gen', String(genId));
+        } catch (_err) {
+          slot.removeAttribute('data-rendering');
+        }
+      }
+
+      function sizeEmptySlots() {
+        const availW = Math.max(260, (stage.clientWidth || 680) - 24);
+        const targetW = Math.round(availW * zoomFactor);
+        const targetH = Math.round(targetW * aspectRatio);
+        slots.forEach((slot) => {
+          if (!slot.querySelector('canvas')) {
+            slot.style.width = `${targetW}px`;
+            slot.style.height = `${targetH}px`;
+          } else {
+            slot.style.width = '';
+            slot.style.height = '';
+          }
+        });
+      }
+
+      function queueAllVisibleRenders(resetAll = false) {
+        if (resetAll) {
+          renderGeneration.id += 1;
+          slots.forEach((s) => {
+            s.removeAttribute('data-rendered-gen');
+            s.removeAttribute('data-rendering');
+          });
+        }
+        sizeEmptySlots();
+        const genId = renderGeneration.id;
+        const stRect = stage.getBoundingClientRect();
+        slots.forEach((slot) => {
+          const r = slot.getBoundingClientRect();
+          if (r.bottom >= stRect.top - 500 && r.top <= stRect.bottom + 700) {
+            renderSlot(slot, genId);
+          }
+        });
+      }
+
+      if (typeof IntersectionObserver !== 'undefined') {
+        observer = new IntersectionObserver((entries) => {
+          const genId = renderGeneration.id;
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              renderSlot(entry.target, genId);
+            }
+          }
+        }, { root: stage, rootMargin: '500px 0px' });
+        slots.forEach((s) => observer.observe(s));
+      }
+
+      stage.addEventListener('scroll', () => {
+        const stTop = stage.scrollTop + stage.clientHeight * 0.35;
+        let bestPage = 1;
+        for (const slot of slots) {
+          if (slot.offsetTop <= stTop) {
+            bestPage = Number(slot.getAttribute('data-page-num')) || 1;
+          } else {
+            break;
+          }
+        }
+        updatePageBadge(bestPage);
+        if (!observer) queueAllVisibleRenders(false);
+      }, { passive: true });
+
+      const jumpToPage = (target) => {
+        const clamped = Math.max(1, Math.min(totalPages, target));
+        const slot = slots[clamped - 1];
+        if (slot) {
+          stage.scrollTo({ top: Math.max(0, slot.offsetTop - 8), behavior: 'smooth' });
+          updatePageBadge(clamped);
+          renderSlot(slot, renderGeneration.id);
+        }
+      };
+
+      prevBtn?.addEventListener('click', () => jumpToPage(currentPage - 1));
+      nextBtn?.addEventListener('click', () => jumpToPage(currentPage + 1));
+
+      shell.querySelectorAll('[data-pdf-zoom]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const delta = Number(btn.getAttribute('data-pdf-zoom') || 0);
+          zoomFactor = Math.min(2.0, Math.max(0.75, Math.round((zoomFactor + delta) * 100) / 100));
+          if (zoomLbl) zoomLbl.textContent = `${Math.round(zoomFactor * 100)}%`;
+          queueAllVisibleRenders(true);
+        });
+      });
+
+      queueAllVisibleRenders(true);
+    } catch (_pdfErr) {
+      // Graceful fallback when pdf.js CDN is unavailable offline
+      if (pageInd) pageInd.textContent = title;
+      if (blobUrl) {
+        stage.style.padding = '0';
+        stage.innerHTML = `<iframe class="ncert-pdf-frame" src="${blobUrl}#page=1&zoom=page-width" title="${esc(title)}"></iframe>`;
+      } else {
+        stage.innerHTML = `<div class="notice-banner is-warning">Unable to render PDF offline. Connect once to initialize viewer.</div>`;
+      }
+    }
+  }
+
   async function openPyqPdfReaderDialog(year, pyqMeta) {
     const esc = global.ARAnalytics.escapeHtml;
     const bodyEl = openCustomDialog(
@@ -696,20 +919,10 @@
       const bytes = await downloadPyqPdfBytes(year, pyqMeta);
       const blob = new Blob([bytes], { type: 'application/pdf' });
       activeUrl = URL.createObjectURL(blob);
-      bodyEl.innerHTML = `
-        <div class="stack" style="gap:10px;">
-          <div class="row-wrap" style="justify-content:space-between;">
-            <span class="small-note"><strong>${esc(pyqMeta.fileName || `JMI_${year}_Paper.pdf`)}</strong> (${(bytes.length / (1024 * 1024)).toFixed(2)} MB)</span>
-            <button type="button" class="btn btn-secondary btn-sm" id="pyq-dlg-full">Fullscreen Reader</button>
-          </div>
-          <div class="ncert-pdf-frame-wrap" id="pyq-dlg-wrap">
-            <iframe class="ncert-pdf-frame" src="${activeUrl}#page=1&zoom=page-width" title="JMI ${year} Paper PDF"></iframe>
-          </div>
-        </div>
-      `;
-      bodyEl.querySelector('#pyq-dlg-full')?.addEventListener('click', () => {
-        const wrap = bodyEl.querySelector('#pyq-dlg-wrap');
-        if (wrap?.requestFullscreen) wrap.requestFullscreen().catch(() => {});
+      await mountPdfReader(bodyEl, {
+        bytes,
+        blobUrl: activeUrl,
+        title: `JMI ${year} Question Paper`
       });
     } catch (err) {
       bodyEl.innerHTML = `<div class="notice-banner is-warning">${esc(err.message || 'Could not load PDF.')}</div>`;
@@ -730,6 +943,7 @@
     renderPdfFirstPagePreview,
     buildPyq3dBookHtml,
     downloadPyqPdfBytes,
+    mountPdfReader,
     openPyqPdfReaderDialog
   };
 

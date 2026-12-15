@@ -736,25 +736,12 @@
         const blob = new Blob([bytes], { type: 'application/pdf' });
         activePdfBlobUrl = URL.createObjectURL(blob);
 
-        host.innerHTML = `
-          <div class="ncert-pdf-wrap">
-            <iframe
-              class="ncert-pdf-frame"
-              src="${activePdfBlobUrl}#toolbar=1&navpanes=0&view=FitH"
-              title="NCERT Book PDF — ${esc(chapter.title)}"
-            ></iframe>
-          </div>
-          <p class="small-note" style="margin:10px 0 0;text-align:center;">
-            Saved offline on this device. On iPad/iPhone, tap <strong>Open Fullscreen Reader</strong> if you want full-page scrolling.
-          </p>
-        `;
-
-        if (fullBtn) {
-          fullBtn.disabled = false;
-          fullBtn.onclick = () => {
-            if (activePdfBlobUrl) window.open(activePdfBlobUrl, '_blank', 'noopener');
-          };
-        }
+        await global.ARApp.mountPdfReader(host, {
+          bytes,
+          blobUrl: activePdfBlobUrl,
+          title: chapter.title,
+          externalFullBtn: fullBtn
+        });
       } catch (err) {
         host.innerHTML = `
           <div class="empty-state" style="padding:24px 16px;">

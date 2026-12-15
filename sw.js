@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.5.1';
+const CACHE_NAME = 'ali-raja-jmi-v3.5.2';
 
 const PRECACHE_ASSETS = [
   './',
@@ -66,7 +66,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  const isPdfJsCdn = url.origin === 'https://cdnjs.cloudflare.com' && url.pathname.includes('/pdf.js/');
+  if (url.origin !== self.location.origin && !isPdfJsCdn) return;
 
   // Never cache API responses in Service Worker Cache API
   if (url.pathname.startsWith('/api/')) return;
