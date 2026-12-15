@@ -194,7 +194,7 @@
 
         while (Object.values(quotas).some((rem) => rem > 0)) {
           const remainingCount = Object.values(quotas).reduce((sum, rem) => sum + rem, 0);
-          const batchCount = Math.min(25, remainingCount);
+          const batchCount = Math.min(10, remainingCount);
           const distribution = allocateDifficultyCounts(quotas, batchCount);
           const res = await global.ARApi.aiRequest({
             action: 'generate_mcqs',
@@ -349,7 +349,7 @@
           throw new Error('Gemini hourly limit reached before the paper was complete. Select fewer chapters or try again later.');
         }
         const remainingCount = Object.values(remainingQuotas).reduce((sum, remaining) => sum + remaining, 0);
-        const batchCount = Math.min(20, remainingCount);
+        const batchCount = Math.min(10, remainingCount);
         const distribution = allocateDifficultyCounts(remainingQuotas, batchCount);
         let response;
         try {

@@ -421,6 +421,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     const frozenExam = {
       attemptId,
+      clientAttemptId: attemptId,
       userId: user.userId,
       examType,
       chapterId,

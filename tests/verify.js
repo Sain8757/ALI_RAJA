@@ -4,6 +4,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 // Provide deterministic test session secret for token HMAC tests
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-only-ephemeral-session-secret-32-chars';
@@ -241,6 +242,16 @@ async function run() {
   assert.strictEqual(typeof getGeminiKeyPool, 'function');
   assert.strictEqual(typeof isVocabEntryEnriched, 'function');
   assert.strictEqual(isVocabEntryEnriched({ word: 'Test' }), false);
+
+  console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
+  for (const dir of ['api', 'lib', 'js']) {
+    const absDir = path.join(process.cwd(), dir);
+    for (const file of fs.readdirSync(absDir).filter((f) => f.endsWith('.js'))) {
+      const fullPath = path.join(absDir, file);
+      const src = fs.readFileSync(fullPath, 'utf8');
+      new vm.Script(src, { filename: `${dir}/${file}` });
+    }
+  }
 
   console.log('ALL VERIFICATION CHECKS PASSED!');
 }
