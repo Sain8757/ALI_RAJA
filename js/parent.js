@@ -353,6 +353,36 @@
             </div>
           </div>
         </div>
+
+        <div class="card card-sky stack" style="gap:12px;margin-top:14px;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <strong style="color:var(--navy-900);">Bulk Upload Multiple Chapter PDFs (1 Subject Together)</strong>
+              <div class="small-note">Ek sath ek subject ki saari NCERT PDFs (e.g. Science Old, Curiosity, Civics, English) select karein — app khud chapter number/name se match kar dega!</div>
+            </div>
+            <a href="https://ncert.nic.in/textbook.php" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Download Official NCERT PDFs &nearr;</a>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label" for="par-bulk-pdf-sub">Target Subject</label>
+              <select id="par-bulk-pdf-sub" class="select" style="background:var(--white);">
+                ${subjects.map((s) => {
+                  const missing = (s.chapters || []).filter((c) => !(c.ncertPdf && c.ncertPdf.uploadId)).length;
+                  return `<option value="${esc(s.id)}">${esc(s.name)} (${missing} missing / ${(s.chapters || []).length})</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="par-pdf-bulk-files">Select Multiple PDF Files Together</label>
+              <input id="par-pdf-bulk-files" type="file" multiple accept="application/pdf,.pdf" class="input" style="padding:8px;background:var(--white);">
+            </div>
+          </div>
+          <div id="par-pdf-bulk-preview" class="hidden stack" style="gap:8px;"></div>
+          <div id="par-pdf-bulk-prog-wrap" class="hidden">
+            <div class="small-note" id="par-pdf-bulk-prog-text" style="margin-bottom:4px;">Preparing bulk upload...</div>
+            <div class="progress-track"><div class="progress-fill" id="par-pdf-bulk-prog-bar" style="width:0%;"></div></div>
+          </div>
+        </div>
       </div>
 
       <div class="card par-no-print" style="margin-bottom:20px;">
@@ -888,6 +918,33 @@
       }
     });
 
+    async function uploadSingleChapterPdf(chapterId, file, onProgress = () => {}) {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const chunkSize = 1500 * 1024; // 1.5 MB per chunk -> ~2 MB base64 JSON
+      const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
+      const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+      for (let idx = 0; idx < totalChunks; idx++) {
+        const start = idx * chunkSize;
+        const end = Math.min(bytes.length, start + chunkSize);
+        const chunkBytes = bytes.subarray(start, end);
+        const dataBase64 = encodeBytesToBase64(chunkBytes);
+        onProgress(idx + 1, totalChunks);
+
+        await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
+          chapterId,
+          uploadId,
+          fileName: file.name,
+          fileSize: file.size,
+          chunkIndex: idx,
+          totalChunks,
+          dataBase64
+        });
+      }
+      await global.ARStorage.deleteChapterPdf(chapterId);
+    }
+
     container.querySelector('#par-pdf-upload')?.addEventListener('click', async () => {
       const chapterId = mediaChapterSelect?.value;
       const fileInput = container.querySelector('#par-pdf-file');
@@ -914,33 +971,10 @@
       progWrap?.classList.remove('hidden');
 
       try {
-        const buffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        const chunkSize = 1500 * 1024; // 1.5 MB per chunk -> ~2 MB base64 JSON
-        const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
-        const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-
-        for (let idx = 0; idx < totalChunks; idx++) {
-          const start = idx * chunkSize;
-          const end = Math.min(bytes.length, start + chunkSize);
-          const chunkBytes = bytes.subarray(start, end);
-          const dataBase64 = encodeBytesToBase64(chunkBytes);
-
-          if (progText) progText.textContent = `Uploading part ${idx + 1} of ${totalChunks}...`;
-          if (progBar) progBar.style.width = `${Math.round(((idx + 1) / totalChunks) * 100)}%`;
-
-          await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
-            chapterId,
-            uploadId,
-            fileName: file.name,
-            fileSize: file.size,
-            chunkIndex: idx,
-            totalChunks,
-            dataBase64
-          });
-        }
-
-        await global.ARStorage.deleteChapterPdf(chapterId);
+        await uploadSingleChapterPdf(chapterId, file, (done, total) => {
+          if (progText) progText.textContent = `Uploading part ${done} of ${total}...`;
+          if (progBar) progBar.style.width = `${Math.round((done / total) * 100)}%`;
+        });
         await global.ARStorage.hydrateFromServer();
         global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
         renderParentDashboard(container);
@@ -949,6 +983,130 @@
         uploadBtn.disabled = false;
       }
     });
+
+    const bulkSubSelect = container.querySelector('#par-bulk-pdf-sub');
+    const bulkFilesInput = container.querySelector('#par-pdf-bulk-files');
+    const bulkPreviewBox = container.querySelector('#par-pdf-bulk-preview');
+    let bulkSelectedFiles = [];
+
+    function extractOrderHint(fileName) {
+      const base = String(fileName || '').replace(/\.pdf$/i, '');
+      const ncertCode = base.match(/(?:^|[^\d])(?:1|2|3|4|5|6|7|8)(\d{2})(?:[^\d]|$)/);
+      if (ncertCode) return Number(ncertCode[1]);
+      const chMatch = base.match(/(?:ch(?:apter)?[\s_-]*|^)(\d{1,2})/i);
+      if (chMatch) return Number(chMatch[1]);
+      const anyNum = base.match(/(\d{1,2})/);
+      return anyNum ? Number(anyNum[1]) : null;
+    }
+
+    function autoMatchChapterForFile(file, subChapters, idx) {
+      if (!subChapters.length) return '';
+      const baseLower = file.name.replace(/\.pdf$/i, '').toLowerCase();
+      // 1. Word match with chapter title
+      let bestWordScore = 0;
+      let bestWordCh = null;
+      for (const ch of subChapters) {
+        const words = ch.title.replace(/^Chapter\s+\d+\s*:\s*/i, '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+        const hits = words.filter((w) => baseLower.includes(w)).length;
+        if (hits > bestWordScore) {
+          bestWordScore = hits;
+          bestWordCh = ch;
+        }
+      }
+      if (bestWordCh && bestWordScore >= 1) return bestWordCh.id;
+
+      // 2. Chapter order number match (e.g. hesc103.pdf -> order 3, ch05.pdf -> order 5)
+      const hintNum = extractOrderHint(file.name);
+      if (hintNum && hintNum >= 1 && hintNum <= subChapters.length) {
+        return subChapters[hintNum - 1].id;
+      }
+      return subChapters[Math.min(idx, subChapters.length - 1)].id;
+    }
+
+    function renderBulkPreview() {
+      if (!bulkPreviewBox) return;
+      if (bulkSelectedFiles.length === 0) {
+        bulkPreviewBox.classList.add('hidden');
+        bulkPreviewBox.innerHTML = '';
+        return;
+      }
+      const subId = bulkSubSelect?.value;
+      const sub = subjects.find((s) => s.id === subId) || subjects[0];
+      const subChapters = sub?.chapters || [];
+
+      bulkPreviewBox.classList.remove('hidden');
+      bulkPreviewBox.innerHTML = `
+        <div class="checklist-table-wrap" style="background:var(--white);max-height:240px;">
+          <table class="data-table">
+            <thead><tr><th>Selected PDF File</th><th>Matched Chapter</th></tr></thead>
+            <tbody>
+              ${bulkSelectedFiles.map((f, idx) => {
+                const matchedId = autoMatchChapterForFile(f, subChapters, idx);
+                return `
+                  <tr>
+                    <td>
+                      <strong>${esc(f.name)}</strong>
+                      <div class="small-note">${(f.size / (1024 * 1024)).toFixed(2)} MB</div>
+                    </td>
+                    <td>
+                      <select class="select" data-bulk-map-idx="${idx}" style="font-size:0.84rem;padding:6px 8px;">
+                        ${allChapterEntries.map((c) => `
+                          <option value="${esc(c.id)}" ${c.id === matchedId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}</option>
+                        `).join('')}
+                      </select>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="row-wrap" style="justify-content:flex-end;">
+          <button type="button" class="btn btn-primary btn-sm" id="par-pdf-bulk-start" ${!navigator.onLine ? 'disabled' : ''}>
+            Upload All ${bulkSelectedFiles.length} PDF(s)
+          </button>
+        </div>
+      `;
+
+      bulkPreviewBox.querySelector('#par-pdf-bulk-start')?.addEventListener('click', async () => {
+        const startBtn = bulkPreviewBox.querySelector('#par-pdf-bulk-start');
+        const pWrap = container.querySelector('#par-pdf-bulk-prog-wrap');
+        const pText = container.querySelector('#par-pdf-bulk-prog-text');
+        const pBar = container.querySelector('#par-pdf-bulk-prog-bar');
+        startBtn.disabled = true;
+        pWrap?.classList.remove('hidden');
+
+        const pairs = bulkSelectedFiles.map((file, idx) => ({
+          file,
+          chapterId: bulkPreviewBox.querySelector(`[data-bulk-map-idx="${idx}"]`)?.value || ''
+        })).filter((p) => p.chapterId && (/\.pdf$/i.test(p.file.name) || p.file.type === 'application/pdf') && p.file.size <= 25 * 1024 * 1024);
+
+        let uploaded = 0;
+        try {
+          for (const pair of pairs) {
+            await uploadSingleChapterPdf(pair.chapterId, pair.file, (done, total) => {
+              if (pText) pText.textContent = `Uploading ${uploaded + 1}/${pairs.length}: ${pair.file.name} (${done}/${total})...`;
+            });
+            uploaded += 1;
+            if (pBar) pBar.style.width = `${Math.round((uploaded / pairs.length) * 100)}%`;
+          }
+          await global.ARStorage.hydrateFromServer();
+          global.ARApp.showToast(`Uploaded ${uploaded} chapter PDF(s) successfully!`, 'success');
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || `Uploaded ${uploaded} PDFs before error.`, 'danger');
+          startBtn.disabled = !navigator.onLine;
+        }
+      });
+    }
+
+    bulkFilesInput?.addEventListener('change', () => {
+      bulkSelectedFiles = [...(bulkFilesInput.files || [])]
+        .filter((f) => (/\.pdf$/i.test(f.name) || f.type === 'application/pdf'))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      renderBulkPreview();
+    });
+    bulkSubSelect?.addEventListener('change', renderBulkPreview);
 
     container.querySelector('#par-pdf-delete')?.addEventListener('click', async () => {
       const chapterId = mediaChapterSelect?.value;
