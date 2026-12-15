@@ -16,6 +16,7 @@
   let currentSectionFilter = 'all';
   let currentChapterSearch = '';
   let activePdfBlobUrl = null;
+  let subjectsRenderSeq = 0;
 
   function revokeActivePdfUrl() {
     if (activePdfBlobUrl) {
@@ -87,6 +88,15 @@
     const [start, end] = themes[index % themes.length];
     const chapterCount = (subject.chapters || []).length;
 
+    if (subject.coverImage) {
+      return `
+        <div class="subject-cover subject-cover-custom">
+          <img class="subject-cover-photo" src="${esc(subject.coverImage)}" alt="${esc(subject.name)} cover" loading="lazy">
+          <span class="subject-cover-photo-badge">${chapterCount} CH</span>
+        </div>
+      `;
+    }
+
     return `
       <div class="subject-cover" style="--cover-start:${start};--cover-end:${end};">
         <span class="subject-cover-brand">ALI RAJA <span>LEARNING SERIES</span></span>
@@ -98,6 +108,7 @@
   }
 
   async function renderSubjectsAndChapters(container, options = {}) {
+    const renderToken = ++subjectsRenderSeq;
     const mode = options.mode || 'learn';
     if (Object.prototype.hasOwnProperty.call(options, 'subjectFilter')) {
       const nextFilter = options.subjectFilter || 'all';
@@ -124,6 +135,8 @@
       global.ARStorage.getChapterTestResults(),
       global.ARStorage.getDailyChapterExamResults()
     ]);
+
+    if (renderToken !== subjectsRenderSeq) return;
 
     const stats = global.ARAnalytics.buildChapterAndSubjectStats({
       subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams
@@ -282,8 +295,10 @@
       const cursorPosition = e.target.selectionStart;
       await renderSubjectsAndChapters(container, { mode, subjectFilter: currentSectionFilter });
       const searchInput = container.querySelector('#chap-search-input');
-      searchInput.focus({ preventScroll: true });
-      searchInput.setSelectionRange(cursorPosition, cursorPosition);
+      if (searchInput) {
+        searchInput.focus({ preventScroll: true });
+        if (typeof cursorPosition === 'number') searchInput.setSelectionRange(cursorPosition, cursorPosition);
+      }
     });
     container.querySelectorAll('[data-select-subject]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('learn', { subjectFilter: btn.getAttribute('data-select-subject') }));
@@ -315,6 +330,8 @@
   }
 
   async function renderChapterPage(container, chapterId, activeTab = 'video') {
+    const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert']);
+    if (!validTabs.has(activeTab)) activeTab = 'video';
     revokeActivePdfUrl();
     let [
       { section, chapter, subjects },
@@ -748,9 +765,17 @@
     const esc = global.ARAnalytics.escapeHtml;
     const linkify = (txt) => (global.ARVocab ? global.ARVocab.linkifyText(txt, glossaryWords) : esc(txt));
     const c = aiNotesDoc && aiNotesDoc.content ? aiNotesDoc.content : null;
+    const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
 
     panel.innerHTML = `
       <div class="stack">
+        ${!hasNcertPdf ? `
+          <div class="notice-banner is-warning">
+            <div>
+              <strong>NCERT Book PDF Upload Nahi Hai:</strong> AI Notes generate karne ke liye pehle Parent Portal se is chapter ka NCERT Book PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
         <div class="card card-sky">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
             <div>
@@ -916,6 +941,10 @@
     });
 
     panel.querySelector('#cp-gen-ai-notes')?.addEventListener('click', async () => {
+      if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+        global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+        return;
+      }
       const btn = panel.querySelector('#cp-gen-ai-notes');
       btn.disabled = true;
       btn.textContent = 'Generating AI Notes...';
@@ -930,7 +959,11 @@
         global.ARApp.showToast('Gemini AI Notes & Glossary saved offline!', 'success');
         renderChapterPage(rootContainer, chapter.id, 'notes');
       } catch (err) {
-        global.ARApp.showToast(err.message || 'Could not generate AI notes.', 'danger');
+        if (err && err.code === 'NCERT_PDF_REQUIRED') {
+          global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+        } else {
+          global.ARApp.showToast(err.message || 'Could not generate AI notes.', 'danger');
+        }
         btn.disabled = false;
         btn.textContent = c ? 'Refresh AI Notes' : 'Generate AI Notes';
       }
@@ -938,19 +971,27 @@
   }
 
   function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation) {
+    const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     panel.innerHTML = `
       <div class="stack">
+        ${!hasNcertPdf ? `
+          <div class="notice-banner is-warning">
+            <div>
+              <strong>NCERT Book PDF Upload Nahi Hai:</strong> Is chapter ke Daily MCQ Exam ya AI Questions generate karne ke liye pehle Parent Portal se NCERT Book PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
         <div class="card card-navy">
           <div class="row-wrap" style="justify-content:space-between;">
             <div>
-              <span class="badge badge-sky">100 Qs • 120 Min • 72s Avg Benchmark</span>
+              <span class="badge badge-sky">100 Qs • 116m 40s (70s/Q) • NCERT PDF Based</span>
               <h2 style="margin:8px 0 4px;">Daily Chapter MCQ Examination</h2>
               <p style="margin:0;color:var(--sky-100);font-size:0.92rem;">
-                Distribution: <strong>40 Easy • 40 Moderate • 20 Hard</strong>. Move freely between questions (never locked at 72s), mark for review, and auto-save offline!
+                Distribution: <strong>40 Easy • 40 Moderate • 20 Hard</strong> from uploaded NCERT PDF. 70 seconds per question &amp; option locks once selected!
               </p>
             </div>
             <div class="row-wrap" style="gap:8px;">
-              <button type="button" class="btn btn-sky" id="dc-start-btn" ${chQuestions.length === 0 ? 'disabled' : ''}>
+              <button type="button" class="btn btn-sky" id="dc-start-btn" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>
                 Start 100-Q Daily Exam
               </button>
             </div>
@@ -958,7 +999,7 @@
           ${navigator.onLine ? `
             <label class="row-wrap" style="margin-top:12px;font-size:0.86rem;color:var(--sky-100);">
               <input type="checkbox" id="dc-use-gemini" checked>
-              Generate fresh daily questions with Gemini AI before starting (when online)
+              Generate fresh Class 8 questions from NCERT PDF with Gemini AI (when online)
             </label>
           ` : `
             <p class="small-note" style="margin:10px 0 0;color:var(--sky-200);">Offline Mode: Uses locally cached questions &amp; procedural variants without requiring internet.</p>
@@ -968,13 +1009,16 @@
         <div class="card">
           <h3 class="section-heading">Quick Untimed Practice (20 Qs / Batch)</h3>
           <p class="small-note" style="margin-top:0;">
-            Relaxed practice with instant explanations. Pool: <strong>${chQuestions.length}</strong> • Round #${Math.max(1, Number(practiceRotation.cycleNumber) || 1)}.
+            Relaxed Class 8 practice with instant explanations. Pool: <strong>${chQuestions.length}</strong> • Round #${Math.max(1, Number(practiceRotation.cycleNumber) || 1)}.
           </p>
           <div class="row-wrap" style="gap:8px;">
             <button type="button" class="btn btn-primary btn-sm" data-cp-diff="All" ${chQuestions.length === 0 ? 'disabled' : ''}>Practice 20 Qs</button>
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Easy">Easy</button>
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Moderate">Moderate</button>
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Hard">Hard</button>
+            <button type="button" class="btn btn-sky btn-sm" id="cp-gen-ai-mcqs" ${!navigator.onLine ? 'disabled' : ''}>
+              ${navigator.onLine ? 'AI Generate 20 Fresh Class 8 Qs' : 'Offline'}
+            </button>
           </div>
         </div>
 
@@ -1002,22 +1046,33 @@
     `;
 
     panel.querySelector('#dc-start-btn')?.addEventListener('click', async () => {
+      if (!hasNcertPdf) {
+        global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+        return;
+      }
       const useGemini = Boolean(panel.querySelector('#dc-use-gemini')?.checked) && navigator.onLine;
       const btn = panel.querySelector('#dc-start-btn');
       btn.disabled = true;
-      btn.textContent = 'Preparing 100-Q Exam...';
+      btn.textContent = 'Generating from NCERT PDF...';
       try {
         await global.ARExamination.launchPreparedChapterExam(rootContainer, {
           examType: 'daily_chapter',
           section,
           chapter,
           questionCount: 100,
-          durationMinutes: 120,
+          durationMinutes: Math.round((100 * 70) / 60),
           useGemini,
-          fallbackPool: chQuestions
+          fallbackPool: chQuestions,
+          onProgress: (p) => {
+            btn.textContent = `Generating ${p.generated}/${p.total}...`;
+          }
         });
       } catch (err) {
-        global.ARApp.showToast(err.message || 'Could not start exam.', 'danger');
+        if (err && err.code === 'NCERT_PDF_REQUIRED') {
+          global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+        } else {
+          global.ARApp.showToast(err.message || 'Could not start exam.', 'danger');
+        }
         btn.disabled = false;
         btn.textContent = 'Start 100-Q Daily Exam';
       }
@@ -1026,26 +1081,69 @@
     panel.querySelectorAll('[data-cp-diff]').forEach((btn) => {
       btn.addEventListener('click', () => startChapterPractice(rootContainer, chapter.id, btn.getAttribute('data-cp-diff')));
     });
+
+    panel.querySelector('#cp-gen-ai-mcqs')?.addEventListener('click', async () => {
+      if (!hasNcertPdf) {
+        global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+        return;
+      }
+      const btn = panel.querySelector('#cp-gen-ai-mcqs');
+      btn.disabled = true;
+      btn.textContent = 'Generating 20 Class 8 Qs...';
+      try {
+        const res = await global.ARApi.aiRequest({
+          action: 'generate_mcqs',
+          chapterId: chapter.id,
+          count: 20
+        });
+        const generated = Array.isArray(res.questions) ? res.questions : [];
+        if (generated.length === 0) {
+          throw new Error('Gemini did not return new questions. Please try again.');
+        }
+        await global.ARStorage.mergeQuestions(generated);
+        global.ARApp.showToast(`Generated ${generated.length} fresh Class 8 questions!`, 'success');
+        await startChapterPractice(rootContainer, chapter.id, 'All', generated, `${chapter.title} — Fresh AI Practice`);
+      } catch (err) {
+        if (err && err.code === 'NCERT_PDF_REQUIRED') {
+          global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+        } else {
+          global.ARApp.showToast(err.message || 'Could not generate AI questions.', 'danger');
+        }
+        btn.disabled = false;
+        btn.textContent = 'AI Generate 20 Fresh Class 8 Qs';
+      }
+    });
   }
 
   function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
+    const sizeLabels = { 25: '25 Questions (29m 10s)', 50: '50 Questions (58m 20s)', 100: '100 Questions (116m 40s)' };
+
     panel.innerHTML = `
       <div class="stack">
+        ${!hasNcertPdf ? `
+          <div class="notice-banner is-warning">
+            <div>
+              <strong>NCERT Book PDF Upload Nahi Hai:</strong> Chapter Test sirf uploaded NCERT Book PDF se hi banega. Pehle Parent Portal se is chapter ka NCERT PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
         <div class="card">
-          <h2 class="section-heading">Adaptive Chapter Test Engine</h2>
+          <h2 class="section-heading">Adaptive Chapter Test Engine (70s/Q • Locked Option)</h2>
           <p class="small-note" style="margin-top:0;">
-            Every new attempt builds a fresh paper avoiding recent questions, adapting difficulty to your performance, and targeting past mistakes.
+            Every question is generated from your uploaded <strong>NCERT Book PDF</strong> (Easy + Moderate + Hard mixed, Class 8 standard). 70 seconds per question; option locks once selected.
           </p>
           ${navigator.onLine ? `
             <label class="row-wrap" style="margin-bottom:12px;font-size:0.86rem;font-weight:600;">
               <input type="checkbox" id="ct-use-gemini" checked>
-              Include fresh Gemini AI conceptual &amp; application questions (online)
+              Generate fresh NCERT PDF questions with Gemini AI (online)
             </label>
           ` : ''}
           <div class="row-wrap" style="gap:10px;">
-            <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 ? 'disabled' : ''}>25 Questions (~30m)</button>
-            <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 ? 'disabled' : ''}>50 Questions (~60m)</button>
-            <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 ? 'disabled' : ''}>100 Questions (120m)</button>
+            <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[25]}</button>
+            <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[50]}</button>
+            <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[100]}</button>
           </div>
         </div>
 
@@ -1054,7 +1152,7 @@
           ${testHistory.length > 0 ? `
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th></tr></thead>
+                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th><th>Report</th></tr></thead>
                 <tbody>
                   ${testHistory.map((t) => `
                     <tr>
@@ -1063,6 +1161,7 @@
                       <td>${t.accuracy}%</td>
                       <td>${global.ARTimer.formatHumanDuration(t.timeUsedSec)}</td>
                       <td><span class="badge ${t.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${t.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
+                      <td><button type="button" class="btn btn-subtle btn-sm" data-ct-report="${esc(t.id || t.attemptId)}">View</button></td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -1073,25 +1172,43 @@
       </div>
     `;
 
+    panel.querySelectorAll('[data-ct-report]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARApp.navigate('results', { reportId: btn.getAttribute('data-ct-report') });
+      });
+    });
+
     panel.querySelectorAll('[data-ct-size]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (!hasNcertPdf) {
+          global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+          return;
+        }
         const size = Number(btn.getAttribute('data-ct-size'));
         const useGemini = Boolean(panel.querySelector('#ct-use-gemini')?.checked) && navigator.onLine;
         btn.disabled = true;
-        btn.textContent = `Preparing ${size} Qs...`;
+        btn.textContent = `Generating 0/${size} Qs...`;
         try {
           await global.ARExamination.launchPreparedChapterExam(rootContainer, {
             examType: 'chapter_test',
             section,
             chapter,
             questionCount: size,
-            durationMinutes: Math.max(20, Math.round((size * 72) / 60)),
+            durationMinutes: Math.round((size * 70) / 60),
             useGemini,
-            fallbackPool: chQuestions
+            fallbackPool: chQuestions,
+            onProgress: (p) => {
+              btn.textContent = `Generating ${p.generated}/${p.total} Qs...`;
+            }
           });
         } catch (err) {
-          global.ARApp.showToast(err.message || 'Could not start chapter test.', 'danger');
+          if (err && err.code === 'NCERT_PDF_REQUIRED') {
+            global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+          } else {
+            global.ARApp.showToast(err.message || 'Could not start chapter test.', 'danger');
+          }
           btn.disabled = false;
+          btn.textContent = sizeLabels[size] || `${size} Questions`;
         }
       });
     });
@@ -1416,7 +1533,7 @@
     container.querySelector('#prac-exit-btn').addEventListener('click', () => {
       const chId = s.chapterId;
       activeSession = null;
-      if (chId && chId !== 'custom') renderChapterPage(container, chId, 'daily_mcq');
+      if (chId && chId !== 'custom') global.ARApp.navigate('chapter', { chapterId: chId, tab: 'daily_mcq' });
       else global.ARApp.navigate('mistakes');
     });
 
@@ -1491,7 +1608,7 @@
     container.querySelector('#prac-back-chapters').addEventListener('click', () => {
       const chId = s.chapterId;
       activeSession = null;
-      if (chId && chId !== 'custom') renderChapterPage(container, chId, 'daily_mcq');
+      if (chId && chId !== 'custom') global.ARApp.navigate('chapter', { chapterId: chId, tab: 'daily_mcq' });
       else global.ARApp.navigate('mistakes');
     });
   }

@@ -26,7 +26,8 @@ const {
   validatePasswordStrength,
   sanitizeSectionFlags,
   extractYouTubeVideoId,
-  validateChapterVideosInput
+  validateChapterVideosInput,
+  validateCoverImageDataUrl
 } = require('../lib/validation');
 const {
   buildDifficultyQuotas,
@@ -36,7 +37,8 @@ const {
 } = require('../lib/examEngine');
 const {
   maskApiKey,
-  parseApiKeysInput
+  parseApiKeysInput,
+  getChapterNcertPdfBase64
 } = require('../lib/gemini');
 
 async function run() {
@@ -219,6 +221,17 @@ async function run() {
     parseApiKeysInput('AIzaSyA1234567890AAA\nAIzaSyA1234567890BBB, AIzaSyA1234567890AAA'),
     ['AIzaSyA1234567890AAA', 'AIzaSyA1234567890BBB']
   );
+  assert.strictEqual(validateCoverImageDataUrl('data:image/jpeg;base64,/9j/4AAQ').valid, true);
+  assert.strictEqual(validateCoverImageDataUrl('').valid, true);
+  assert.strictEqual(validateCoverImageDataUrl('https://evil.example/a.jpg').valid, false);
+
+  let missingPdfErr = null;
+  try {
+    await getChapterNcertPdfBase64(null, { id: 'hist-01', title: 'Chapter 1: How, When and Where' }, { required: true });
+  } catch (err) {
+    missingPdfErr = err;
+  }
+  assert(missingPdfErr && missingPdfErr.code === 'NCERT_PDF_REQUIRED', 'Expected NCERT_PDF_REQUIRED error when chapter PDF missing');
 
   console.log('ALL VERIFICATION CHECKS PASSED!');
 }

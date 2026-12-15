@@ -224,6 +224,15 @@ module.exports = withAuth(async function handler(req, res) {
       }
       const chapterOrder = new Map(chapterIds.map((id, index) => [id, index]));
       const selectedChapters = chaptersById.sort((a, b) => chapterOrder.get(a.id) - chapterOrder.get(b.id));
+      const missingPdfChapters = selectedChapters.filter((ch) => !ch.ncertPdf || !ch.ncertPdf.uploadId);
+      if (missingPdfChapters.length > 0) {
+        return sendError(
+          res,
+          400,
+          `NCERT Book PDF upload nahi hai: ${missingPdfChapters.map((c) => c.title).join(', ')}. Pehle Parent Portal se NCERT Book PDF upload karein.`,
+          'NCERT_PDF_REQUIRED'
+        );
+      }
       const paperQuestions = await db.collection('questions').find({
         id: { $in: questionIds },
         chapterId: { $in: chapterIds },
@@ -265,6 +274,14 @@ module.exports = withAuth(async function handler(req, res) {
       if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
       const chapter = await db.collection('chapters').findOne({ id: chapterId });
       if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+      if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+        return sendError(
+          res,
+          400,
+          `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle Parent Portal se NCERT Book PDF upload karein.`,
+          'NCERT_PDF_REQUIRED'
+        );
+      }
       const section = await db.collection('subjects').findOne({ id: chapter.subjectId });
       subjectId = chapter.subjectId;
 
@@ -272,14 +289,12 @@ module.exports = withAuth(async function handler(req, res) {
         ? 100
         : ([25, 50, 100].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25);
 
-      durationSec = examType === 'daily_chapter'
-        ? 120 * 60
-        : Math.max(20 * 60, Math.round(targetCount * 72));
-
-      let pool = await db.collection('questions').find({ chapterId }).toArray();
-
       // Adaptive distribution for chapter_test based on student history in this chapter
-      let distribution = { Easy: 40, Moderate: 40, Hard: 20 };
+      let distribution = {
+        Easy: Math.round(targetCount * 0.4),
+        Moderate: Math.round(targetCount * 0.4),
+        Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
+      };
       if (examType === 'chapter_test') {
         const prevChapterTests = recentAttempts.filter((a) => a.chapterId === chapterId);
         const avgPct = prevChapterTests.length > 0
@@ -297,52 +312,66 @@ module.exports = withAuth(async function handler(req, res) {
             Moderate: Math.round(targetCount * 0.35),
             Hard: targetCount - Math.round(targetCount * 0.5) - Math.round(targetCount * 0.35)
           };
-        } else {
-          distribution = {
-            Easy: Math.round(targetCount * 0.4),
-            Moderate: Math.round(targetCount * 0.4),
-            Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
-          };
         }
       }
 
-      // If requested and bank has fewer unseen questions, generate up to 20 fresh questions via Gemini before freezing paper
-      const unseenCount = pool.filter((q) => !recentIds.has(q.id)).length;
-      if (useGemini && unseenCount < Math.min(targetCount, 20)) {
-        const chapterMistakes = await db.collection('studentProgress')
-          .find({ userId: user.userId, recordType: 'mistake', chapterId })
-          .toArray();
-        const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
-        try {
+      const providedIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean))];
+      let providedQuestions = [];
+      if (providedIds.length > 0) {
+        providedQuestions = await db.collection('questions').find({
+          id: { $in: providedIds },
+          chapterId
+        }).toArray();
+      }
+
+      if (providedQuestions.length >= targetCount) {
+        selectedQuestions = shuffleArray(providedQuestions).slice(0, targetCount);
+      } else {
+        let pool = await db.collection('questions').find({ chapterId }).toArray();
+        if (providedQuestions.length > 0) {
+          const provSet = new Set(providedQuestions.map((q) => q.id));
+          pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
+        }
+
+        if (useGemini) {
+          const chapterMistakes = await db.collection('studentProgress')
+            .find({ userId: user.userId, recordType: 'mistake', chapterId })
+            .toArray();
+          const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
+          const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
           const fresh = await generateChapterMcqs({
             db,
             userId: user.userId,
             role: user.role,
             section,
             chapter,
-            count: Math.min(20, Math.max(10, targetCount - pool.length)),
-            avoidQuestions: pool.map((q) => q.question),
+            count: freshNeeded,
+            distribution: targetCount <= 25 ? distribution : null,
+            avoidQuestions: pool.slice(0, 50).map((q) => q.question),
             targetTopics: weakTopics
           });
           pool = [...fresh, ...pool];
-        } catch (_err) {
-          // Proceed safely with local bank + procedural fallback if Gemini is unavailable
         }
+
+        if (pool.length < targetCount && subjectId.startsWith('math')) {
+          const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
+          const generatedVars = buildProceduralMathVariants(chapter, targetCount - pool.length, existingNorms);
+          pool = [...pool, ...generatedVars];
+        }
+
+        selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);
       }
 
-      if (pool.length < targetCount && subjectId.startsWith('math')) {
-        const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
-        const generatedVars = buildProceduralMathVariants(chapter, targetCount - pool.length, existingNorms);
-        pool = [...pool, ...generatedVars];
-      }
-
-      selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);
+      questionLimitSec = 70;
+      durationSec = selectedQuestions.length * 70;
+      lockAnswerOnSelect = true;
       title = examType === 'daily_chapter'
         ? `Daily Chapter Exam — ${chapter.title}`
         : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
     } else if (examType === 'mock_exam') {
       const targetCount = Math.min(100, Math.max(10, Number(settings.examTotalQuestions) || 100));
-      durationSec = (Number(settings.examDurationMinutes) || 120) * 60;
       const [subjects, allQuestions] = await Promise.all([
         db.collection('subjects').find({}).toArray(),
         db.collection('questions').find({}).toArray()
@@ -371,6 +400,9 @@ module.exports = withAuth(async function handler(req, res) {
         pickedIds.add(q.id);
       }
       selectedQuestions = selectQuestionsWithDistribution(picked, targetCount, null, new Set());
+      questionLimitSec = 70;
+      durationSec = selectedQuestions.length * 70;
+      lockAnswerOnSelect = true;
       title = `${settings.examTitle} — Full Mock Examination`;
     } else {
       return sendError(res, 400, 'Unsupported examType.', 'BAD_REQUEST');

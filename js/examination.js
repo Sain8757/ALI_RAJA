@@ -148,9 +148,19 @@
     await global.ARStorage.saveActiveExam(activeExam);
   }
 
+  function createNcertRequiredError(chapters) {
+    const names = (Array.isArray(chapters) ? chapters : [chapters])
+      .filter(Boolean)
+      .map((c) => c.title || c.id);
+    const err = new Error(`NCERT Book PDF upload nahi hai (${names.join(', ')}). Pehle Parent Portal se NCERT Book PDF upload karein.`);
+    err.code = 'NCERT_PDF_REQUIRED';
+    err.missingChapters = Array.isArray(chapters) ? chapters : [chapters];
+    return err;
+  }
+
   /**
    * Launch a Chapter Daily MCQ Exam (100Q) or Adaptive Chapter Test (25/50/100Q).
-   * Freezes the complete validated paper BEFORE the exam starts.
+   * Requires Parent-uploaded NCERT Book PDF and freezes exact question count at 70s/Q.
    */
   async function launchPreparedChapterExam(container, {
     examType,
@@ -159,8 +169,13 @@
     questionCount,
     durationMinutes,
     useGemini,
-    fallbackPool
+    fallbackPool,
+    onProgress = () => {}
   }) {
+    if (!chapter || !chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+      throw createNcertRequiredError(chapter);
+    }
+
     const [settings, subjects] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects()
@@ -169,19 +184,66 @@
 
     let prepared = null;
     if (navigator.onLine && global.ARApi?.getCsrfToken()) {
-      try {
-        const res = await global.ARApi.prepareExam({
-          examType,
-          chapterId: chapter.id,
-          questionCount,
-          useGemini
-        });
-        if (res && res.exam) {
-          prepared = res.exam;
-          await global.ARStorage.mergeQuestions(res.exam.questions || []);
+      const targetCount = examType === 'daily_chapter' ? 100 : (Number(questionCount) || 25);
+      const generatedQuestions = [];
+      const generatedIds = [];
+
+      if (useGemini) {
+        const quotas = allocateSelectedChapterQuotas([targetCount], 'Mixed')[0];
+        let stalledBatches = 0;
+
+        while (Object.values(quotas).some((rem) => rem > 0)) {
+          const remainingCount = Object.values(quotas).reduce((sum, rem) => sum + rem, 0);
+          const batchCount = Math.min(25, remainingCount);
+          const distribution = allocateDifficultyCounts(quotas, batchCount);
+          const res = await global.ARApi.aiRequest({
+            action: 'generate_mcqs',
+            chapterId: chapter.id,
+            count: batchCount,
+            distribution
+          });
+          const batch = Array.isArray(res.questions) ? res.questions : [];
+          await global.ARStorage.mergeQuestions(batch);
+
+          const before = generatedQuestions.length;
+          for (const q of batch) {
+            const diff = q.difficulty === 'Difficult' ? 'Hard' : (q.difficulty || 'Moderate');
+            if (quotas[diff] > 0 && !generatedIds.includes(q.id)) {
+              generatedQuestions.push(q);
+              generatedIds.push(q.id);
+              quotas[diff]--;
+            } else if (generatedQuestions.length < targetCount && !generatedIds.includes(q.id)) {
+              // Accept valid extra NCERT question if difficulty drifted slightly
+              const fallbackDiff = Object.keys(quotas).find((k) => quotas[k] > 0);
+              if (fallbackDiff) {
+                generatedQuestions.push(q);
+                generatedIds.push(q.id);
+                quotas[fallbackDiff]--;
+              }
+            }
+          }
+
+          onProgress({ generated: generatedQuestions.length, total: targetCount });
+
+          if (generatedQuestions.length === before) {
+            stalledBatches++;
+            if (stalledBatches >= 3) break;
+          } else {
+            stalledBatches = 0;
+          }
         }
-      } catch (_err) {
-        prepared = null;
+      }
+
+      const res = await global.ARApi.prepareExam({
+        examType,
+        chapterId: chapter.id,
+        questionCount: targetCount,
+        questionIds: generatedIds.length > 0 ? generatedIds : undefined,
+        useGemini: Boolean(useGemini) && generatedIds.length < targetCount
+      });
+      if (res && res.exam) {
+        prepared = res.exam;
+        await global.ARStorage.mergeQuestions(res.exam.questions || []);
       }
     }
 
@@ -195,7 +257,7 @@
       if (selected.length === 0) throw new Error('No offline questions available for this chapter.');
 
       const now = Date.now();
-      const durationSec = (durationMinutes || 120) * 60;
+      const durationSec = selected.length * 70;
       prepared = {
         attemptId: `local_${examType}_${now}`,
         examType,
@@ -208,6 +270,8 @@
         negativeMarking: false,
         negativeMarkValue: 0,
         durationSec,
+        questionLimitSec: 70,
+        lockAnswerOnSelect: true,
         startedAtMs: now,
         deadlineMs: now + durationSec * 1000,
         questions: selected,
@@ -229,8 +293,10 @@
       marksPerQuestion: prepared.marksPerQuestion || 1,
       negativeMarking: Boolean(prepared.negativeMarking),
       negativeMarkValue: Number(prepared.negativeMarkValue || 0),
-      questionLimitSec: prepared.questionLimitSec || null,
+      questionLimitSec: Number(prepared.questionLimitSec) || 70,
+      lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
       questionDeadlines: prepared.questionDeadlines || {},
+      timedOutQuestions: {},
       questions: prepared.questions,
       answers: {},
       markedReview: {},
@@ -240,6 +306,7 @@
       offlinePrepared: Boolean(prepared.offlinePrepared)
     };
 
+    ensureCurrentQuestionDeadline();
     await persistExam();
     enterExamSimulator(container);
   }
@@ -258,6 +325,11 @@
     })));
     const selectedChapters = chapterIds.map((chapterId) => chapters.find((chapter) => chapter.id === chapterId));
     if (selectedChapters.some((chapter) => !chapter)) throw new Error('One of the selected chapters could not be found.');
+
+    const missingPdfChapters = selectedChapters.filter((ch) => !ch.ncertPdf || !ch.ncertPdf.uploadId);
+    if (missingPdfChapters.length > 0) {
+      throw createNcertRequiredError(missingPdfChapters);
+    }
 
     const questionCount = 25;
     const baseCount = Math.floor(questionCount / selectedChapters.length);
@@ -439,8 +511,8 @@
     const availableCount = questions.length;
     const configuredTotal = settings.examTotalQuestions || 100;
     const effectiveTotal = Math.min(configuredTotal, availableCount);
-    const durationMin = settings.examDurationMinutes || 120;
-    const avgSecPerQ = effectiveTotal > 0 ? Math.round((durationMin * 60) / effectiveTotal) : 72;
+    const totalSec = effectiveTotal * 70;
+    const durationLabel = global.ARTimer.formatHumanDuration(totalSec);
     const esc = global.ARAnalytics.escapeHtml;
 
     const resumeBanner = savedExam ? `
@@ -460,7 +532,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Full JMI Mock Examination</h1>
-          <p class="page-subtitle">Pre-frozen ${effectiveTotal}-question exam (${durationMin} minutes) — continues seamlessly even offline.</p>
+          <p class="page-subtitle">Pre-frozen ${effectiveTotal}-question exam (${durationLabel} • 70s/question) — continues seamlessly even offline.</p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="exam-home-btn">&larr; Home</button>
       </div>
@@ -478,8 +550,8 @@
             </div>
             <div class="stat-tile">
               <div class="stat-label">Duration</div>
-              <div class="stat-val">${durationMin} Min</div>
-              <div class="stat-hint">~${avgSecPerQ}s avg benchmark</div>
+              <div class="stat-val">${durationLabel}</div>
+              <div class="stat-hint">70s per question</div>
             </div>
             <div class="stat-tile">
               <div class="stat-label">Marks / Q</div>
@@ -502,9 +574,9 @@
           <h2 class="section-heading">Offline-Resilient Exam Rules</h2>
           <ul class="concept-list" style="margin-top:0;">
             <li><strong>Pre-Frozen Paper:</strong> All ${effectiveTotal} questions are validated, locked, and saved to IndexedDB before the clock starts.</li>
-            <li><strong>No 72s Question Lock:</strong> Spend as much or as little time on any question as you need.</li>
-            <li><strong>Offline Safe:</strong> If Wi-Fi drops mid-exam, your answers and deadline countdown continue safely and sync when reconnected.</li>
-            <li><strong>Auto-Submit:</strong> When time reaches <code>00:00</code>, your answers submit automatically.</li>
+            <li><strong>70s Per Question:</strong> Each question has a 70-second timer; total time is ${durationLabel}.</li>
+            <li><strong>Answer Lock:</strong> Once you select an option, it locks automatically and cannot be changed.</li>
+            <li><strong>Offline Safe &amp; Auto-Submit:</strong> Continues offline and submits automatically at <code>00:00</code>.</li>
           </ul>
         </div>
       </div>
@@ -550,7 +622,7 @@
       if (!prepared) {
         const selectedQuestions = selectLocalBalancedQuestions(questions, subjects, effectiveTotal);
         const now = Date.now();
-        const durationSec = durationMin * 60;
+        const durationSec = selectedQuestions.length * 70;
         prepared = {
           attemptId: `local_mock_${now}`,
           examType: 'mock_exam',
@@ -558,6 +630,8 @@
           startedAtMs: now,
           deadlineMs: now + durationSec * 1000,
           durationSec,
+          questionLimitSec: 70,
+          lockAnswerOnSelect: true,
           marksPerQuestion: settings.marksPerQuestion || 1,
           negativeMarking: Boolean(settings.negativeMarking),
           negativeMarkValue: Number(settings.negativeMarkValue || 0),
@@ -577,6 +651,10 @@
         startedAtMs: prepared.startedAtMs,
         deadlineMs: prepared.deadlineMs,
         durationSec: prepared.durationSec,
+        questionLimitSec: Number(prepared.questionLimitSec) || 70,
+        lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
+        questionDeadlines: {},
+        timedOutQuestions: {},
         marksPerQuestion: prepared.marksPerQuestion || 1,
         negativeMarking: Boolean(prepared.negativeMarking),
         negativeMarkValue: Number(prepared.negativeMarkValue || 0),
@@ -589,6 +667,7 @@
         offlinePrepared: Boolean(prepared.offlinePrepared)
       };
 
+      ensureCurrentQuestionDeadline();
       await persistExam();
       enterExamSimulator(container);
     });
@@ -657,7 +736,7 @@
     const unattemptedCount = total - answeredCount;
     const remSec = Math.ceil(Math.max(0, activeExam.deadlineMs - Date.now()) / 1000);
 
-    const isLockedMode = Boolean(activeExam.lockAnswerOnSelect || activeExam.examType === 'selected_chapters');
+    const isLockedMode = Boolean(activeExam.lockAnswerOnSelect !== false);
     const isAnswerLocked = isLockedMode && selected !== undefined;
     const isQuestionExpired = Boolean(
       activeExam.questionLimitSec &&
@@ -983,7 +1062,7 @@
     if (report.examType === 'mock_exam') {
       global.ARApp.navigate('results', { reportId: report.id });
     } else {
-      global.ARApp.navigate('results', { customReport: report });
+      global.ARApp.navigate('results', { reportId: report.id, customReport: report });
     }
   }
 

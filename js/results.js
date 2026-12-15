@@ -28,9 +28,14 @@
       subjects, questions, attempts, mockExams, studyLogs, mistakes, settings, chapterStates, chapterTests, dailyChapterExams
     });
 
+    const allExams = [...mockExams, ...chapterTests, ...dailyChapterExams]
+      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+
     const selectedReport = options.customReport
       ? options.customReport
-      : (options.reportId ? mockExams.find((m) => m.id === options.reportId) : (options.mode === 'results' ? mockExams[0] : null));
+      : (options.reportId
+          ? allExams.find((m) => m.id === options.reportId || m.attemptId === options.reportId)
+          : (options.mode === 'results' ? allExams[0] : null));
 
     if (selectedReport) {
       renderSingleExamReport(container, selectedReport, mockExams, subjects, mistakes, settings);
@@ -114,9 +119,9 @@
 
         <div class="card">
           <h2 class="section-heading">Recent Examinations</h2>
-          ${mockExams.length > 0 ? `
+          ${allExams.length > 0 ? `
             <div class="stack" style="gap:10px;margin-bottom:14px;">
-              ${mockExams.slice(0, 5).map((m) => `
+              ${allExams.slice(0, 8).map((m) => `
                 <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
                   <div>
                     <strong style="color:var(--navy-900);">${esc(m.title)} — ${m.percentage}%</strong>
@@ -127,18 +132,18 @@
                       </span>
                     </div>
                   </div>
-                  <button type="button" class="btn btn-secondary btn-sm" data-open-report="${esc(m.id)}">Report</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-open-report="${esc(m.id || m.attemptId)}">Report</button>
                 </div>
               `).join('')}
             </div>
-          ` : '<p class="small-note">No mock exams completed yet.</p>'}
+          ` : '<p class="small-note">No exams completed yet.</p>'}
         </div>
       </div>
     `;
 
     container.querySelector('#perf-back-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
     container.querySelectorAll('[data-open-report]').forEach((btn) => {
-      btn.addEventListener('click', () => renderResultsOrPerformance(container, { reportId: btn.getAttribute('data-open-report') }));
+      btn.addEventListener('click', () => global.ARApp.navigate('results', { reportId: btn.getAttribute('data-open-report') }));
     });
     container.querySelectorAll('[data-revise-ch]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-revise-ch'), tab: 'revision' }));
@@ -261,7 +266,7 @@
       </div>
     `;
 
-    container.querySelector('#rep-all-perf').addEventListener('click', () => renderResultsOrPerformance(container, { mode: 'performance' }));
+    container.querySelector('#rep-all-perf').addEventListener('click', () => global.ARApp.navigate('performance'));
     container.querySelector('#rep-mistakes-btn').addEventListener('click', () => global.ARApp.navigate('mistakes'));
     const listEl = container.querySelector('#rep-review-list');
     container.querySelectorAll('[data-rev-filter]').forEach((btn) => {

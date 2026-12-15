@@ -145,7 +145,7 @@
     `;
 
     if (challengeQuestions.length === 0) {
-      container.innerHTML = `<div class="card empty-state"><h3>No Questions Available</h3><p>Add questions in Admin first.</p></div>`;
+      container.innerHTML = `<div class="card empty-state"><h3>No Questions Available</h3><p class="small-note">Questions are loading or unavailable offline.</p></div>`;
       return;
     }
 

@@ -81,6 +81,50 @@
     });
   }
 
+  function showNcertRequiredPopup(chaptersOrTitles, options = {}) {
+    const esc = global.ARAnalytics ? global.ARAnalytics.escapeHtml : (s) => String(s || '');
+    const list = (Array.isArray(chaptersOrTitles) ? chaptersOrTitles : [chaptersOrTitles])
+      .filter(Boolean)
+      .map((item) => (typeof item === 'string' ? item : (item.title || item.id || 'Selected Chapter')));
+    const uniqueNames = [...new Set(list)];
+
+    const buttons = [];
+    if (options.chapterId) {
+      buttons.push({ label: 'Open 7. NCERT Book', className: 'btn btn-secondary', id: 'dlg-ncert-tab-btn' });
+    }
+    buttons.push({ label: 'OK / Samajh Gaya', className: 'btn btn-primary', close: true });
+
+    openCustomDialog(
+      'NCERT Book Upload Required',
+      `
+        <div class="stack" style="gap:10px;">
+          <div class="notice-banner is-warning">
+            <div>
+              <strong>Aapka NCERT Book PDF upload nahi hai!</strong><br>
+              <span>Pehle Parent Portal se is chapter ka NCERT Book PDF upload kar lein. Bina NCERT Book PDF ke AI Notes, Vocabulary, Daily MCQ Exam, Chapter Test, aur Selected-Chapter Exam nahi banenge.</span>
+            </div>
+          </div>
+          ${uniqueNames.length > 0 ? `
+            <div>
+              <div class="small-note" style="font-weight:700;margin-bottom:4px;">Missing NCERT Book PDF:</div>
+              <ul class="concept-list" style="margin:0;">
+                ${uniqueNames.map((n) => `<li><strong>${esc(n)}</strong></li>`).join('')}
+              </ul>
+            </div>
+          ` : ''}
+        </div>
+      `,
+      buttons
+    );
+
+    if (options.chapterId) {
+      document.getElementById('dlg-ncert-tab-btn')?.addEventListener('click', () => {
+        closeDialog();
+        navigate('chapter', { chapterId: options.chapterId, tab: 'ncert' });
+      });
+    }
+  }
+
   function updateNavHighlight(route) {
     let mapped = route;
     if (route === 'chapter') mapped = 'learn';
@@ -152,6 +196,7 @@
   }
 
   async function navigate(route, params = {}, options = {}) {
+    closeDialog();
     global.ARExamination.stopExamTimer();
     if (route === 'learn' && !options.fromHistory && !Object.prototype.hasOwnProperty.call(params, 'subjectFilter')) {
       params = { ...params, subjectFilter: 'all' };
@@ -390,6 +435,7 @@
     showToast,
     openCustomDialog,
     confirmDialog,
+    showNcertRequiredPopup,
     closeDialog
   };
 

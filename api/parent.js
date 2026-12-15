@@ -2,7 +2,7 @@
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { hashPassword, generateOpaqueToken } = require('../lib/security');
-const { validatePasswordStrength, validateChapterVideosInput } = require('../lib/validation');
+const { validatePasswordStrength, validateChapterVideosInput, validateCoverImageDataUrl } = require('../lib/validation');
 const { parseApiKeysInput, buildPublicGeminiKeySummary } = require('../lib/gemini');
 const { getOptionalEnv } = require('../lib/env');
 
@@ -351,6 +351,33 @@ module.exports = withAuth(async function handler(req, res) {
       ok: true,
       geminiKeys: buildPublicGeminiKeySummary(nextKeys)
     });
+  }
+
+  if (action === 'set_subject_cover') {
+    const subjectId = String(body.subjectId || '').trim();
+    if (!subjectId) return sendError(res, 400, 'subjectId is required.', 'BAD_REQUEST');
+    const subject = await db.collection('subjects').findOne({ id: subjectId }, { projection: { id: 1 } });
+    if (!subject) return sendError(res, 404, 'Subject not found.', 'NOT_FOUND');
+
+    const check = validateCoverImageDataUrl(body.coverImage);
+    if (!check.valid) {
+      return sendError(res, 400, check.error, 'INVALID_COVER_IMAGE');
+    }
+    await db.collection('subjects').updateOne(
+      { id: subjectId },
+      { $set: { coverImage: check.value, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, subjectId, coverImage: check.value });
+  }
+
+  if (action === 'reset_subject_cover') {
+    const subjectId = String(body.subjectId || '').trim();
+    if (!subjectId) return sendError(res, 400, 'subjectId is required.', 'BAD_REQUEST');
+    await db.collection('subjects').updateOne(
+      { id: subjectId },
+      { $set: { coverImage: null, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, subjectId });
   }
 
   return sendError(res, 400, 'Unknown parent action.', 'BAD_ACTION');

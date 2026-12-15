@@ -218,7 +218,7 @@
     });
 
     container.querySelectorAll('[data-open-ch]').forEach((btn) => {
-      btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-open-ch') }));
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-open-ch'), tab: 'notes' }));
     });
 
     container.querySelectorAll('[data-toggle-revised]').forEach((btn) => {

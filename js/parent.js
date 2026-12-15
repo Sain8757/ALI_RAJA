@@ -354,6 +354,40 @@
         ` : '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>'}
       </div>
 
+      <div class="card" style="margin-bottom:20px;">
+        <h2 class="section-heading">Syllabus Book Cover Photo (A4 Size)</h2>
+        <p class="small-note" style="margin-top:0;">
+          Change any syllabus book’s cover photo on the student shelf. Any A4 or regular image is automatically fitted to crisp A4 portrait size (210:297) without upload errors.
+        </p>
+        <div class="grid-2" style="align-items:start;">
+          <div class="stack" style="gap:12px;">
+            <div class="form-field">
+              <label class="form-label" for="par-cover-sub">Select Syllabus / Subject</label>
+              <select id="par-cover-sub" class="select">
+                ${subjects.map((s) => `
+                  <option value="${esc(s.id)}" ${s.id === (global._parentCoverSubjectId || subjects[0]?.id) ? 'selected' : ''}>
+                    ${esc(s.name)}${s.coverImage ? ' (Custom Cover ✓)' : ''}
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="par-cover-file">Upload A4 Cover Image (JPG, PNG, WebP)</label>
+              <input id="par-cover-file" type="file" accept="image/*" class="input" style="padding:8px;">
+            </div>
+            <div class="row-wrap" style="justify-content:space-between;">
+              <button type="button" class="btn btn-secondary btn-sm" id="par-cover-reset" ${!navigator.onLine ? 'disabled' : ''}>Reset Default Cover</button>
+              <button type="button" class="btn btn-primary btn-sm" id="par-cover-upload" ${!navigator.onLine ? 'disabled' : ''}>Save A4 Cover Photo</button>
+            </div>
+          </div>
+
+          <div class="card card-sky" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px;">
+            <div class="small-note" style="font-weight:700;color:var(--navy-900);">Live A4 Cover Preview</div>
+            <div id="par-cover-preview" class="par-cover-preview-box"></div>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <h2 class="section-heading">Syllabus Weightage &amp; Question Bank</h2>
         <p class="small-note" style="margin-top:0;">Configure verified JMI chapter importance (never assumed equal) or export a full backup.</p>
@@ -615,6 +649,125 @@
         renderParentDashboard(container);
       } catch (err) {
         global.ARApp.showToast(err.message || 'Could not reset cooldowns.', 'danger');
+      }
+    });
+
+    async function processImageToA4DataUrl(file) {
+      const targetW = 700;
+      const targetH = 990; // Exact 210:297 A4 portrait ratio
+      let imgSource;
+      let objectUrl = null;
+      if (typeof global.createImageBitmap === 'function') {
+        imgSource = await global.createImageBitmap(file);
+      } else {
+        objectUrl = URL.createObjectURL(file);
+        imgSource = await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('Could not decode selected image.'));
+          img.src = objectUrl;
+        });
+      }
+
+      try {
+        const srcW = imgSource.width || imgSource.naturalWidth;
+        const srcH = imgSource.height || imgSource.naturalHeight;
+        if (!srcW || !srcH) throw new Error('Invalid image dimensions.');
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetW, targetH);
+
+        // Cover crop cleanly preserving aspect ratio (1:1 edge-to-edge for A4 photos)
+        const scale = Math.max(targetW / srcW, targetH / srcH);
+        const drawW = srcW * scale;
+        const drawH = srcH * scale;
+        const dx = (targetW - drawW) / 2;
+        const dy = (targetH - drawH) / 2;
+        ctx.drawImage(imgSource, dx, dy, drawW, drawH);
+
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+        if (dataUrl.length > 650 * 1024) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        }
+        return dataUrl;
+      } finally {
+        if (imgSource && typeof imgSource.close === 'function') imgSource.close();
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      }
+    }
+
+    const coverSubSelect = container.querySelector('#par-cover-sub');
+    const coverPreviewEl = container.querySelector('#par-cover-preview');
+    const coverResetBtn = container.querySelector('#par-cover-reset');
+
+    function syncCoverPreview(subId) {
+      global._parentCoverSubjectId = subId;
+      const sub = subjects.find((s) => s.id === subId);
+      if (!coverPreviewEl || !sub) return;
+      if (sub.coverImage) {
+        coverPreviewEl.innerHTML = `<img src="${esc(sub.coverImage)}" alt="${esc(sub.name)} A4 cover" class="par-cover-preview-img">`;
+        if (coverResetBtn) coverResetBtn.disabled = !navigator.onLine;
+      } else {
+        coverPreviewEl.innerHTML = `<div class="par-cover-preview-empty">${esc(sub.shortName || sub.name)}<br><span>Default Book Cover</span></div>`;
+        if (coverResetBtn) coverResetBtn.disabled = true;
+      }
+    }
+
+    if (coverSubSelect) {
+      syncCoverPreview(coverSubSelect.value);
+      coverSubSelect.addEventListener('change', () => syncCoverPreview(coverSubSelect.value));
+    }
+
+    container.querySelector('#par-cover-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !coverPreviewEl) return;
+      try {
+        const previewDataUrl = await processImageToA4DataUrl(file);
+        coverPreviewEl.innerHTML = `<img src="${previewDataUrl}" alt="A4 cover preview" class="par-cover-preview-img">`;
+      } catch (_err) {}
+    });
+
+    container.querySelector('#par-cover-upload')?.addEventListener('click', async () => {
+      const subjectId = coverSubSelect?.value;
+      const file = container.querySelector('#par-cover-file')?.files?.[0];
+      if (!subjectId || !file) {
+        global.ARApp.showToast('Please select an image first.', 'warning');
+        return;
+      }
+      if (!file.type.startsWith('image/')) {
+        global.ARApp.showToast('Please choose a valid image file (JPG, PNG, WebP).', 'warning');
+        return;
+      }
+      const btn = container.querySelector('#par-cover-upload');
+      btn.disabled = true;
+      btn.textContent = 'Processing A4 Cover...';
+      try {
+        const coverImage = await processImageToA4DataUrl(file);
+        await global.ARApi.parentAction('set_subject_cover', { subjectId, coverImage });
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast('A4 Syllabus cover updated!', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not upload cover photo.', 'danger');
+        btn.disabled = false;
+        btn.textContent = 'Save A4 Cover Photo';
+      }
+    });
+
+    container.querySelector('#par-cover-reset')?.addEventListener('click', async () => {
+      const subjectId = coverSubSelect?.value;
+      if (!subjectId) return;
+      try {
+        await global.ARApi.parentAction('reset_subject_cover', { subjectId });
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast('Reverted to default book cover.', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not reset cover.', 'danger');
       }
     });
 

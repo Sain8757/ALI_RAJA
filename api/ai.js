@@ -52,6 +52,9 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'notes') {
     if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+      return sendError(res, 400, `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle Parent Portal se NCERT Book PDF upload karein.`, 'NCERT_PDF_REQUIRED');
+    }
     const aiNotes = await generateChapterNotes({
       db,
       userId: user.userId,
@@ -65,6 +68,9 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'vocabulary') {
     if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+      return sendError(res, 400, `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle Parent Portal se NCERT Book PDF upload karein.`, 'NCERT_PDF_REQUIRED');
+    }
     const existing = await db.collection('vocabulary').find({ chapterId: chapter.id }).toArray();
     const enrichedCount = existing.filter(isVocabEntryEnriched).length;
     if (existing.length >= 25 && enrichedCount >= 25 && !body.forceMore) {
@@ -83,12 +89,15 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'generate_mcqs') {
     if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+      return sendError(res, 400, `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle Parent Portal se NCERT Book PDF upload karein.`, 'NCERT_PDF_REQUIRED');
+    }
     const existingQs = await db.collection('questions')
       .find({ chapterId: chapter.id }, { projection: { question: 1 } })
       .sort({ createdAt: -1 })
-      .limit(30)
+      .limit(50)
       .toArray();
-    const count = Math.min(20, Math.max(1, Number(body.count) || 10));
+    const count = Math.min(25, Math.max(1, Number(body.count) || 10));
     const generated = await generateChapterMcqs({
       db,
       userId: user.userId,

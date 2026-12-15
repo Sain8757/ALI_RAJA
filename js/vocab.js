@@ -233,8 +233,17 @@
         return true;
       });
 
+      const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
+
       panel.innerHTML = `
         <div class="stack">
+          ${!hasNcertPdf ? `
+            <div class="notice-banner is-warning">
+              <div>
+                <strong>NCERT Book PDF Upload Nahi Hai:</strong> Is chapter ki Vocabulary generate karne ke liye pehle Parent Portal se NCERT Book PDF upload karein.
+              </div>
+            </div>
+          ` : ''}
           <div class="card card-sky">
             <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
               <div>
@@ -309,9 +318,13 @@
       });
 
       panel.querySelector('#vb-gen-btn')?.addEventListener('click', async () => {
+        if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+          global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+          return;
+        }
         const btn = panel.querySelector('#vb-gen-btn');
         btn.disabled = true;
-        btn.textContent = 'Generating glossary...';
+        btn.textContent = 'Generating glossary from NCERT PDF...';
         try {
           const res = await global.ARApi.aiRequest({
             action: 'vocabulary',
@@ -326,9 +339,13 @@
             draw();
           }
         } catch (err) {
-          global.ARApp.showToast(err.message || 'Could not generate vocabulary.', 'danger');
+          if (err && err.code === 'NCERT_PDF_REQUIRED') {
+            global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
+          } else {
+            global.ARApp.showToast(err.message || 'Could not generate vocabulary.', 'danger');
+          }
           btn.disabled = false;
-          btn.textContent = 'Generate Chapter Glossary (AI)';
+          btn.textContent = needsUpgrade ? 'Generate / Upgrade 25+ Words (AI)' : 'Generate More Words (AI)';
         }
       });
 

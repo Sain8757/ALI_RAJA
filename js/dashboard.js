@@ -201,7 +201,12 @@
                   ${(subject.chapters || []).map((chapter) => `
                     <label data-ai-chapter-label="${esc(`${subject.name} ${chapter.title}`.toLowerCase())}" style="display:flex;align-items:flex-start;gap:8px;padding:6px;cursor:pointer;">
                       <input type="checkbox" data-ai-chapter value="${esc(chapter.id)}" style="margin-top:3px;">
-                      <span>${esc(chapter.title)}</span>
+                      <span>
+                        ${esc(chapter.title)}
+                        ${chapter.ncertPdf && chapter.ncertPdf.uploadId
+                          ? '<span class="badge badge-success" style="font-size:0.66rem;margin-left:4px;">PDF ✓</span>'
+                          : '<span class="badge badge-warning" style="font-size:0.66rem;margin-left:4px;">No PDF</span>'}
+                      </span>
                     </label>
                   `).join('')}
                 </div>
@@ -210,7 +215,7 @@
           </div>
           <div id="dash-ai-exam-error" class="notice-banner is-warning hidden" role="alert" style="margin-top:12px;"></div>
           <div class="row-wrap" style="justify-content:flex-end;margin-top:16px;">
-            <button type="button" class="btn btn-primary btn-lg" id="dash-start-ai-exam" disabled>Generate Paper &amp; Start</button>
+            <button type="button" class="btn btn-primary btn-lg" id="dash-start-ai-exam" disabled>Generate from NCERT &amp; Start Test</button>
           </div>
         </div>
       </dialog>
@@ -335,24 +340,40 @@
         return;
       }
       const chapterIds = aiChapterChecks.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
+      const allChaptersById = new Map(subjects.flatMap((s) => (s.chapters || []).map((c) => [c.id, c])));
+      const missingPdfChapters = chapterIds
+        .map((id) => allChaptersById.get(id))
+        .filter((ch) => !ch || !ch.ncertPdf || !ch.ncertPdf.uploadId);
+
+      if (missingPdfChapters.length > 0) {
+        aiExamDialog?.close();
+        global.ARApp.showNcertRequiredPopup(missingPdfChapters);
+        return;
+      }
+
       aiExamError.classList.add('hidden');
       aiExamError.textContent = '';
       aiStartButton.disabled = true;
       aiCloseButton.disabled = true;
-      aiStartButton.textContent = 'Generating 0/25 questions...';
+      aiStartButton.textContent = 'Generating 0/25 from NCERT PDF...';
       try {
         await global.ARExamination.launchSelectedChaptersExam(container, chapterIds, selectedAiDifficulty, (progress) => {
           aiStartButton.textContent = `Generating ${progress.generated}/25...`;
           aiSelectedCount.textContent = `Chapter ${progress.chapterIndex}/${progress.chapterTotal}: ${progress.chapterName}`;
         });
       } catch (error) {
-        aiExamError.textContent = error.message || 'Could not generate the exam paper.';
-        aiExamError.classList.remove('hidden');
-        global.ARApp.showToast(error.message || 'Could not generate the exam paper.', 'error');
+        if (error && error.code === 'NCERT_PDF_REQUIRED') {
+          aiExamDialog?.close();
+          global.ARApp.showNcertRequiredPopup(error.missingChapters || []);
+        } else {
+          aiExamError.textContent = error.message || 'Could not generate the exam paper.';
+          aiExamError.classList.remove('hidden');
+          global.ARApp.showToast(error.message || 'Could not generate the exam paper.', 'danger');
+        }
         updateAiSelection();
       } finally {
         aiCloseButton.disabled = false;
-        aiStartButton.textContent = 'Generate Paper & Start';
+        aiStartButton.textContent = 'Generate from NCERT & Start Test';
       }
     });
 
