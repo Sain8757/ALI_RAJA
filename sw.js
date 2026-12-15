@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.4.1';
+const CACHE_NAME = 'ali-raja-jmi-v3.5.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -13,6 +13,7 @@ const PRECACHE_ASSETS = [
   './js/timer.js',
   './js/analytics.js',
   './js/vocab.js',
+  './js/dictionary.js',
   './js/studybuddy.js',
   './js/dashboard.js',
   './js/practice.js',

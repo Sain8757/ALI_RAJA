@@ -44,6 +44,7 @@ async function handleGetBootstrap(db, studentUserId) {
   const mistakes = [];
   const studyLogs = [];
   const attempts = [];
+  const pyqPapers = [];
   let settings = null;
 
   for (const doc of progressDocs) {
@@ -57,6 +58,8 @@ async function handleGetBootstrap(db, studentUserId) {
       studyLogs.push(doc.value);
     } else if (doc.recordType === 'practice_attempt') {
       attempts.push(doc.value);
+    } else if (doc.recordType === 'pyq_paper' && doc.value) {
+      pyqPapers.push(doc.value);
     }
   }
 
@@ -69,6 +72,7 @@ async function handleGetBootstrap(db, studentUserId) {
     examAttempts,
     studyLogs: studyLogs.sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey))),
     practiceAttempts: attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)),
+    pyqPapers: pyqPapers.sort((a, b) => Number(a.year) - Number(b.year)),
     vocabulary: vocabDocs,
     studyPlan,
     achievements,
@@ -140,6 +144,42 @@ module.exports = withAuth(async function handler(req, res) {
         fileSize: chapter.ncertPdf.fileSize,
         mimeType: chapter.ncertPdf.mimeType || 'application/pdf',
         totalChunks: chapter.ncertPdf.totalChunks,
+        chunkIndex,
+        dataBase64: chunk.dataBase64
+      });
+    }
+
+    if (resource === 'pyqPdfChunk') {
+      const year = Number(req.query && req.query.year);
+      const chunkIndex = Number(req.query && req.query.chunkIndex);
+      if (!Number.isInteger(year) || year < 2016 || year > 2026 || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
+        return sendError(res, 400, 'Valid year (2016-2026) and chunkIndex are required.', 'BAD_REQUEST');
+      }
+      const metaDoc = await db.collection('studentProgress').findOne({
+        userId: studentUserId,
+        recordKey: `pyq_paper:${year}`,
+        recordType: 'pyq_paper'
+      });
+      const pyqMeta = metaDoc && metaDoc.value;
+      if (!pyqMeta || !pyqMeta.uploadId) {
+        return sendError(res, 404, `No question paper PDF uploaded for ${year}.`, 'PDF_NOT_FOUND');
+      }
+      const chunk = await db.collection('pyqPdfChunks').findOne({
+        year,
+        uploadId: pyqMeta.uploadId,
+        chunkIndex
+      });
+      if (!chunk) {
+        return sendError(res, 404, 'PYQ PDF chunk not found.', 'PDF_CHUNK_NOT_FOUND');
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        year,
+        uploadId: pyqMeta.uploadId,
+        fileName: pyqMeta.fileName,
+        fileSize: pyqMeta.fileSize,
+        mimeType: pyqMeta.mimeType || 'application/pdf',
+        totalChunks: pyqMeta.totalChunks,
         chunkIndex,
         dataBase64: chunk.dataBase64
       });

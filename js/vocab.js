@@ -576,6 +576,7 @@
             <p class="page-subtitle">English &amp; Easy Hindi glossary stored offline across your chapters.</p>
           </div>
           <div class="row-wrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="vh-open-dict">Dictionary</button>
             <button type="button" class="btn btn-primary btn-sm" id="vh-daily-test" ${words.length < 2 ? 'disabled' : ''}>Daily Vocab Test</button>
             <button type="button" class="btn btn-secondary btn-sm" id="vh-back">&larr; Back</button>
           </div>
@@ -614,6 +615,7 @@
       `;
 
       container.querySelector('#vh-back').addEventListener('click', () => global.ARApp.navigate('practice'));
+      container.querySelector('#vh-open-dict')?.addEventListener('click', () => global.ARApp.navigate('dictionary'));
       container.querySelector('#vh-daily-test')?.addEventListener('click', () => openVocabTestModal(words));
       container.querySelector('#vh-search')?.addEventListener('input', (e) => { search = e.target.value; draw(); });
       container.querySelectorAll('[data-vh-tab]').forEach((b) => {

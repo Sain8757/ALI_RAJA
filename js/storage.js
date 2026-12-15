@@ -400,6 +400,7 @@
       }
       if (data.studyPlan) await setKV('studyPlan', data.studyPlan);
       if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
+      if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
 
       await setKV('lastSyncedAt', Date.now());
       return true;
@@ -955,6 +956,23 @@
     return getKV('achievements', []);
   }
 
+  async function getPyqPapers() {
+    const list = await getKV('pyqPapers', []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function getPyqPdf(year) {
+    return getChapterPdf(`pyq-${year}`);
+  }
+
+  async function savePyqPdf(year, record) {
+    return saveChapterPdf(`pyq-${year}`, record);
+  }
+
+  async function deletePyqPdf(year) {
+    return deleteChapterPdf(`pyq-${year}`);
+  }
+
   async function exportFullBackup() {
     return {
       app: 'ALI RAJA | JMI Class 9 Entrance 2027',
@@ -1055,6 +1073,10 @@
     getChapterPdf,
     saveChapterPdf,
     deleteChapterPdf,
+    getPyqPapers,
+    getPyqPdf,
+    savePyqPdf,
+    deletePyqPdf,
     getBookmarkedQuestionIds,
     toggleBookmarkedQuestion,
     getStudyPlan,

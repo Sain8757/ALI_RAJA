@@ -316,6 +316,7 @@
               ${global.ARSpeech && global.ARSpeech.isSupported() ? `
                 <button type="button" class="btn btn-secondary btn-sm" id="dash-wod-speak">&#128266; Listen</button>
               ` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-dict-btn">Dictionary</button>
               <button type="button" class="btn btn-secondary btn-sm" id="dash-vocab-btn">Vocabulary Builder &rarr;</button>
             </div>
           </div>
@@ -369,6 +370,9 @@
 
     container.querySelector('#dash-vocab-btn')?.addEventListener('click', () => {
       global.ARApp.navigate('vocab');
+    });
+    container.querySelector('#dash-dict-btn')?.addEventListener('click', () => {
+      global.ARApp.navigate('dictionary', { word: wod?.word || '' });
     });
     container.querySelector('#dash-wod-speak')?.addEventListener('click', () => {
       if (wod && global.ARSpeech) {

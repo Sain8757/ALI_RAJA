@@ -1066,10 +1066,93 @@
     }
   }
 
+  async function launchPyqPaperExam(container, year, questionCount = 25, onProgress = () => {}) {
+    if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
+      throw new Error('Connect online and sign in to generate MCQs from the PYQ PDF.');
+    }
+    const cleanYear = Number(year);
+    const targetCount = Math.min(25, Math.max(5, Number(questionCount) || 25));
+    const generatedQuestions = [];
+    const generatedIds = [];
+    let stalledBatches = 0;
+
+    while (generatedQuestions.length < targetCount) {
+      const remaining = targetCount - generatedQuestions.length;
+      const batchCount = Math.min(10, remaining);
+      const res = await global.ARApi.aiRequest({
+        action: 'generate_pyq_mcqs',
+        pyqYear: cleanYear,
+        count: batchCount
+      });
+      const batch = Array.isArray(res.questions) ? res.questions : [];
+      const before = generatedQuestions.length;
+      for (const q of batch) {
+        if (!generatedIds.includes(q.id) && generatedQuestions.length < targetCount) {
+          generatedQuestions.push(q);
+          generatedIds.push(q.id);
+        }
+      }
+      onProgress({ generated: generatedQuestions.length, total: targetCount });
+      if (generatedQuestions.length === before) {
+        stalledBatches++;
+        if (stalledBatches >= 3) break;
+      } else {
+        stalledBatches = 0;
+      }
+    }
+
+    if (generatedQuestions.length === 0) {
+      throw new Error(`Could not extract questions from JMI ${cleanYear} PDF. Try again in a moment.`);
+    }
+
+    const prepRes = await global.ARApi.prepareExam({
+      examType: 'pyq_paper',
+      pyqYear: cleanYear,
+      questionCount: generatedQuestions.length,
+      questionIds: generatedIds
+    });
+    const prepared = prepRes && prepRes.exam;
+    if (!prepared || !Array.isArray(prepared.questions) || prepared.questions.length === 0) {
+      throw new Error('Could not prepare PYQ examination.');
+    }
+
+    activeExam = {
+      id: prepared.attemptId,
+      attemptId: prepared.attemptId,
+      clientAttemptId: prepared.attemptId,
+      examType: prepared.examType,
+      chapterId: null,
+      subjectId: 'pyq',
+      title: prepared.title,
+      startedAtMs: prepared.startedAtMs,
+      deadlineMs: prepared.deadlineMs,
+      durationSec: prepared.durationSec,
+      questionLimitSec: Number(prepared.questionLimitSec) || 70,
+      lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
+      questionDeadlines: {},
+      timedOutQuestions: {},
+      marksPerQuestion: prepared.marksPerQuestion || 1,
+      negativeMarking: Boolean(prepared.negativeMarking),
+      negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+      questions: prepared.questions,
+      answers: {},
+      markedReview: {},
+      questionTimes: {},
+      currentIndex: 0,
+      lastSwitchMs: Date.now(),
+      offlinePrepared: false
+    };
+
+    ensureCurrentQuestionDeadline();
+    await persistExam();
+    enterExamSimulator(container);
+  }
+
   global.ARExamination = {
     renderExamView,
     launchPreparedChapterExam,
     launchSelectedChaptersExam,
+    launchPyqPaperExam,
     stopExamTimer
   };
 })(window);

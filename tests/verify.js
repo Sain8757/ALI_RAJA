@@ -41,7 +41,10 @@ const {
   parseApiKeysInput,
   getGeminiKeyPool,
   isVocabEntryEnriched,
-  getChapterNcertPdfBase64
+  getChapterNcertPdfBase64,
+  getPyqPdfBase64,
+  lookupDictionaryWord,
+  generatePyqPaperMcqs
 } = require('../lib/gemini');
 
 async function run() {
@@ -242,6 +245,17 @@ async function run() {
   assert.strictEqual(typeof getGeminiKeyPool, 'function');
   assert.strictEqual(typeof isVocabEntryEnriched, 'function');
   assert.strictEqual(isVocabEntryEnriched({ word: 'Test' }), false);
+  assert.strictEqual(typeof lookupDictionaryWord, 'function');
+  assert.strictEqual(typeof generatePyqPaperMcqs, 'function');
+  assert.strictEqual(typeof getPyqPdfBase64, 'function');
+
+  let badPyqErr = null;
+  try {
+    await getPyqPdfBase64(null, 2010);
+  } catch (err) {
+    badPyqErr = err;
+  }
+  assert(badPyqErr && badPyqErr.code === 'INVALID_PYQ_YEAR', 'Expected INVALID_PYQ_YEAR for year < 2016');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

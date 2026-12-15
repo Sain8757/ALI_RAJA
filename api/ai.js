@@ -8,6 +8,8 @@ const {
   generateChapterNotes,
   generateChapterVocabulary,
   generateChapterMcqs,
+  generatePyqPaperMcqs,
+  lookupDictionaryWord,
   generateMistakeRemediation,
   askStudyBuddy
 } = require('../lib/gemini');
@@ -25,12 +27,21 @@ module.exports = withAuth(async function handler(req, res) {
     return sendError(res, 400, 'AI action is required.', 'BAD_REQUEST');
   }
 
-  // Check cached chapter notes before counting against rate limit
+  // Check cached chapter notes or dictionary entry before counting against rate limit
   if (action === 'notes' && body.chapterId && !body.forceRefresh) {
     const cached = await db.collection('aiContent').findOne({ chapterId: body.chapterId, type: 'notes' });
     if (cached) {
       const glossary = await db.collection('vocabulary').find({ chapterId: body.chapterId }).toArray();
       return sendJson(res, 200, { ok: true, cached: true, aiNotes: cached, glossary });
+    }
+  }
+  if (action === 'dictionary' && body.word && !body.forceRefresh) {
+    const cleanWord = String(body.word || '').trim().toLowerCase();
+    if (cleanWord) {
+      const cached = await db.collection('aiContent').findOne({ id: `dict:${cleanWord}`, type: 'dictionary' });
+      if (cached && cached.entry) {
+        return sendJson(res, 200, { ok: true, cached: true, entry: cached.entry });
+      }
     }
   }
 
@@ -155,6 +166,41 @@ module.exports = withAuth(async function handler(req, res) {
     }
 
     return sendJson(res, 200, { ok: true, remediation });
+  }
+
+  if (action === 'dictionary') {
+    const word = String(body.word || '').trim();
+    if (!word) return sendError(res, 400, 'Please enter a word to look up.', 'BAD_REQUEST');
+    const entry = await lookupDictionaryWord({
+      db,
+      userId: user.userId,
+      role: user.role,
+      word
+    });
+    return sendJson(res, 200, { ok: true, cached: false, entry });
+  }
+
+  if (action === 'generate_pyq_mcqs') {
+    const pyqYear = Number(body.pyqYear || body.year);
+    if (!Number.isInteger(pyqYear) || pyqYear < 2016 || pyqYear > 2026) {
+      return sendError(res, 400, 'Select a valid PYQ year between 2016 and 2026.', 'BAD_REQUEST');
+    }
+    const existingQs = await db.collection('questions')
+      .find({ chapterId: `pyq-${pyqYear}` }, { projection: { question: 1 } })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray();
+    const count = Math.min(15, Math.max(1, Number(body.count) || 10));
+    const generated = await generatePyqPaperMcqs({
+      db,
+      userId: user.userId,
+      role: user.role,
+      year: pyqYear,
+      count,
+      distribution: body.distribution || null,
+      avoidQuestions: existingQs.map((q) => q.question).filter(Boolean)
+    });
+    return sendJson(res, 200, { ok: true, generatedCount: generated.length, questions: generated });
   }
 
   if (action === 'study_buddy') {

@@ -1428,6 +1428,15 @@
           <div class="action-card-meta"><span>Offline glossary</span><span>Open &rarr;</span></div>
         </button>
 
+        <button type="button" class="action-card" id="ph-dict">
+          <div>
+            <span class="badge badge-sky">English &harr; Hindi</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Smart Dictionary</h2>
+            <p class="action-card-desc">Search any word for Hindi + English definitions, 4 meanings, synonyms &amp; audio.</p>
+          </div>
+          <div class="action-card-meta"><span>Instant lookup</span><span>Search &rarr;</span></div>
+        </button>
+
         <button type="button" class="action-card" id="ph-starred">
           <div>
             <span class="badge badge-warning">★ ${starredQuestions.length} Starred</span>
@@ -1461,6 +1470,7 @@
     container.querySelector('#ph-daily20').addEventListener('click', () => global.ARApp.navigate('daily'));
     container.querySelector('#ph-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
     container.querySelector('#ph-vocab').addEventListener('click', () => global.ARApp.navigate('vocab'));
+    container.querySelector('#ph-dict')?.addEventListener('click', () => global.ARApp.navigate('dictionary'));
     container.querySelector('#ph-starred').addEventListener('click', () => {
       if (starredQuestions.length === 0) {
         global.ARApp.showToast('Star any question during practice to revise it here!', 'info');
@@ -1473,29 +1483,33 @@
   }
 
   async function renderTestsHub(container) {
-    const [mockExams, chapterTests, dailyChapterExams, activeExam] = await Promise.all([
+    const [mockExams, chapterTests, dailyChapterExams, activeExam, pyqPapersList] = await Promise.all([
       global.ARStorage.getAllMockResults(),
       global.ARStorage.getChapterTestResults(),
       global.ARStorage.getDailyChapterExamResults(),
-      global.ARStorage.getActiveExam()
+      global.ARStorage.getActiveExam(),
+      global.ARStorage.getPyqPapers ? global.ARStorage.getPyqPapers() : []
     ]);
+    const esc = global.ARAnalytics.escapeHtml;
+    const pyqYears = global.ARApp?.PYQ_YEARS || [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+    const pyqByYear = new Map((pyqPapersList || []).map((p) => [Number(p.year), p]));
 
     container.innerHTML = `
       <div class="page-header">
         <div>
           <h1 class="page-title">Tests &amp; Examinations</h1>
-          <p class="page-subtitle">Pre-frozen, offline-resilient examinations with automatic cloud sync.</p>
+          <p class="page-subtitle">Pre-frozen, offline-resilient examinations + 2016–2026 JMI Previous Year Papers.</p>
         </div>
       </div>
 
       ${activeExam ? `
         <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;">
-          <div><strong>Active Exam Saved:</strong> ${global.ARAnalytics.escapeHtml(activeExam.title)}</div>
+          <div><strong>Active Exam Saved:</strong> ${esc(activeExam.title)}</div>
           <button type="button" class="btn btn-primary btn-sm" id="th-resume">Resume Now</button>
         </div>
       ` : ''}
 
-      <div class="grid-3" style="margin-bottom:20px;">
+      <div class="grid-3" style="margin-bottom:24px;">
         <button type="button" class="action-card action-card-featured" id="th-mock">
           <div>
             <span class="badge badge-sky">100 Qs • 70s/Q • Locked Option</span>
@@ -1523,12 +1537,125 @@
           <div class="action-card-meta"><span>${dailyChapterExams.length} daily exams</span><span>View &rarr;</span></div>
         </button>
       </div>
+
+      <section class="card" aria-label="Previous 10 Years Question Papers 2016 to 2026">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
+          <div>
+            <span class="badge badge-navy">JMI Class 9 Entrance • 1st Page 3D Shelf</span>
+            <h2 class="section-heading" style="margin:6px 0 0;">Previous 10 Years Papers (2016 – 2026)</h2>
+            <p class="small-note" style="margin:4px 0 0;">Parent ke upload kiye hue 2016–2026 PDFs — har square card mein 1st page 3D mein dekhein, PDF padhein, ya 25-Q AI Test dein.</p>
+          </div>
+          <span class="badge badge-sky">${pyqByYear.size} / ${pyqYears.length} Ready</span>
+        </div>
+
+        <div class="pyq-square-grid">
+          ${pyqYears.map((yr) => {
+            const pMeta = pyqByYear.get(yr);
+            return `
+              <article class="pyq-square-card ${pMeta ? 'is-uploaded' : 'is-empty'}">
+                <div class="pyq-sq-head">
+                  <strong class="pyq-sq-year">${yr}</strong>
+                  <span class="badge ${pMeta ? 'badge-success' : 'badge-neutral'}">${pMeta ? 'Paper ✓' : 'Waiting'}</span>
+                </div>
+                <div class="pyq-sq-book-tap" data-pyq-preview="${yr}" title="${pMeta ? `Preview ${yr} Question Paper` : `Ask Parent to upload ${yr} PDF`}">
+                  ${global.ARApp.buildPyq3dBookHtml(yr, pMeta, esc)}
+                </div>
+                <div class="pyq-sq-actions">
+                  ${pMeta ? `
+                    <button type="button" class="btn btn-secondary btn-sm" data-pyq-read="${yr}">Read PDF</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-pyq-test="${yr}">25Q Test</button>
+                  ` : `
+                    <span class="small-note">Parent PDF required</span>
+                  `}
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      </section>
     `;
 
     container.querySelector('#th-resume')?.addEventListener('click', () => global.ARApp.navigate('exam', { autoResume: true }));
     container.querySelector('#th-mock').addEventListener('click', () => global.ARApp.navigate('exam'));
     container.querySelector('#th-chapter-test').addEventListener('click', () => global.ARApp.navigate('learn'));
     container.querySelector('#th-results').addEventListener('click', () => global.ARApp.navigate('performance'));
+
+    async function startPyqTest(yr) {
+      const meta = pyqByYear.get(Number(yr));
+      if (!meta || !meta.uploadId) {
+        global.ARApp.showToast(`JMI ${yr} Paper PDF not uploaded yet.`, 'warning');
+        return;
+      }
+      if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
+        global.ARApp.showToast('Connect online to generate MCQs from the PYQ paper PDF.', 'warning');
+        return;
+      }
+      const btn = container.querySelector(`[data-pyq-test="${yr}"]`);
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Generating 0/25...';
+      }
+      try {
+        await global.ARExamination.launchPyqPaperExam(container, yr, 25, (p) => {
+          if (btn) btn.textContent = `${p.generated}/${p.total} Qs...`;
+        });
+      } catch (err) {
+        global.ARApp.showToast(err.message || `Could not start ${yr} Paper Test.`, 'danger');
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '25Q Test';
+        }
+      }
+    }
+
+    container.querySelectorAll('[data-pyq-read]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const yr = Number(btn.getAttribute('data-pyq-read'));
+        const meta = pyqByYear.get(yr);
+        if (meta) global.ARApp.openPyqPdfReaderDialog(yr, meta);
+      });
+    });
+
+    container.querySelectorAll('[data-pyq-test]').forEach((btn) => {
+      btn.addEventListener('click', () => startPyqTest(Number(btn.getAttribute('data-pyq-test'))));
+    });
+
+    container.querySelectorAll('[data-pyq-preview]').forEach((box) => {
+      box.addEventListener('click', () => {
+        const yr = Number(box.getAttribute('data-pyq-preview'));
+        const meta = pyqByYear.get(yr);
+        if (!meta) {
+          global.ARApp.showToast(`Ask Parent to upload the JMI ${yr} Question Paper PDF from Parent Portal.`, 'info');
+          return;
+        }
+        const dlgBody = global.ARApp.openCustomDialog(
+          `JMI ${yr} Question Paper (3D View)`,
+          `
+            <div class="stack" style="align-items:center;gap:14px;">
+              <div class="pyq-3d-modal-showcase">
+                ${global.ARApp.buildPyq3dBookHtml(yr, meta, esc)}
+              </div>
+              <div class="small-note" style="text-align:center;">
+                <strong>${esc(meta.fileName)}</strong> (${(Number(meta.fileSize || 0) / (1024 * 1024)).toFixed(2)} MB)<br>
+                Attempt 25 JMI MCQs directly from this paper (70s/Q, locked option) or read the full PDF.
+              </div>
+            </div>
+          `,
+          [
+            { label: 'Read Full PDF', className: 'btn btn-secondary', id: 'pyq-mod-read' },
+            { label: 'Start 25Q Timed Test', className: 'btn btn-primary', id: 'pyq-mod-test' }
+          ]
+        );
+        document.getElementById('pyq-mod-read')?.addEventListener('click', () => {
+          global.ARApp.closeDialog();
+          global.ARApp.openPyqPdfReaderDialog(yr, meta);
+        });
+        document.getElementById('pyq-mod-test')?.addEventListener('click', () => {
+          global.ARApp.closeDialog();
+          startPyqTest(yr);
+        });
+      });
+    });
   }
 
   // ---------------- Untimed MCQ Practice Mode ----------------

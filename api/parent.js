@@ -358,7 +358,121 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'test_gemini_keys') {
     const geminiKeys = await testParentGeminiKeys(db);
-    return sendJson(res, 200, { ok: true, geminiKeys });
+    const results = geminiKeys.map((k) => ({
+      ...k,
+      ok: k.status === 'active',
+      error: k.status === 'active' ? null : (k.lastError || (k.status === 'rate_limited' ? 'Cooldown / Rate limited' : 'Error'))
+    }));
+    const healthyCount = results.filter((r) => r.ok).length;
+    return sendJson(res, 200, {
+      ok: true,
+      geminiKeys,
+      results,
+      healthyCount,
+      totalTested: results.length
+    });
+  }
+
+  if (action === 'upload_pyq_pdf_chunk') {
+    const year = Number(body.year);
+    const uploadId = String(body.uploadId || '').trim();
+    const fileName = String(body.fileName || '').trim().slice(0, 180);
+    const fileSize = Number(body.fileSize || 0);
+    const chunkIndex = Number(body.chunkIndex);
+    const totalChunks = Number(body.totalChunks);
+    const dataBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+
+    if (!Number.isInteger(year) || year < 2016 || year > 2026) {
+      return sendError(res, 400, 'PYQ year must be between 2016 and 2026.', 'INVALID_PYQ_YEAR');
+    }
+    if (!uploadId || !fileName || !dataBase64) {
+      return sendError(res, 400, 'Missing required PYQ PDF upload fields.', 'BAD_REQUEST');
+    }
+    if (!/\.pdf$/i.test(fileName)) {
+      return sendError(res, 400, 'Only PDF (.pdf) files are allowed.', 'INVALID_FILE_TYPE');
+    }
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 25 * 1024 * 1024) {
+      return sendError(res, 400, 'PDF size must be between 1 byte and 25 MB.', 'INVALID_FILE_SIZE');
+    }
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 20) {
+      return sendError(res, 400, 'Invalid PDF chunk count.', 'INVALID_CHUNKS');
+    }
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+      return sendError(res, 400, 'Invalid PDF chunk index.', 'INVALID_CHUNK_INDEX');
+    }
+    if (dataBase64.length > 2.6 * 1024 * 1024) {
+      return sendError(res, 400, 'PDF chunk exceeds size limit.', 'CHUNK_TOO_LARGE');
+    }
+
+    await db.collection('pyqPdfChunks').updateOne(
+      { year, uploadId, chunkIndex },
+      {
+        $set: {
+          year,
+          uploadId,
+          chunkIndex,
+          totalChunks,
+          dataBase64,
+          updatedAt: now
+        },
+        $setOnInsert: { createdAt: now }
+      },
+      { upsert: true }
+    );
+
+    const uploadedCount = await db.collection('pyqPdfChunks').countDocuments({ year, uploadId });
+    if (uploadedCount >= totalChunks) {
+      let safePreview = null;
+      if (body.coverPreviewDataUrl) {
+        const previewCheck = validateCoverImageDataUrl(body.coverPreviewDataUrl);
+        if (previewCheck.valid && previewCheck.value) {
+          safePreview = previewCheck.value;
+        }
+      }
+      const pyqPaper = {
+        year,
+        title: `JMI Class 9 Entrance ${year}`,
+        uploadId,
+        fileName,
+        fileSize,
+        mimeType: 'application/pdf',
+        totalChunks,
+        coverPreviewDataUrl: safePreview,
+        uploadedAt: now.getTime(),
+        uploadedBy: req.auth.user.username
+      };
+      await db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: `pyq_paper:${year}` },
+        {
+          $set: {
+            userId: student.userId,
+            recordKey: `pyq_paper:${year}`,
+            recordType: 'pyq_paper',
+            pyqYear: year,
+            value: pyqPaper,
+            updatedAt: now
+          },
+          $setOnInsert: { createdAt: now }
+        },
+        { upsert: true }
+      );
+      await db.collection('pyqPdfChunks').deleteMany({ year, uploadId: { $ne: uploadId } });
+      return sendJson(res, 200, { ok: true, completed: true, year, pyqPaper });
+    }
+
+    return sendJson(res, 200, { ok: true, completed: false, chunkIndex, uploadedCount, totalChunks });
+  }
+
+  if (action === 'delete_pyq_pdf') {
+    const year = Number(body.year);
+    if (!Number.isInteger(year) || year < 2016 || year > 2026) {
+      return sendError(res, 400, 'Invalid PYQ year.', 'INVALID_PYQ_YEAR');
+    }
+    await Promise.all([
+      db.collection('studentProgress').deleteOne({ userId: student.userId, recordKey: `pyq_paper:${year}` }),
+      db.collection('pyqPdfChunks').deleteMany({ year })
+    ]);
+    return sendJson(res, 200, { ok: true, year });
   }
 
   if (action === 'set_subject_cover') {

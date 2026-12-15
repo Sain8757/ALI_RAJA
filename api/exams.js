@@ -370,6 +370,41 @@ module.exports = withAuth(async function handler(req, res) {
       title = examType === 'daily_chapter'
         ? `Daily Chapter Exam — ${chapter.title}`
         : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
+    } else if (examType === 'pyq_paper') {
+      const pyqYear = Number(body.pyqYear || body.year);
+      if (!Number.isInteger(pyqYear) || pyqYear < 2016 || pyqYear > 2026) {
+        return sendError(res, 400, 'Select a valid PYQ year between 2016 and 2026.', 'BAD_REQUEST');
+      }
+      const pyqDoc = await db.collection('studentProgress').findOne({
+        userId: user.userId,
+        recordKey: `pyq_paper:${pyqYear}`,
+        recordType: 'pyq_paper'
+      });
+      if (!pyqDoc || !pyqDoc.value || !pyqDoc.value.uploadId) {
+        return sendError(res, 400, `JMI ${pyqYear} Question Paper PDF upload nahi hai. Pehle Parent Portal se upload karein.`, 'PYQ_PDF_REQUIRED');
+      }
+      const pyqChapterId = `pyq-${pyqYear}`;
+      const providedIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean))];
+      let pool = [];
+      if (providedIds.length > 0) {
+        pool = await db.collection('questions').find({ id: { $in: providedIds }, chapterId: pyqChapterId }).toArray();
+      }
+      if (pool.length === 0) {
+        pool = await db.collection('questions').find({ chapterId: pyqChapterId }).toArray();
+      }
+      if (pool.length === 0) {
+        return sendError(res, 400, `Could not extract questions from JMI ${pyqYear} PDF. Try generating again.`, 'EMPTY_BANK');
+      }
+      const targetCount = Math.min(pool.length, Math.max(1, Number(body.questionCount) || 25));
+      selectedQuestions = shuffleArray(pool).slice(0, targetCount);
+      subjectId = 'pyq';
+      chapterIds = [pyqChapterId];
+      questionLimitSec = 70;
+      durationSec = selectedQuestions.length * 70;
+      lockAnswerOnSelect = true;
+      title = `JMI Previous Year Paper (${pyqYear}) — ${selectedQuestions.length} Qs`;
     } else if (examType === 'mock_exam') {
       const targetCount = Math.min(100, Math.max(10, Number(settings.examTotalQuestions) || 100));
       const [subjects, allQuestions] = await Promise.all([

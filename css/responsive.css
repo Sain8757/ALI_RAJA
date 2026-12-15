@@ -53,6 +53,9 @@
   .diff-stats-grid { grid-template-columns: 1fr; }
   .tt-row { flex-direction: column; align-items: flex-start; }
   .tt-time { min-width: 0; }
+  .pyq-square-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pyq-3d-book { width: 82px; height: 108px; }
+  #header-dict-btn { padding: 5px 8px; font-size: 0.74rem; }
   .nav-cards-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
   .palette-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .question-text { font-size: 1.08rem; }

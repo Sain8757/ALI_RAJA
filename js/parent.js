@@ -20,7 +20,7 @@
       return;
     }
 
-    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, chapterStates, chapterTests, dailyChapterExams] = await Promise.all([
+    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, chapterStates, chapterTests, dailyChapterExams, pyqPapersList] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
@@ -30,8 +30,12 @@
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllChapterStates(),
       global.ARStorage.getChapterTestResults(),
-      global.ARStorage.getDailyChapterExamResults()
+      global.ARStorage.getDailyChapterExamResults(),
+      global.ARStorage.getPyqPapers ? global.ARStorage.getPyqPapers() : []
     ]);
+    const pyqYears = global.ARApp?.PYQ_YEARS || [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+    const pyqByYear = new Map((pyqPapersList || []).map((p) => [Number(p.year), p]));
+    const selectedPyqYear = Number(global._parentPyqYear) >= 2016 && Number(global._parentPyqYear) <= 2026 ? Number(global._parentPyqYear) : 2026;
 
     let serverMeta = { sessions: [], studyPlan: null, recentAiLogs: [], geminiKeys: [], envGeminiKeyConfigured: false };
     if (navigator.onLine) {
@@ -431,6 +435,70 @@
             }).join('')}
           </div>
         ` : '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>'}
+      </div>
+
+      <div class="card par-no-print" id="par-pyq-section" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+          <div>
+            <h2 class="section-heading" style="margin:0;">Previous 10 Years Question Papers (2016–2026) — 3D Square Shelf</h2>
+            <p class="small-note" style="margin:4px 0 0;">
+              Har saal (2016 se 2026 tak) ka JMI Question Paper PDF upload karein. Select ya upload karte hi <strong>PDF ka 1st page 3D square preview</strong> mein dikhega!
+            </p>
+          </div>
+          <span class="badge badge-navy">${pyqByYear.size} / ${pyqYears.length} Uploaded</span>
+        </div>
+
+        <div class="pyq-square-grid par-pyq-grid" style="margin-bottom:18px;">
+          ${pyqYears.map((yr) => {
+            const pMeta = pyqByYear.get(yr);
+            const isSel = yr === selectedPyqYear;
+            return `
+              <button type="button" class="pyq-square-card ${isSel ? 'is-selected' : ''} ${pMeta ? 'is-uploaded' : ''}" data-par-pyq-pick="${yr}">
+                <div class="pyq-sq-head">
+                  <strong class="pyq-sq-year">${yr}</strong>
+                  <span class="badge ${pMeta ? 'badge-success' : 'badge-neutral'}">${pMeta ? 'PDF ✓' : 'Empty'}</span>
+                </div>
+                ${global.ARApp.buildPyq3dBookHtml(yr, pMeta, esc)}
+                <div class="pyq-sq-foot small-note">${pMeta ? esc(pMeta.fileName || `JMI_${yr}.pdf`) : 'Click to upload PDF'}</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="grid-2 card card-sky" style="align-items:center;">
+          <div class="stack" style="gap:10px;">
+            <div class="row-wrap" style="justify-content:space-between;">
+              <label class="form-label" for="par-pyq-year" style="margin:0;">Selected Year Paper</label>
+              <span class="badge badge-neutral" id="par-pyq-badge">Checking...</span>
+            </div>
+            <select id="par-pyq-year" class="select">
+              ${pyqYears.map((yr) => `
+                <option value="${yr}" ${yr === selectedPyqYear ? 'selected' : ''}>JMI Class 9 Paper — ${yr}${pyqByYear.has(yr) ? ' (PDF ✓)' : ''}</option>
+              `).join('')}
+            </select>
+            <div id="par-pyq-info" class="small-note">Select a year above and choose a PDF file.</div>
+            <div class="form-field">
+              <label class="form-label" for="par-pyq-file">Choose Question Paper PDF (max 25 MB)</label>
+              <input id="par-pyq-file" type="file" accept="application/pdf,.pdf" class="input" style="padding:8px;background:var(--white);">
+            </div>
+            <div id="par-pyq-prog-wrap" class="hidden">
+              <div class="small-note" id="par-pyq-prog-text" style="margin-bottom:4px;">Uploading PDF...</div>
+              <div class="progress-track"><div class="progress-fill" id="par-pyq-prog-bar" style="width:0%;"></div></div>
+            </div>
+            <div class="row-wrap" style="gap:8px;justify-content:space-between;">
+              <div class="row-wrap" style="gap:8px;">
+                <button type="button" class="btn btn-danger btn-sm" id="par-pyq-delete" disabled>Remove</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="par-pyq-view" disabled>Read PDF</button>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="par-pyq-upload" ${!navigator.onLine ? 'disabled' : ''}>Upload Paper PDF</button>
+            </div>
+          </div>
+
+          <div class="stack" style="align-items:center;gap:8px;padding:10px;">
+            <div class="small-note" style="font-weight:700;color:var(--navy-900);">Live 3D PDF First-Page Preview</div>
+            <div id="par-pyq-live-3d" class="par-pyq-3d-host"></div>
+          </div>
+        </div>
       </div>
 
       <div class="card par-no-print" style="margin-bottom:20px;">
@@ -922,6 +990,177 @@
         if (objectUrl) URL.revokeObjectURL(objectUrl);
       }
     }
+
+    const pyqYearSelect = container.querySelector('#par-pyq-year');
+    const pyqLive3dHost = container.querySelector('#par-pyq-live-3d');
+    const pyqFileInput = container.querySelector('#par-pyq-file');
+    let pendingPyqPreviewUrl = null;
+    let pendingPyqBlobUrl = null;
+
+    function syncPyqEditor(yearVal) {
+      const yr = Number(yearVal);
+      global._parentPyqYear = yr;
+      const meta = pyqByYear.get(yr) || null;
+      const badgeEl = container.querySelector('#par-pyq-badge');
+      const infoEl = container.querySelector('#par-pyq-info');
+      const delBtn = container.querySelector('#par-pyq-delete');
+      const viewBtn = container.querySelector('#par-pyq-view');
+
+      container.querySelectorAll('[data-par-pyq-pick]').forEach((btn) => {
+        btn.classList.toggle('is-selected', Number(btn.getAttribute('data-par-pyq-pick')) === yr);
+      });
+
+      if (meta && meta.uploadId) {
+        const sizeMb = (Number(meta.fileSize || 0) / (1024 * 1024)).toFixed(2);
+        if (badgeEl) {
+          badgeEl.className = 'badge badge-success';
+          badgeEl.textContent = `${yr} PDF ✓`;
+        }
+        if (infoEl) infoEl.innerHTML = `<strong>${esc(meta.fileName)}</strong> (${sizeMb} MB) • Uploaded ${meta.uploadedAt ? new Date(meta.uploadedAt).toLocaleDateString() : ''}`;
+        if (delBtn) delBtn.disabled = !navigator.onLine;
+        if (viewBtn) viewBtn.disabled = false;
+      } else {
+        if (badgeEl) {
+          badgeEl.className = 'badge badge-neutral';
+          badgeEl.textContent = 'Not Uploaded';
+        }
+        if (infoEl) infoEl.textContent = `No Question Paper uploaded for JMI ${yr} yet.`;
+        if (delBtn) delBtn.disabled = true;
+        if (viewBtn) viewBtn.disabled = true;
+      }
+
+      if (pyqLive3dHost) {
+        pyqLive3dHost.innerHTML = global.ARApp.buildPyq3dBookHtml(yr, meta, esc);
+      }
+    }
+
+    if (pyqYearSelect) {
+      syncPyqEditor(pyqYearSelect.value);
+      pyqYearSelect.addEventListener('change', () => {
+        pendingPyqPreviewUrl = null;
+        if (pendingPyqBlobUrl) {
+          try { URL.revokeObjectURL(pendingPyqBlobUrl); } catch (_e) {}
+          pendingPyqBlobUrl = null;
+        }
+        syncPyqEditor(pyqYearSelect.value);
+      });
+    }
+
+    container.querySelectorAll('[data-par-pyq-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const yr = btn.getAttribute('data-par-pyq-pick');
+        if (pyqYearSelect && yr) {
+          pyqYearSelect.value = yr;
+          syncPyqEditor(yr);
+        }
+      });
+    });
+
+    pyqFileInput?.addEventListener('change', async () => {
+      const file = pyqFileInput.files?.[0];
+      const yr = Number(pyqYearSelect?.value || 2026);
+      if (!file || !pyqLive3dHost) return;
+      pendingPyqPreviewUrl = null;
+      if (pendingPyqBlobUrl) {
+        try { URL.revokeObjectURL(pendingPyqBlobUrl); } catch (_e) {}
+        pendingPyqBlobUrl = null;
+      }
+      if (file.size <= 25 * 1024 * 1024) {
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          pendingPyqBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          pyqLive3dHost.innerHTML = global.ARApp.buildPyq3dBookHtml(yr, { liveBlobPdfUrl: pendingPyqBlobUrl }, esc);
+          const renderedUrl = await global.ARApp.renderPdfFirstPagePreview(bytes);
+          if (renderedUrl) {
+            pendingPyqPreviewUrl = renderedUrl;
+            pyqLive3dHost.innerHTML = global.ARApp.buildPyq3dBookHtml(yr, { livePreviewUrl: renderedUrl }, esc);
+          }
+        } catch (_err) {}
+      }
+    });
+
+    container.querySelector('#par-pyq-view')?.addEventListener('click', () => {
+      const yr = Number(pyqYearSelect?.value);
+      const meta = pyqByYear.get(yr);
+      if (meta) global.ARApp.openPyqPdfReaderDialog(yr, meta);
+    });
+
+    container.querySelector('#par-pyq-upload')?.addEventListener('click', async () => {
+      const yr = Number(pyqYearSelect?.value);
+      const file = pyqFileInput?.files?.[0];
+      if (!yr || !file) {
+        global.ARApp.showToast('Choose a Question Paper PDF first.', 'warning');
+        return;
+      }
+      if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+        global.ARApp.showToast('Please choose a valid .pdf file.', 'warning');
+        return;
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        global.ARApp.showToast('PDF size must be 25 MB or less.', 'warning');
+        return;
+      }
+
+      const upBtn = container.querySelector('#par-pyq-upload');
+      const progWrap = container.querySelector('#par-pyq-prog-wrap');
+      const progText = container.querySelector('#par-pyq-prog-text');
+      const progBar = container.querySelector('#par-pyq-prog-bar');
+      upBtn.disabled = true;
+      progWrap?.classList.remove('hidden');
+
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!pendingPyqPreviewUrl) {
+          if (progText) progText.textContent = 'Rendering 3D First Page preview...';
+          pendingPyqPreviewUrl = await global.ARApp.renderPdfFirstPagePreview(bytes);
+        }
+        const chunkSize = 1500 * 1024;
+        const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
+        const uploadId = `pyq_${yr}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+        for (let idx = 0; idx < totalChunks; idx++) {
+          const start = idx * chunkSize;
+          const end = Math.min(bytes.length, start + chunkSize);
+          const dataBase64 = encodeBytesToBase64(bytes.subarray(start, end));
+          if (progText) progText.textContent = `Uploading JMI ${yr} Paper: part ${idx + 1}/${totalChunks}...`;
+          if (progBar) progBar.style.width = `${Math.round(((idx + 1) / totalChunks) * 100)}%`;
+
+          await global.ARApi.parentAction('upload_pyq_pdf_chunk', {
+            year: yr,
+            uploadId,
+            fileName: file.name,
+            fileSize: file.size,
+            chunkIndex: idx,
+            totalChunks,
+            dataBase64,
+            ...(idx === totalChunks - 1 && pendingPyqPreviewUrl ? { coverPreviewDataUrl: pendingPyqPreviewUrl } : {})
+          });
+        }
+
+        await global.ARStorage.deletePyqPdf(yr);
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast(`JMI ${yr} Question Paper uploaded with 3D cover!`, 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not upload PYQ PDF.', 'danger');
+        upBtn.disabled = !navigator.onLine;
+      }
+    });
+
+    container.querySelector('#par-pyq-delete')?.addEventListener('click', async () => {
+      const yr = Number(pyqYearSelect?.value);
+      const ok = await global.ARApp.confirmDialog(`Remove JMI ${yr} Paper?`, `Delete uploaded Question Paper PDF for ${yr}?`, 'Remove');
+      if (!ok) return;
+      try {
+        await global.ARApi.parentAction('delete_pyq_pdf', { year: yr });
+        await global.ARStorage.deletePyqPdf(yr);
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast(`Removed JMI ${yr} Paper PDF.`, 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not remove PYQ PDF.', 'danger');
+      }
+    });
 
     const coverSubSelect = container.querySelector('#par-cover-sub');
     const coverPreviewEl = container.querySelector('#par-cover-preview');

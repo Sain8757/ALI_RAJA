@@ -141,6 +141,7 @@
     if (route === 'learn') return { subjectFilter: params.subjectFilter || 'all' };
     if (route === 'exam') return { autoResume: Boolean(params.autoResume) };
     if (route === 'results') return { reportId: params.reportId || null };
+    if (route === 'dictionary') return { word: params.word || '' };
     return {};
   }
 
@@ -249,6 +250,8 @@
         await global.ARDaily.renderDailyChallenge(main);
       } else if (route === 'vocab') {
         await global.ARVocab.renderVocabularyHub(main);
+      } else if (route === 'dictionary') {
+        await global.ARDictionary.renderDictionary(main, params.word || '');
       } else if (route === 'profile') {
         await global.ARProfile.renderProfile(main);
       } else {
@@ -272,15 +275,18 @@
     const bnav = document.getElementById('bottom-nav');
     const desktopNav = document.querySelector('.desktop-nav');
     const historyControls = document.querySelector('.history-controls');
+    const dictBtn = document.getElementById('header-dict-btn');
     if (header) header.classList.remove('hidden');
     if (role === 'parent') {
       if (bnav) bnav.classList.add('hidden');
       if (desktopNav) desktopNav.classList.add('hidden');
       if (historyControls) historyControls.classList.add('hidden');
+      if (dictBtn) dictBtn.classList.add('hidden');
     } else {
       if (bnav) bnav.classList.remove('hidden');
       if (desktopNav) desktopNav.classList.remove('hidden');
       if (historyControls) historyControls.classList.remove('hidden');
+      if (dictBtn) dictBtn.classList.remove('hidden');
     }
   }
 
@@ -399,6 +405,7 @@
     setupHistoryControls();
 
     document.getElementById('dialog-close-btn')?.addEventListener('click', closeDialog);
+    document.getElementById('header-dict-btn')?.addEventListener('click', () => navigate('dictionary'));
     document.querySelectorAll('[data-route]').forEach((btn) => {
       btn.addEventListener('click', () => navigate(btn.getAttribute('data-route')));
     });
@@ -455,7 +462,186 @@
     }
   };
 
+  const PYQ_YEARS = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  let pdfJsLoaderPromise = null;
+
+  function loadPdfJs() {
+    if (global.pdfjsLib) return Promise.resolve(global.pdfjsLib);
+    if (pdfJsLoaderPromise) return pdfJsLoaderPromise;
+    pdfJsLoaderPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      script.async = true;
+      script.onload = () => {
+        if (global.pdfjsLib) {
+          global.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          resolve(global.pdfjsLib);
+        } else {
+          reject(new Error('pdf.js failed to load'));
+        }
+      };
+      script.onerror = () => reject(new Error('pdf.js CDN unreachable'));
+      document.head.appendChild(script);
+    });
+    return pdfJsLoaderPromise;
+  }
+
+  async function renderPdfFirstPagePreview(uint8Bytes) {
+    try {
+      const pdfjs = await loadPdfJs();
+      const loadingTask = pdfjs.getDocument({ data: uint8Bytes.slice() });
+      const pdfDoc = await loadingTask.promise;
+      const page = await pdfDoc.getPage(1);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(2.2, Math.max(0.6, 440 / (baseViewport.width || 440)));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      if (dataUrl.length > 450 * 1024) {
+        dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      }
+      return dataUrl;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function decodeBase64ToBytes(b64) {
+    const binary = atob(String(b64 || ''));
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  async function downloadPyqPdfBytes(year, pyqMeta, forceNetwork = false) {
+    if (!forceNetwork && pyqMeta && pyqMeta.uploadId) {
+      const cached = await global.ARStorage.getPyqPdf(year);
+      if (cached && cached.uploadId === pyqMeta.uploadId && cached.bytes) {
+        return cached.bytes instanceof Uint8Array ? cached.bytes : new Uint8Array(cached.bytes);
+      }
+    }
+    if (!navigator.onLine) {
+      throw new Error(`Connect online once to download JMI ${year} Paper PDF.`);
+    }
+    const totalChunks = Math.max(1, Number(pyqMeta?.totalChunks) || 1);
+    const parts = [];
+    let totalLen = 0;
+    for (let idx = 0; idx < totalChunks; idx++) {
+      const res = await global.ARApi.fetchPyqPdfChunk(year, idx);
+      const chunkBytes = decodeBase64ToBytes(res.dataBase64);
+      parts.push(chunkBytes);
+      totalLen += chunkBytes.length;
+    }
+    const bytes = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of parts) {
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    if (pyqMeta) {
+      await global.ARStorage.savePyqPdf(year, {
+        uploadId: pyqMeta.uploadId,
+        fileName: pyqMeta.fileName,
+        fileSize: pyqMeta.fileSize || bytes.length,
+        bytes
+      });
+    }
+    return bytes;
+  }
+
+  function buildPyq3dBookHtml(year, paperMeta, escFn) {
+    const esc = escFn || (global.ARAnalytics ? global.ARAnalytics.escapeHtml : (s) => String(s || ''));
+    const hasPaper = Boolean(paperMeta && paperMeta.uploadId);
+    const previewUrl = paperMeta?.coverPreviewDataUrl || paperMeta?.livePreviewUrl || '';
+    const liveBlobPdfUrl = paperMeta?.liveBlobPdfUrl || '';
+
+    let coverInner = '';
+    if (previewUrl) {
+      coverInner = `<img src="${esc(previewUrl)}" alt="JMI ${year} Question Paper Page 1" class="pyq-3d-page-img">`;
+    } else if (liveBlobPdfUrl) {
+      coverInner = `<iframe src="${esc(liveBlobPdfUrl)}#page=1&toolbar=0&navpanes=0&scrollbar=0" title="Page 1 Preview" class="pyq-3d-page-frame"></iframe>`;
+    } else if (hasPaper) {
+      coverInner = `
+        <div class="pyq-3d-fallback is-ready">
+          <span class="pyq-3d-yr">${year}</span>
+          <span class="pyq-3d-lbl">JMI Entrance<br>Page 1 Ready</span>
+        </div>
+      `;
+    } else {
+      coverInner = `
+        <div class="pyq-3d-fallback">
+          <span class="pyq-3d-yr">${year}</span>
+          <span class="pyq-3d-lbl">PDF Not<br>Uploaded</span>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="pyq-3d-stage ${hasPaper || previewUrl || liveBlobPdfUrl ? 'is-uploaded' : 'is-empty'}">
+        <div class="pyq-3d-book">
+          <div class="pyq-3d-spine"><span>${year}</span></div>
+          <div class="pyq-3d-cover">
+            ${coverInner}
+            <div class="pyq-3d-gloss"></div>
+          </div>
+          <div class="pyq-3d-pages"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function openPyqPdfReaderDialog(year, pyqMeta) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const bodyEl = openCustomDialog(
+      `JMI Class 9 Entrance — ${year} Paper`,
+      `<div class="empty-state" style="padding:28px 14px;"><strong>Loading ${year} Question Paper PDF...</strong><p class="small-note" style="margin:6px 0 0;">Fetching &amp; caching locally for offline reading...</p></div>`,
+      [{ label: 'Close', className: 'btn btn-primary', close: true }]
+    );
+
+    let activeUrl = null;
+    const closeBtn = document.getElementById('dialog-close-btn');
+    const cleanupUrl = () => {
+      if (activeUrl) {
+        try { URL.revokeObjectURL(activeUrl); } catch (_e) {}
+        activeUrl = null;
+      }
+    };
+    closeBtn?.addEventListener('click', cleanupUrl, { once: true });
+    document.getElementById('dialog-footer')?.querySelector('button')?.addEventListener('click', cleanupUrl, { once: true });
+
+    try {
+      const bytes = await downloadPyqPdfBytes(year, pyqMeta);
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      activeUrl = URL.createObjectURL(blob);
+      bodyEl.innerHTML = `
+        <div class="stack" style="gap:10px;">
+          <div class="row-wrap" style="justify-content:space-between;">
+            <span class="small-note"><strong>${esc(pyqMeta.fileName || `JMI_${year}_Paper.pdf`)}</strong> (${(bytes.length / (1024 * 1024)).toFixed(2)} MB)</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="pyq-dlg-full">Fullscreen Reader</button>
+          </div>
+          <div class="ncert-pdf-frame-wrap" id="pyq-dlg-wrap">
+            <iframe class="ncert-pdf-frame" src="${activeUrl}#page=1&view=FitH" title="JMI ${year} Paper PDF"></iframe>
+          </div>
+        </div>
+      `;
+      bodyEl.querySelector('#pyq-dlg-full')?.addEventListener('click', () => {
+        const wrap = bodyEl.querySelector('#pyq-dlg-wrap');
+        if (wrap?.requestFullscreen) wrap.requestFullscreen().catch(() => {});
+      });
+    } catch (err) {
+      bodyEl.innerHTML = `<div class="notice-banner is-warning">${esc(err.message || 'Could not load PDF.')}</div>`;
+    }
+  }
+
   global.ARApp = {
+    PYQ_YEARS,
     navigate,
     goBack,
     restartApp,
@@ -464,7 +650,11 @@
     openCustomDialog,
     confirmDialog,
     showNcertRequiredPopup,
-    closeDialog
+    closeDialog,
+    renderPdfFirstPagePreview,
+    buildPyq3dBookHtml,
+    downloadPyqPdfBytes,
+    openPyqPdfReaderDialog
   };
 
   document.addEventListener('DOMContentLoaded', bootstrap);
