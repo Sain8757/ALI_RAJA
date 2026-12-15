@@ -13,7 +13,7 @@
   'use strict';
 
   async function renderDashboard(container) {
-    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, activeExam, chapterStates, chapterTests, dailyChapterExams, studyPlan, vocabWords, bookmarkedIds] = await Promise.all([
+    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, activeExam, chapterStates, chapterTests, dailyChapterExams, studyPlan, vocabWords, bookmarkedIds, targetExamDate] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
@@ -27,7 +27,8 @@
       global.ARStorage.getDailyChapterExamResults(),
       global.ARStorage.getStudyPlan(),
       global.ARStorage.getAllVocabulary(),
-      global.ARStorage.getBookmarkedQuestionIds ? global.ARStorage.getBookmarkedQuestionIds() : []
+      global.ARStorage.getBookmarkedQuestionIds ? global.ARStorage.getBookmarkedQuestionIds() : [],
+      global.ARStorage.getKV('jmiExamTargetDate', '2027-05-15')
     ]);
 
     const summary = global.ARAnalytics.computeDashboardSummary({
@@ -57,6 +58,12 @@
       .filter(Boolean);
     const scheduleSummary = global.ARSchedule?.getLiveScheduleSummary ? global.ARSchedule.getLiveScheduleSummary() : null;
     const minutesPct = Math.min(100, Math.round(((summary.todayMinutes || 0) / Math.max(1, summary.dailyMinutesGoal || 45)) * 100));
+    const memoryQueue = global.ARStudentTools?.computeMemoryRevisionQueue
+      ? global.ARStudentTools.computeMemoryRevisionQueue({ subjects, chapterStates, chapterStats: summary.chapterStats, mistakes })
+      : [];
+    const jmiScoreboard = global.ARStudentTools?.computeJmiEntranceScoreboard
+      ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, targetExamDate || '2027-05-15')
+      : null;
 
     const resumeHtml = activeExam ? `
       <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
@@ -85,13 +92,14 @@
                 ? `<strong>Parent&rsquo;s Focus:</strong> ${esc(studyPlan.focusNote)}`
                 : `Complete ${summary.dailyGoal} Class 8 NCERT questions and ${summary.dailyMinutesGoal} minutes of focused study today.`}
             </p>
-            <div class="row-wrap">
+            <div class="row-wrap" style="gap:8px;">
               ${continueCh ? `
                 <button type="button" class="btn btn-sky" id="dash-continue-btn">
                   Continue learning
                 </button>
               ` : ''}
               <button type="button" class="btn btn-secondary" id="dash-buddy-btn">Ask AI Tutor</button>
+              <button type="button" class="btn btn-secondary" id="dash-focus-btn">&#9201;&#65039; Focus Timer</button>
             </div>
           </div>
 
@@ -146,6 +154,68 @@
           <span class="snap-sub">Synonyms &amp; meanings</span>
         </button>
       </section>
+
+      ${jmiScoreboard ? `
+        <section class="card dash-jmi-card" style="margin-bottom:20px;" aria-label="JMI 2027 Countdown and Subject Target Scoreboard">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+            <div>
+              <span class="badge badge-navy">JMI Entrance 2027 Readiness</span>
+              <h2 class="section-heading" style="margin:6px 0 0;">
+                ${jmiScoreboard.daysLeft} Days Left • Projected Score: ${jmiScoreboard.totalProjected}/100
+              </h2>
+            </div>
+            <div class="row-wrap" style="gap:8px;align-items:center;">
+              <label class="small-note" for="dash-target-date" style="font-weight:700;">Exam Date:</label>
+              <input id="dash-target-date" type="date" class="input" style="padding:5px 8px;font-size:0.82rem;width:auto;" value="${esc(jmiScoreboard.targetDateIso)}">
+            </div>
+          </div>
+          <div class="jmi-pillars-grid">
+            ${jmiScoreboard.pillars.map((p) => `
+              <div class="jmi-pillar-tile">
+                <div class="row-wrap" style="justify-content:space-between;margin-bottom:5px;">
+                  <strong style="color:var(--navy-900);font-size:0.9rem;">${esc(p.label)}</strong>
+                  <span class="badge ${p.pct >= 75 ? 'badge-success' : (p.pct >= 45 ? 'badge-sky' : 'badge-warning')}">${p.projectedMarks}/${p.maxMarks}</span>
+                </div>
+                <div class="progress-track" style="height:7px;">
+                  <div class="progress-fill" style="width:${p.pct}%;"></div>
+                </div>
+                <div class="small-note" style="margin-top:5px;">Done ${p.doneCh}/${p.totalCh} ch • Acc ${p.avgAcc}%</div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="row-wrap" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light);justify-content:space-between;gap:10px;">
+            <span class="small-note">Boost speed &amp; quick revision before 70s/Q tests:</span>
+            <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-vault-btn">Formulas &amp; Dates Vault</button>
+              <button type="button" class="btn btn-primary btn-sm" id="dash-sprint-btn">Speed Maths Sprint &rarr;</button>
+            </div>
+          </div>
+        </section>
+      ` : ''}
+
+      ${memoryQueue.length > 0 ? `
+        <section class="card dash-memory-card" style="margin-bottom:20px;" aria-label="Smart Memory Revision Queue">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+            <div>
+              <span class="badge badge-warning">Spaced Repetition</span>
+              <h2 class="section-heading" style="margin:6px 0 0;">Revise Again Today (Don&rsquo;t Forget!)</h2>
+            </div>
+            <span class="small-note">Chapters studied earlier or needing accuracy boost</span>
+          </div>
+          <div class="assigned-chapters-grid">
+            ${memoryQueue.map((item) => `
+              <button type="button" class="assigned-ch-pill" data-rev-q-ch="${esc(item.chapter.id)}" data-rev-q-tab="${esc(item.tab)}">
+                <div style="text-align:left;">
+                  <div class="small-note" style="font-weight:700;">${esc(item.subjectName)}</div>
+                  <strong style="color:var(--navy-900);">${esc(item.chapter.title)}</strong>
+                  <div style="margin-top:4px;"><span class="badge ${item.badgeCls}">${esc(item.reason)}</span></div>
+                </div>
+                <span class="btn btn-secondary btn-sm">Revise &rarr;</span>
+              </button>
+            `).join('')}
+          </div>
+        </section>
+      ` : ''}
 
       ${assignedChapters.length > 0 ? `
         <section class="card assigned-chapters-card" style="margin-bottom:20px;">
@@ -356,6 +426,30 @@
 
     container.querySelector('#dash-buddy-btn')?.addEventListener('click', () => {
       global.ARStudyBuddy.openStudyBuddy({ chapter: continueCh || null });
+    });
+    container.querySelector('#dash-focus-btn')?.addEventListener('click', () => {
+      global.ARStudentTools?.openFocusTimerModal();
+    });
+    container.querySelector('#dash-vault-btn')?.addEventListener('click', () => {
+      global.ARApp.navigate('vault');
+    });
+    container.querySelector('#dash-sprint-btn')?.addEventListener('click', () => {
+      global.ARApp.navigate('sprint');
+    });
+    container.querySelector('#dash-target-date')?.addEventListener('change', async (ev) => {
+      const val = ev.target.value;
+      if (val) {
+        await global.ARStorage.setKV('jmiExamTargetDate', val);
+        renderDashboard(container);
+      }
+    });
+    container.querySelectorAll('[data-rev-q-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARApp.navigate('chapter', {
+          chapterId: btn.getAttribute('data-rev-q-ch'),
+          tab: btn.getAttribute('data-rev-q-tab') || 'notes'
+        });
+      });
     });
 
     container.querySelector('#dash-quick-chapter-test')?.addEventListener('click', () => {

@@ -2727,3 +2727,157 @@ body {
   font-size: 0.88rem;
   font-weight: 700;
 }
+
+/* ---------------- PDF Page Bookmarks Bar ---------------- */
+.pdf-bookmark-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #132c52;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pdf-bm-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+
+.pdf-bm-pill.is-active {
+  background: var(--teal-700);
+  border-color: #5eead4;
+}
+
+.pdf-bm-go,
+.pdf-bm-del {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.pdf-bm-del {
+  padding-left: 2px;
+  padding-right: 7px;
+  opacity: 0.78;
+}
+
+/* ---------------- Apple Pencil / Touch Rough Scratchpad ---------------- */
+.roughpad-card {
+  border: 1px solid var(--sky-200);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.roughpad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--sky-50);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.rp-color-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 37, 71, 0.25);
+  cursor: pointer;
+}
+
+.rp-color-dot.active {
+  box-shadow: 0 0 0 2px var(--teal-700);
+  transform: scale(1.1);
+}
+
+.roughpad-canvas-wrap {
+  width: 100%;
+  background-color: #fcfdff;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.roughpad-canvas {
+  display: block;
+  width: 100%;
+  height: 260px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* ---------------- Formula Vault, JMI 2027 Readiness & Floating Focus Dock ---------------- */
+.vault-card.is-pinned {
+  border-color: #f59e0b;
+  background: #fffdf5;
+}
+
+.vault-formula-box {
+  background: var(--sky-50);
+  border-left: 3px solid var(--navy-900);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--navy-900);
+  line-height: 1.5;
+}
+
+.dash-jmi-card {
+  border: 1px solid var(--sky-200);
+  background: linear-gradient(135deg, #ffffff 0%, #f4f9fd 100%);
+}
+
+.dash-memory-card {
+  border-left: 4px solid #f59e0b;
+  background: linear-gradient(180deg, #ffffff 0%, #fffbf2 100%);
+}
+
+.jmi-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.jmi-pillar-tile {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.focus-dock {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--bottom-nav-height) + 14px + var(--safe-bottom));
+  z-index: 1200;
+  background: rgba(11, 30, 59, 0.95);
+  color: #ffffff;
+  border: 1px solid rgba(186, 230, 253, 0.28);
+  border-radius: 999px;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 10px 28px rgba(9, 24, 50, 0.34);
+  backdrop-filter: blur(10px);
+}
+
+.focus-dock-time {
+  font-size: 1.02rem;
+  font-variant-numeric: tabular-nums;
+}

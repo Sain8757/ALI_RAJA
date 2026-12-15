@@ -799,6 +799,7 @@
 
           <div class="question-nav-footer">
             <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="exam-roughpad-toggle">&#9999;&#65039; Rough Pad</button>
               <button type="button" class="btn btn-secondary btn-sm" id="exam-mark-btn">
                 ${isMarked ? 'Unmark Review' : 'Mark for Review'}
               </button>
@@ -815,6 +816,7 @@
                 : '<button type="button" class="btn btn-success" id="exam-finish-btn">Review &amp; Submit</button>'}
             </div>
           </div>
+          <div id="exam-roughpad-wrap" class="hidden" style="margin-top:14px;"></div>
         </div>
 
         <aside class="card palette-card ${paletteOpenMobile ? '' : 'is-collapsed-mobile'}" aria-label="Question Palette">
@@ -855,6 +857,19 @@
         await persistExam();
         renderExamWorkspace(container);
       });
+    });
+
+    let examPadInstance = null;
+    container.querySelector('#exam-roughpad-toggle')?.addEventListener('click', () => {
+      const wrap = container.querySelector('#exam-roughpad-wrap');
+      if (!wrap) return;
+      const willOpen = wrap.classList.contains('hidden');
+      wrap.classList.toggle('hidden', !willOpen);
+      if (willOpen && !examPadInstance && global.ARStudentTools) {
+        examPadInstance = global.ARStudentTools.createRoughPadWidget(wrap);
+      } else if (willOpen && examPadInstance) {
+        examPadInstance.resize();
+      }
     });
 
     container.querySelector('#exam-mark-btn').addEventListener('click', async () => {

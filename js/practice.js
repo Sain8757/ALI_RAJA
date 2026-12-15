@@ -740,6 +740,7 @@
           bytes,
           blobUrl: activePdfBlobUrl,
           title: chapter.title,
+          docKey: `chapter:${chapter.id}`,
           externalFullBtn: fullBtn
         });
       } catch (err) {
@@ -1424,6 +1425,24 @@
           <div class="action-card-meta"><span>Instant lookup</span><span>Search &rarr;</span></div>
         </button>
 
+        <button type="button" class="action-card" id="ph-vault">
+          <div>
+            <span class="badge badge-navy">Offline Sheet</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Formulas &amp; Dates Vault</h2>
+            <p class="action-card-desc">Maths identities, Science laws, 1757–1947 History dates &amp; Grammar rules.</p>
+          </div>
+          <div class="action-card-meta"><span>Pin favorites</span><span>Open &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-sprint">
+          <div>
+            <span class="badge badge-success">30s Rapid Fire</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Speed Maths &amp; IQ Sprint</h2>
+            <p class="action-card-desc">Squares, Cubes, Percentages, Linear Equations &amp; Number Series speed drills.</p>
+          </div>
+          <div class="action-card-meta"><span>Beats 70s/Q limit</span><span>Play &rarr;</span></div>
+        </button>
+
         <button type="button" class="action-card" id="ph-starred">
           <div>
             <span class="badge badge-warning">★ ${starredQuestions.length} Starred</span>
@@ -1458,6 +1477,8 @@
     container.querySelector('#ph-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
     container.querySelector('#ph-vocab').addEventListener('click', () => global.ARApp.navigate('vocab'));
     container.querySelector('#ph-dict')?.addEventListener('click', () => global.ARApp.navigate('dictionary'));
+    container.querySelector('#ph-vault')?.addEventListener('click', () => global.ARApp.navigate('vault'));
+    container.querySelector('#ph-sprint')?.addEventListener('click', () => global.ARApp.navigate('sprint'));
     container.querySelector('#ph-starred').addEventListener('click', () => {
       if (starredQuestions.length === 0) {
         global.ARApp.showToast('Star any question during practice to revise it here!', 'info');
@@ -1740,11 +1761,13 @@
             <div class="row-wrap" style="gap:6px;">
               ${difficultyBadge(q.difficulty)}
               <span class="badge badge-neutral">${esc(q.topic)}</span>
+              <button type="button" class="btn btn-sm btn-secondary" id="prac-roughpad-btn">&#9999;&#65039; Rough Pad</button>
               <button type="button" class="btn btn-sm ${s.bookmarkedIds?.has(q.id) ? 'btn-warning' : 'btn-subtle'}" id="prac-bookmark-btn">
                 ${s.bookmarkedIds?.has(q.id) ? '★ Starred' : '☆ Star'}
               </button>
             </div>
           </div>
+          <div id="prac-roughpad-wrap" class="hidden" style="margin-bottom:14px;"></div>
 
           <div class="question-text">${esc(q.question)}</div>
 
@@ -1793,6 +1816,19 @@
     const finishFn = () => { s.submitted = true; renderPracticeQuestion(container); };
     container.querySelector('#prac-submit-btn').addEventListener('click', finishFn);
     container.querySelector('#prac-finish-btn')?.addEventListener('click', finishFn);
+
+    let pracPadInstance = null;
+    container.querySelector('#prac-roughpad-btn')?.addEventListener('click', () => {
+      const wrap = container.querySelector('#prac-roughpad-wrap');
+      if (!wrap) return;
+      const willOpen = wrap.classList.contains('hidden');
+      wrap.classList.toggle('hidden', !willOpen);
+      if (willOpen && !pracPadInstance && global.ARStudentTools) {
+        pracPadInstance = global.ARStudentTools.createRoughPadWidget(wrap);
+      } else if (willOpen && pracPadInstance) {
+        pracPadInstance.resize();
+      }
+    });
 
     container.querySelector('#prac-bookmark-btn')?.addEventListener('click', async () => {
       const starred = await global.ARStorage.toggleBookmarkedQuestion(q.id);

@@ -130,7 +130,7 @@
   function updateNavHighlight(route) {
     let mapped = route;
     if (route === 'chapter') mapped = 'learn';
-    else if (['daily', 'mistakes', 'vocab'].includes(route)) mapped = 'practice';
+    else if (['daily', 'mistakes', 'vocab', 'vault', 'sprint'].includes(route)) mapped = 'practice';
     else if (['exam', 'results', 'performance'].includes(route)) mapped = 'tests';
 
     document.querySelectorAll('[data-route]').forEach((el) => {
@@ -252,6 +252,10 @@
         await global.ARDaily.renderDailyChallenge(main);
       } else if (route === 'vocab') {
         await global.ARVocab.renderVocabularyHub(main);
+      } else if (route === 'vault') {
+        await global.ARStudentTools.renderFormulaVault(main);
+      } else if (route === 'sprint') {
+        await global.ARStudentTools.renderSpeedSprint(main);
       } else if (route === 'dictionary') {
         await global.ARDictionary.renderDictionary(main, params.word || '');
       } else if (route === 'profile') {
@@ -672,8 +676,12 @@
     `;
   }
 
-  async function mountPdfReader(hostEl, { bytes, blobUrl, title = 'PDF Reader', externalFullBtn = null } = {}) {
+  async function mountPdfReader(hostEl, { bytes, blobUrl, title = 'PDF Reader', docKey = null, externalFullBtn = null } = {}) {
     const esc = global.ARAnalytics ? global.ARAnalytics.escapeHtml : (s) => String(s || '');
+    const bmStorageKey = docKey ? String(docKey) : `title:${title}`;
+    const allBmMap = (await global.ARStorage.getKV('pdfPageBookmarks', {})) || {};
+    let savedBookmarks = Array.isArray(allBmMap[bmStorageKey]) ? [...allBmMap[bmStorageKey]] : [];
+
     hostEl.innerHTML = `
       <div class="pdf-reader-shell" id="ar-pdf-reader-shell">
         <div class="pdf-reader-toolbar">
@@ -686,10 +694,12 @@
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom="-0.2" aria-label="Zoom out">&minus;</button>
             <span class="small-note" style="color:#fff;font-weight:700;min-width:44px;text-align:center;" data-pdf-zoom-lbl>100%</span>
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom="0.2" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-bm-toggle title="Bookmark current page">☆ Bookmark</button>
             <button type="button" class="btn btn-sky btn-sm" data-pdf-full>Fullscreen</button>
             ${blobUrl ? `<button type="button" class="btn btn-ghost btn-sm" style="color:#e2e8f0;border-color:rgba(255,255,255,0.28);" data-pdf-tab>New Tab</button>` : ''}
           </div>
         </div>
+        <div class="pdf-bookmark-bar hidden" data-pdf-bm-bar></div>
         <div class="pdf-scroll-stage" data-pdf-stage>
           <div class="empty-state" style="padding:36px 14px;color:#e2e8f0;">Rendering pages for smooth touch scrolling...</div>
         </div>
@@ -702,8 +712,67 @@
     const prevBtn = shell.querySelector('[data-pdf-prev]');
     const nextBtn = shell.querySelector('[data-pdf-next]');
     const zoomLbl = shell.querySelector('[data-pdf-zoom-lbl]');
+    const bmToggleBtn = shell.querySelector('[data-pdf-bm-toggle]');
+    const bmBar = shell.querySelector('[data-pdf-bm-bar]');
     const fullBtn = shell.querySelector('[data-pdf-full]');
     const tabBtn = shell.querySelector('[data-pdf-tab]');
+
+    let jumpToPageFn = null;
+    function syncBookmarkUi() {
+      const isMarked = savedBookmarks.some((b) => Number(b.page) === Number(currentPage));
+      if (bmToggleBtn) {
+        bmToggleBtn.textContent = isMarked ? '★ Bookmarked' : '☆ Bookmark';
+        bmToggleBtn.classList.toggle('btn-warning', isMarked);
+        bmToggleBtn.classList.toggle('btn-secondary', !isMarked);
+      }
+      if (!bmBar) return;
+      if (savedBookmarks.length === 0) {
+        bmBar.classList.add('hidden');
+        bmBar.innerHTML = '';
+        return;
+      }
+      bmBar.classList.remove('hidden');
+      bmBar.innerHTML = `
+        <span class="small-note" style="color:#cbd5e1;font-weight:700;">Bookmarks:</span>
+        ${savedBookmarks.sort((a, b) => a.page - b.page).map((b) => `
+          <span class="pdf-bm-pill ${Number(b.page) === Number(currentPage) ? 'is-active' : ''}">
+            <button type="button" class="pdf-bm-go" data-pdf-bm-go="${b.page}">★ Page ${b.page}</button>
+            <button type="button" class="pdf-bm-del" data-pdf-bm-del="${b.page}" title="Remove bookmark">&times;</button>
+          </span>
+        `).join('')}
+      `;
+      bmBar.querySelectorAll('[data-pdf-bm-go]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = Number(btn.getAttribute('data-pdf-bm-go'));
+          if (jumpToPageFn) jumpToPageFn(target);
+        });
+      });
+      bmBar.querySelectorAll('[data-pdf-bm-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const p = Number(btn.getAttribute('data-pdf-bm-del'));
+          savedBookmarks = savedBookmarks.filter((b) => Number(b.page) !== p);
+          const fresh = (await global.ARStorage.getKV('pdfPageBookmarks', {})) || {};
+          fresh[bmStorageKey] = savedBookmarks;
+          await global.ARStorage.setKV('pdfPageBookmarks', fresh);
+          syncBookmarkUi();
+        });
+      });
+    }
+
+    bmToggleBtn?.addEventListener('click', async () => {
+      const exists = savedBookmarks.some((b) => Number(b.page) === Number(currentPage));
+      if (exists) {
+        savedBookmarks = savedBookmarks.filter((b) => Number(b.page) !== Number(currentPage));
+        showToast(`Removed Page ${currentPage} bookmark.`, 'info');
+      } else {
+        savedBookmarks.push({ page: currentPage, savedAt: Date.now() });
+        showToast(`Bookmarked Page ${currentPage}!`, 'success');
+      }
+      const fresh = (await global.ARStorage.getKV('pdfPageBookmarks', {})) || {};
+      fresh[bmStorageKey] = savedBookmarks;
+      await global.ARStorage.setKV('pdfPageBookmarks', fresh);
+      syncBookmarkUi();
+    });
 
     let isFull = false;
     let zoomFactor = 1.0;
@@ -759,6 +828,7 @@
         if (pageInd) pageInd.textContent = `Page ${currentPage} / ${totalPages}`;
         if (prevBtn) prevBtn.disabled = currentPage <= 1;
         if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+        syncBookmarkUi();
       };
       updatePageBadge(1);
 
@@ -869,6 +939,7 @@
           renderSlot(slot, renderGeneration.id);
         }
       };
+      jumpToPageFn = jumpToPage;
 
       prevBtn?.addEventListener('click', () => jumpToPage(currentPage - 1));
       nextBtn?.addEventListener('click', () => jumpToPage(currentPage + 1));
@@ -922,7 +993,8 @@
       await mountPdfReader(bodyEl, {
         bytes,
         blobUrl: activeUrl,
-        title: `JMI ${year} Question Paper`
+        title: `JMI ${year} Question Paper`,
+        docKey: `pyq:${year}`
       });
     } catch (err) {
       bodyEl.innerHTML = `<div class="notice-banner is-warning">${esc(err.message || 'Could not load PDF.')}</div>`;
