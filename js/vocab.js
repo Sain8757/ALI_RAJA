@@ -95,6 +95,9 @@
             ${word.pronunciation ? `<span class="small-note" style="margin-left:6px;">/${esc(word.pronunciation)}/</span>` : ''}
           </div>
           <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-sm btn-subtle" data-vocab-speak="${esc(word.wordId)}" title="Listen pronunciation">
+              🔊 Listen
+            </button>
             <button type="button" class="btn btn-sm ${saved ? 'btn-primary' : 'btn-subtle'}" data-vocab-act="toggle_save" data-vocab-id="${esc(word.wordId)}">
               ${saved ? '✓ Saved' : 'Save'}
             </button>
@@ -147,9 +150,14 @@
     `;
 
     const dlgBody = global.ARApp.openCustomDialog(word.word, bodyHtml, [
+      { label: '🔊 Listen', className: 'btn btn-subtle', id: 'vpop-speak-btn' },
       { label: saved ? 'Saved ✓' : 'Save Word', className: 'btn btn-primary', id: 'vpop-save-btn' },
       { label: 'Close', className: 'btn btn-secondary', close: true }
     ]);
+
+    global.document.getElementById('vpop-speak-btn')?.addEventListener('click', () => {
+      global.ARSpeech?.speak(`${word.word}. ${word.englishMeaning || ''}`, 'en-IN');
+    });
 
     global.document.getElementById('vpop-save-btn')?.addEventListener('click', async () => {
       await toggleWordFlag(word.wordId, 'toggle_save');
@@ -272,6 +280,9 @@
                 <button type="button" class="btn btn-primary btn-sm" id="vb-quiz-btn" ${words.length < 4 ? 'disabled' : ''}>
                   Quick Vocab Test
                 </button>
+                <button type="button" class="btn btn-sky btn-sm" id="vb-syn-match-btn" ${words.filter((w) => (w.synonyms || []).length > 0 || (w.antonyms || []).length > 0).length < 4 ? 'disabled' : ''}>
+                  Synonym / Antonym Game
+                </button>
               </div>
             </div>
           </div>
@@ -351,6 +362,17 @@
 
       panel.querySelector('#vb-quiz-btn')?.addEventListener('click', () => {
         openVocabTestModal(words, chapter.id, onRefresh);
+      });
+
+      panel.querySelector('#vb-syn-match-btn')?.addEventListener('click', () => {
+        openSynonymAntonymGame(words, chapter.id, onRefresh);
+      });
+
+      panel.querySelectorAll('[data-vocab-speak]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const w = words.find((item) => item.wordId === btn.getAttribute('data-vocab-speak'));
+          if (w) global.ARSpeech?.speak(`${w.word}. ${w.englishMeaning || ''}`, 'en-IN');
+        });
       });
 
       panel.querySelectorAll('[data-vocab-act]').forEach((btn) => {
@@ -438,6 +460,97 @@
     renderStep(dlgBody);
   }
 
+  function openSynonymAntonymGame(words, chapterId = null, onComplete = null) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const eligible = words.filter((w) => (Array.isArray(w.synonyms) && w.synonyms.length > 0) || (Array.isArray(w.antonyms) && w.antonyms.length > 0));
+    if (eligible.length < 4) {
+      global.ARApp.showToast('Generate enriched vocabulary words (with synonyms & antonyms) first.', 'warning');
+      return;
+    }
+
+    const pool = [...eligible].sort(() => Math.random() - 0.5).slice(0, Math.min(10, eligible.length));
+    let idx = 0;
+    let score = 0;
+
+    function renderRound(bodyEl) {
+      if (idx >= pool.length) {
+        const pct = Math.round((score / pool.length) * 100);
+        bodyEl.innerHTML = `
+          <div style="text-align:center;padding:12px 0;">
+            <div class="badge badge-success">Synonym / Antonym Match Complete</div>
+            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
+            <p class="small-note">Awesome vocabulary mastery!</p>
+          </div>
+        `;
+        if (chapterId && pct >= 60) {
+          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+            if (onComplete) onComplete();
+          });
+        }
+        return;
+      }
+
+      const w = pool[idx];
+      const hasSyn = Array.isArray(w.synonyms) && w.synonyms.length > 0;
+      const hasAnt = Array.isArray(w.antonyms) && w.antonyms.length > 0;
+      const askSyn = hasSyn && (!hasAnt || idx % 2 === 0);
+      const correctTerm = askSyn ? w.synonyms[0] : w.antonyms[0];
+
+      const otherTerms = words
+        .filter((x) => x.wordId !== w.wordId)
+        .flatMap((x) => [...(x.synonyms || []), ...(x.antonyms || []), x.word])
+        .map((t) => String(t || '').trim())
+        .filter((t) => t && t.toLowerCase() !== correctTerm.toLowerCase());
+      const uniqueDistractors = [...new Set(otherTerms)].sort(() => Math.random() - 0.5).slice(0, 3);
+      while (uniqueDistractors.length < 3) uniqueDistractors.push(`Option ${uniqueDistractors.length + 1}`);
+      const options = [correctTerm, ...uniqueDistractors].sort(() => Math.random() - 0.5);
+
+      bodyEl.innerHTML = `
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+          <span class="small-note">Round ${idx + 1} of ${pool.length}</span>
+          <span class="badge ${askSyn ? 'badge-success' : 'badge-danger'}">${askSyn ? 'Pick Synonym' : 'Pick Antonym'}</span>
+        </div>
+        <h3 style="margin:0 0 12px;color:var(--navy-900);">
+          Which word is ${askSyn ? 'a <strong>Synonym</strong> (similar meaning)' : 'an <strong>Antonym</strong> (opposite meaning)'} of "<strong>${esc(w.word)}</strong>"?
+        </h3>
+        <div class="options-list">
+          ${options.map((opt, i) => `
+            <button type="button" class="option-btn" data-sag-opt="${i}">
+              <span class="option-key">${['A', 'B', 'C', 'D'][i]}</span>
+              <span class="option-label">${esc(opt)}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div id="sag-fb" class="small-note" style="margin-top:10px;"></div>
+      `;
+
+      bodyEl.querySelectorAll('[data-sag-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = options[Number(btn.getAttribute('data-sag-opt'))];
+          const ok = picked === correctTerm;
+          if (ok) score++;
+          bodyEl.querySelectorAll('[data-sag-opt]').forEach((b, i) => {
+            b.disabled = true;
+            if (options[i] === correctTerm) b.classList.add('is-correct');
+            else if (b === btn) b.classList.add('is-wrong');
+          });
+          bodyEl.querySelector('#sag-fb').innerHTML = ok
+            ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
+            : `<span style="color:var(--danger-text);font-weight:700;">Answer: ${esc(correctTerm)}</span>`;
+          setTimeout(() => {
+            idx++;
+            renderRound(bodyEl);
+          }, 900);
+        });
+      });
+    }
+
+    const dlgBody = global.ARApp.openCustomDialog('Synonym & Antonym Match', '<div></div>', [
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+    renderRound(dlgBody);
+  }
+
   async function renderVocabularyHub(container) {
     const esc = global.ARAnalytics.escapeHtml;
     const words = await global.ARStorage.getAllVocabulary();
@@ -510,6 +623,12 @@
         b.addEventListener('click', async () => {
           await toggleWordFlag(b.getAttribute('data-vocab-id'), b.getAttribute('data-vocab-act'));
           draw();
+        });
+      });
+      container.querySelectorAll('[data-vocab-speak]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const w = words.find((item) => item.wordId === b.getAttribute('data-vocab-speak'));
+          if (w) global.ARSpeech?.speak(`${w.word}. ${w.englishMeaning || ''}`, 'en-IN');
         });
       });
     }

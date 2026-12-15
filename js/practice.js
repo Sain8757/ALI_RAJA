@@ -435,6 +435,14 @@
         <div class="progress-fill" style="width:${chStat.progressPct}%;"></div>
       </div>
 
+      ${chapter.parentNote ? `
+        <div class="notice-banner" style="margin-bottom:16px;">
+          <div>
+            <strong>Parent Guidance Note:</strong> ${esc(chapter.parentNote)}
+          </div>
+        </div>
+      ` : ''}
+
       <div class="chapter-tabs" role="tablist" aria-label="Chapter Sections">
         <button type="button" class="chapter-tab-btn ${activeTab === 'video' ? 'active' : ''}" data-cp-tab="video">
           1. Chapter Video ${videos.length > 0 ? `(${videos.length})` : ''}
@@ -788,6 +796,20 @@
               <button type="button" class="btn btn-primary btn-sm" id="cp-gen-ai-notes" ${!navigator.onLine ? 'disabled' : ''}>
                 ${!navigator.onLine ? 'Offline (AI Needs Internet)' : (c ? 'Refresh AI Notes' : 'Generate AI Notes')}
               </button>
+              <button type="button" class="btn btn-sky btn-sm" id="cp-flashcards-btn">
+                🃏 Flashcards
+              </button>
+              <button type="button" class="btn btn-subtle btn-sm" id="cp-listen-en" title="Listen English notes">
+                🔊 Listen English
+              </button>
+              ${c && (c.easyHindiExplanation || []).length > 0 ? `
+                <button type="button" class="btn btn-subtle btn-sm" id="cp-listen-hi" title="Listen Hindi explanation">
+                  🔊 Listen Hindi
+                </button>
+              ` : ''}
+              <button type="button" class="btn ${chState.notesBookmarked ? 'btn-warning' : 'btn-subtle'} btn-sm" id="cp-bookmark-notes">
+                ${chState.notesBookmarked ? '★ Starred' : '☆ Star Notes'}
+              </button>
               <button type="button" class="btn btn-secondary btn-sm" id="cp-download-offline">
                 ${aiNotesDoc?.downloadedOffline ? '✓ Saved Offline' : 'Save Offline'}
               </button>
@@ -908,6 +930,31 @@
 
     if (global.ARVocab) global.ARVocab.bindGlossaryTaps(panel, glossaryWords);
 
+    panel.querySelector('#cp-listen-en')?.addEventListener('click', () => {
+      const parts = [
+        chapter.title,
+        c ? c.shortNotes : (chapter.notes || chapter.introduction || ''),
+        ...(c && Array.isArray(c.bulletPoints) ? c.bulletPoints : (chapter.importantConcepts || []))
+      ].filter(Boolean).join('. ');
+      global.ARSpeech?.speak(parts, 'en-IN');
+    });
+
+    panel.querySelector('#cp-listen-hi')?.addEventListener('click', () => {
+      const parts = (c && Array.isArray(c.easyHindiExplanation) ? c.easyHindiExplanation : []).join('. ');
+      global.ARSpeech?.speak(parts, 'hi-IN');
+    });
+
+    panel.querySelector('#cp-bookmark-notes')?.addEventListener('click', async () => {
+      const next = !chState.notesBookmarked;
+      await global.ARStorage.saveChapterState(chapter.id, { notesBookmarked: next });
+      global.ARApp.showToast(next ? 'Chapter notes starred for quick revision!' : 'Removed star.', 'success');
+      renderChapterPage(rootContainer, chapter.id, 'notes');
+    });
+
+    panel.querySelector('#cp-flashcards-btn')?.addEventListener('click', () => {
+      openChapterFlashcardsModal(chapter, c, glossaryWords);
+    });
+
     panel.querySelector('#cp-toggle-notes').addEventListener('click', async () => {
       const next = !(chState.aiNotesDone || chState.notesRead);
       await global.ARStorage.saveChapterState(chapter.id, { aiNotesDone: next, notesRead: next });
@@ -968,6 +1015,73 @@
         btn.textContent = c ? 'Refresh AI Notes' : 'Generate AI Notes';
       }
     });
+  }
+
+  function openChapterFlashcardsModal(chapter, content, glossaryWords) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const cards = [];
+    if (content) {
+      for (const f of (content.formulas || [])) {
+        cards.push({ tag: 'Formula / Rule', front: f.name || 'Formula', back: `${f.formula || ''}${f.explanation ? '\n' + f.explanation : ''}` });
+      }
+      for (const d of (content.importantDefinitions || [])) {
+        cards.push({ tag: 'Definition', front: d.term || 'Key Term', back: d.definition || '' });
+      }
+      for (const pt of (content.lastMinuteRevision || []).slice(0, 6)) {
+        cards.push({ tag: 'Quick Recall', front: `${chapter.title} — Key Fact`, back: pt });
+      }
+    }
+    for (const w of (glossaryWords || []).slice(0, 10)) {
+      cards.push({
+        tag: 'Vocabulary Card',
+        front: w.word,
+        back: `${w.englishMeaning || ''}${w.hindiMeaning ? ` (${w.hindiMeaning})` : ''}${w.ncertLine ? `\nNCERT: "${w.ncertLine}"` : ''}`
+      });
+    }
+    for (const pt of (chapter.importantConcepts || []).slice(0, 6)) {
+      if (cards.length < 18) cards.push({ tag: 'Concept', front: chapter.title, back: pt });
+    }
+
+    if (cards.length === 0) {
+      global.ARApp.showToast('Generate AI Notes or Vocabulary first to build Flashcards!', 'warning');
+      return;
+    }
+
+    let idx = 0;
+    let flipped = false;
+
+    function drawCard(bodyEl) {
+      const card = cards[idx];
+      bodyEl.innerHTML = `
+        <div class="stack" style="gap:12px;">
+          <div class="row-wrap" style="justify-content:space-between;">
+            <span class="badge badge-sky">${esc(card.tag)}</span>
+            <span class="small-note">Card ${idx + 1} / ${cards.length}</span>
+          </div>
+          <button type="button" class="flashcard-surface ${flipped ? 'is-flipped' : ''}" id="fc-flip-surface">
+            <span class="small-note" style="text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">
+              ${flipped ? 'Answer / Explanation (Tap to flip)' : 'Prompt / Term (Tap to reveal)'}
+            </span>
+            <div class="flashcard-text">${esc(flipped ? card.back : card.front).replace(/\n/g, '<br>')}</div>
+          </button>
+          <div class="row-wrap" style="justify-content:space-between;">
+            <button type="button" class="btn btn-secondary btn-sm" id="fc-prev" ${idx === 0 ? 'disabled' : ''}>&larr; Prev</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="fc-flip-btn">${flipped ? 'Show Front' : 'Flip Card'}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="fc-next" ${idx >= cards.length - 1 ? 'disabled' : ''}>Next &rarr;</button>
+          </div>
+        </div>
+      `;
+      const toggle = () => { flipped = !flipped; drawCard(bodyEl); };
+      bodyEl.querySelector('#fc-flip-surface')?.addEventListener('click', toggle);
+      bodyEl.querySelector('#fc-flip-btn')?.addEventListener('click', toggle);
+      bodyEl.querySelector('#fc-prev')?.addEventListener('click', () => { if (idx > 0) { idx--; flipped = false; drawCard(bodyEl); } });
+      bodyEl.querySelector('#fc-next')?.addEventListener('click', () => { if (idx < cards.length - 1) { idx++; flipped = false; drawCard(bodyEl); } });
+    }
+
+    const bodyEl = global.ARApp.openCustomDialog(`Flashcards — ${chapter.title}`, '<div></div>', [
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+    drawCard(bodyEl);
   }
 
   function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation) {
@@ -1268,11 +1382,15 @@
   }
 
   async function renderPracticeHub(container) {
-    const [mistakes, vocab] = await Promise.all([
+    const [mistakes, vocab, bookmarkedIds, allQuestions] = await Promise.all([
       global.ARStorage.getAllMistakes(),
-      global.ARStorage.getAllVocabulary()
+      global.ARStorage.getAllVocabulary(),
+      global.ARStorage.getBookmarkedQuestionIds(),
+      global.ARStorage.getQuestions()
     ]);
     const pendingMistakes = mistakes.filter((m) => !m.revised).length;
+    const bookmarkedSet = new Set(bookmarkedIds);
+    const starredQuestions = allQuestions.filter((q) => bookmarkedSet.has(q.id));
 
     container.innerHTML = `
       <div class="page-header">
@@ -1305,9 +1423,18 @@
           <div>
             <span class="badge badge-navy">${vocab.length} Words</span>
             <h2 class="action-card-title" style="margin-top:10px;">Vocabulary Builder</h2>
-            <p class="action-card-desc">English &amp; Easy Hindi meanings, saved words &amp; daily vocab quiz.</p>
+            <p class="action-card-desc">English &amp; Easy Hindi meanings, 3 synonyms, 3 antonyms &amp; games.</p>
           </div>
           <div class="action-card-meta"><span>Offline glossary</span><span>Open &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-starred">
+          <div>
+            <span class="badge badge-warning">★ ${starredQuestions.length} Starred</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Starred / Important Questions</h2>
+            <p class="action-card-desc">Revise tricky MCQs you bookmarked with ★ across chapters.</p>
+          </div>
+          <div class="action-card-meta"><span>Focused revision</span><span>${starredQuestions.length > 0 ? 'Practice →' : 'None yet'}</span></div>
         </button>
 
         <button type="button" class="action-card" id="ph-buddy">
@@ -1334,6 +1461,13 @@
     container.querySelector('#ph-daily20').addEventListener('click', () => global.ARApp.navigate('daily'));
     container.querySelector('#ph-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
     container.querySelector('#ph-vocab').addEventListener('click', () => global.ARApp.navigate('vocab'));
+    container.querySelector('#ph-starred').addEventListener('click', () => {
+      if (starredQuestions.length === 0) {
+        global.ARApp.showToast('Star any question during practice to revise it here!', 'info');
+        return;
+      }
+      startChapterPractice(container, 'custom', 'All', starredQuestions, 'Starred Important Questions');
+    });
     container.querySelector('#ph-buddy').addEventListener('click', () => global.ARStudyBuddy.openStudyBuddy({}));
     container.querySelector('#ph-browse-chapters').addEventListener('click', () => renderSubjectsAndChapters(container, { mode: 'practice' }));
   }
@@ -1364,7 +1498,7 @@
       <div class="grid-3" style="margin-bottom:20px;">
         <button type="button" class="action-card action-card-featured" id="th-mock">
           <div>
-            <span class="badge badge-sky">100 Qs • 120 Min</span>
+            <span class="badge badge-sky">100 Qs • 70s/Q • Locked Option</span>
             <h2 class="action-card-title" style="margin-top:10px;">Full JMI Mock Exam</h2>
             <p class="action-card-desc">Mixed subjects &amp; difficulty, validated before start, works offline.</p>
           </div>
@@ -1432,6 +1566,7 @@
       });
     }
 
+    const bookmarkedIds = await global.ARStorage.getBookmarkedQuestionIds();
     activeSession = {
       title: customTitle || (chapter ? chapter.title : 'Practice Session'),
       subtitle: section ? `${section.name} • ${difficulty}${roundLabel}` : 'Revision Practice',
@@ -1442,6 +1577,7 @@
       answers: {},
       checked: {},
       savedIds: new Set(),
+      bookmarkedIds: new Set(bookmarkedIds),
       questionEnterMs: Date.now(),
       submitted: false,
       onReassessComplete
@@ -1490,6 +1626,9 @@
             <div class="row-wrap" style="gap:6px;">
               ${difficultyBadge(q.difficulty)}
               <span class="badge badge-neutral">${esc(q.topic)}</span>
+              <button type="button" class="btn btn-sm ${s.bookmarkedIds?.has(q.id) ? 'btn-warning' : 'btn-subtle'}" id="prac-bookmark-btn">
+                ${s.bookmarkedIds?.has(q.id) ? '★ Starred' : '☆ Star'}
+              </button>
             </div>
           </div>
 
@@ -1540,6 +1679,14 @@
     const finishFn = () => { s.submitted = true; renderPracticeQuestion(container); };
     container.querySelector('#prac-submit-btn').addEventListener('click', finishFn);
     container.querySelector('#prac-finish-btn')?.addEventListener('click', finishFn);
+
+    container.querySelector('#prac-bookmark-btn')?.addEventListener('click', async () => {
+      const starred = await global.ARStorage.toggleBookmarkedQuestion(q.id);
+      if (starred) s.bookmarkedIds.add(q.id);
+      else s.bookmarkedIds.delete(q.id);
+      global.ARApp.showToast(starred ? 'Question starred for quick revision!' : 'Removed star.', 'success');
+      renderPracticeQuestion(container);
+    });
 
     container.querySelector('#prac-prev-btn').addEventListener('click', () => {
       if (s.index > 0) { s.index--; s.questionEnterMs = Date.now(); renderPracticeQuestion(container); }

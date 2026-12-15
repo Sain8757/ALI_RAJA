@@ -153,9 +153,48 @@
   function renderSingleExamReport(container, report, allMocks, subjects, mistakes, settings) {
     const esc = global.ARAnalytics.escapeHtml;
     const analysis = global.ARAnalytics.analyzeMockTest(report, subjects, mistakes, settings.excessiveTimeThresholdSec || 105);
-    const targetPaceSec = report.totalQuestions > 0 ? Math.round((report.durationSec || 7200) / report.totalQuestions) : 72;
+    const targetPaceSec = report.totalQuestions > 0 ? Math.round((report.durationSec || (report.totalQuestions * 70)) / report.totalQuestions) : 70;
     const isSynced = report.syncStatus === 'synced';
     let reviewFilter = 'all';
+
+    // Difficulty & 70s/Q Time-Management Breakdown
+    const diffOrder = ['Easy', 'Moderate', 'Hard'];
+    const diffMap = {
+      Easy: { label: 'Easy', total: 0, attempted: 0, correct: 0, timeSec: 0 },
+      Moderate: { label: 'Moderate', total: 0, attempted: 0, correct: 0, timeSec: 0 },
+      Hard: { label: 'Hard', total: 0, attempted: 0, correct: 0, timeSec: 0 }
+    };
+    let over70Count = 0;
+    (report.items || []).forEach((it) => {
+      const rawDiff = (it.difficulty || it.questionSnapshot?.difficulty || 'Moderate').trim();
+      const key = diffMap[rawDiff] ? rawDiff : 'Moderate';
+      diffMap[key].total += 1;
+      const spent = Number(it.timeSpentSec || 0);
+      diffMap[key].timeSec += spent;
+      if (spent > 70) over70Count += 1;
+      if (it.selectedIndex !== null && it.selectedIndex !== undefined) {
+        diffMap[key].attempted += 1;
+        if (it.isCorrect) diffMap[key].correct += 1;
+      }
+    });
+    const diffRowsHtml = diffOrder.map((k) => {
+      const d = diffMap[k];
+      const acc = d.attempted > 0 ? Math.round((d.correct / d.attempted) * 100) : 0;
+      const avgSec = d.total > 0 ? Math.round(d.timeSec / d.total) : 0;
+      const cls = k === 'Easy' ? 'badge-success' : (k === 'Hard' ? 'badge-danger' : 'badge-sky');
+      return `
+        <div class="diff-stat-card">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:6px;">
+            <span class="badge ${cls}">${k}</span>
+            <strong style="color:var(--navy-900);">${d.attempted ? `${acc}% acc` : '—'}</strong>
+          </div>
+          <div class="small-note">${d.correct}/${d.total} correct • ${d.attempted} attempted</div>
+          <div class="small-note" style="margin-top:4px;color:${avgSec > 70 ? 'var(--danger-text)' : 'var(--teal-700)'};">
+            Avg pace: <strong>${avgSec}s / Q</strong> ${avgSec > 70 ? '(over 70s limit)' : '(within 70s)'}
+          </div>
+        </div>
+      `;
+    }).join('');
 
     function renderReviewItems(filter) {
       const filtered = (report.items || []).filter((it) => {
@@ -250,6 +289,18 @@
       <div class="card" style="margin-bottom:20px;">
         <h2 class="section-heading">Chapter-wise Breakdown</h2>
         ${global.ARAnalytics.renderBarList(analysis.chapterResults, 'accuracy', 'title')}
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
+          <h2 class="section-heading" style="margin:0;">Difficulty &amp; Time-Management Analysis (70s/Q Limit)</h2>
+          <span class="badge ${over70Count > 0 ? 'badge-warning' : 'badge-success'}">
+            ${over70Count} Qs &gt; 70s
+          </span>
+        </div>
+        <div class="diff-stats-grid">
+          ${diffRowsHtml}
+        </div>
       </div>
 
       <div class="card">

@@ -197,6 +197,7 @@
 
   async function navigate(route, params = {}, options = {}) {
     closeDialog();
+    if (global.ARSpeech) global.ARSpeech.stop();
     global.ARExamination.stopExamTimer();
     if (route === 'learn' && !options.fromHistory && !Object.prototype.hasOwnProperty.call(params, 'subjectFilter')) {
       params = { ...params, subjectFilter: 'all' };
@@ -426,6 +427,33 @@
     const splash = document.getElementById('app-splash');
     if (splash) splash.classList.add('is-hidden');
   }
+
+  global.ARSpeech = {
+    isSupported: () => typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined',
+    stop: () => {
+      try {
+        if (typeof global.speechSynthesis !== 'undefined') global.speechSynthesis.cancel();
+      } catch (_err) {}
+    },
+    speak: (text, lang = 'en-IN') => {
+      const clean = String(text || '').trim();
+      if (!clean) return false;
+      if (!global.ARSpeech.isSupported()) {
+        showToast('Audio read-aloud is not supported in this browser.', 'warning');
+        return false;
+      }
+      try {
+        global.speechSynthesis.cancel();
+        const utter = new global.SpeechSynthesisUtterance(clean.slice(0, 3500));
+        utter.lang = lang;
+        utter.rate = 0.94;
+        global.speechSynthesis.speak(utter);
+        return true;
+      } catch (_err) {
+        return false;
+      }
+    }
+  };
 
   global.ARApp = {
     navigate,

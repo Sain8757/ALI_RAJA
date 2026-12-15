@@ -13,7 +13,7 @@
   'use strict';
 
   async function renderDashboard(container) {
-    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, activeExam, chapterStates, chapterTests, dailyChapterExams, studyPlan, vocabWords] = await Promise.all([
+    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, activeExam, chapterStates, chapterTests, dailyChapterExams, studyPlan, vocabWords, bookmarkedIds] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
@@ -26,7 +26,8 @@
       global.ARStorage.getChapterTestResults(),
       global.ARStorage.getDailyChapterExamResults(),
       global.ARStorage.getStudyPlan(),
-      global.ARStorage.getAllVocabulary()
+      global.ARStorage.getAllVocabulary(),
+      global.ARStorage.getBookmarkedQuestionIds ? global.ARStorage.getBookmarkedQuestionIds() : []
     ]);
 
     const summary = global.ARAnalytics.computeDashboardSummary({
@@ -50,6 +51,12 @@
     const continueCh = summary.continueChapter;
     const recChapter = summary.weakChapters[0] || null;
     const wod = global.ARVocab ? global.ARVocab.pickWordOfDay(vocabWords) : null;
+    const chapterLookup = new Map(subjects.flatMap((s) => (s.chapters || []).map((c) => [c.id, { ...c, subjectName: s.shortName || s.name }])));
+    const assignedChapters = (Array.isArray(studyPlan?.targetChapterIds) ? studyPlan.targetChapterIds : [])
+      .map((id) => chapterLookup.get(id))
+      .filter(Boolean);
+    const scheduleSummary = global.ARSchedule?.getLiveScheduleSummary ? global.ARSchedule.getLiveScheduleSummary() : null;
+    const minutesPct = Math.min(100, Math.round(((summary.todayMinutes || 0) / Math.max(1, summary.dailyMinutesGoal || 45)) * 100));
 
     const resumeHtml = activeExam ? `
       <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
@@ -64,15 +71,19 @@
     container.innerHTML = `
       ${resumeHtml}
 
-      <section class="card card-navy hero-banner">
+      <section class="card card-navy hero-banner hero-banner-premium">
         <div class="hero-grid">
           <div>
-            <span class="hero-eyebrow">YOUR JMI STUDY SPACE</span>
+            <div class="row-wrap" style="gap:8px;margin-bottom:10px;">
+              <span class="hero-eyebrow" style="margin:0;">YOUR JMI STUDY SPACE</span>
+              <span class="hero-pill">Streak: ${summary.streak}d</span>
+              <span class="hero-pill">${summary.overallPrepPct}% Syllabus</span>
+            </div>
             <h1 class="hero-title">Assalamu Alaikum, ${esc(settings.studentName)}</h1>
             <p class="hero-sub">
               ${studyPlan && studyPlan.focusNote
-                ? `<strong>Today’s Focus:</strong> ${esc(studyPlan.focusNote)}`
-                : `Ready for a fresh start? Complete ${summary.dailyGoal} questions and one chapter section today.`}
+                ? `<strong>Parent&rsquo;s Focus:</strong> ${esc(studyPlan.focusNote)}`
+                : `Complete ${summary.dailyGoal} Class 8 NCERT questions and ${summary.dailyMinutesGoal} minutes of focused study today.`}
             </p>
             <div class="row-wrap">
               ${continueCh ? `
@@ -80,30 +91,87 @@
                   Continue learning
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-secondary" id="dash-buddy-btn">Ask your AI tutor</button>
+              <button type="button" class="btn btn-secondary" id="dash-buddy-btn">Ask AI Tutor</button>
             </div>
           </div>
 
           <div class="goal-panel">
             <div class="goal-top">
-              <span class="goal-label">Today’s learning goal</span>
+              <span class="goal-label">Today’s questions</span>
               <span class="goal-value">${summary.todayQuestions} / ${summary.dailyGoal} Qs</span>
             </div>
             <div class="progress-track progress-track-light" role="progressbar" aria-valuenow="${summary.dailyProgressPct}" aria-valuemin="0" aria-valuemax="100">
               <div class="progress-fill progress-fill-sky" style="width:${summary.dailyProgressPct}%;"></div>
             </div>
-            <p style="margin:10px 0 0;font-size:0.84rem;color:var(--sky-100);">
-              ${goalReached
-                ? 'Target completed today! Keep your streak going.'
-                : `${summary.dailyGoal - summary.todayQuestions} more question(s) for today’s goal.`}
-            </p>
-            <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.14);display:flex;justify-content:space-between;font-size:0.84rem;color:var(--sky-200);">
-              <span>Syllabus: <strong style="color:#fff;">${summary.overallPrepPct}%</strong></span>
-              <span>Streak: <strong style="color:#fff;">${summary.streak} day${summary.streak === 1 ? '' : 's'}</strong></span>
+            <div class="goal-top" style="margin-top:12px;">
+              <span class="goal-label" style="font-size:0.78rem;">Study time today</span>
+              <span class="goal-value" style="font-size:0.9rem;">${summary.todayMinutes} / ${summary.dailyMinutesGoal} min</span>
             </div>
+            <div class="progress-track progress-track-light" style="height:6px;" role="progressbar" aria-valuenow="${minutesPct}" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-fill" style="width:${minutesPct}%;background:#34D399;"></div>
+            </div>
+            <p style="margin:10px 0 0;font-size:0.82rem;color:var(--sky-100);">
+              ${goalReached
+                ? 'Target reached today! Keep your Class 8 streak shining.'
+                : `${summary.dailyGoal - summary.todayQuestions} more Qs for today’s goal.`}
+            </p>
           </div>
         </div>
       </section>
+
+      <section class="dash-snapshot-strip" aria-label="Quick Study Snapshot">
+        <button type="button" class="snap-tile" data-nav="learn">
+          <span class="snap-label">Chapters Done</span>
+          <strong class="snap-value">${summary.chaptersCompleted}/${summary.totalChapters}</strong>
+          <span class="snap-sub">${summary.overallPrepPct}% mastery</span>
+        </button>
+        <button type="button" class="snap-tile" data-nav="performance">
+          <span class="snap-label">Avg Accuracy</span>
+          <strong class="snap-value">${summary.averageAccuracy}%</strong>
+          <span class="snap-sub">${summary.totalQuestionsPracticed} Qs solved</span>
+        </button>
+        <button type="button" class="snap-tile" data-nav="mistakes">
+          <span class="snap-label">Mistakes Queue</span>
+          <strong class="snap-value">${summary.totalMistakes}</strong>
+          <span class="snap-sub">Review &amp; master</span>
+        </button>
+        <button type="button" class="snap-tile" data-nav="practice">
+          <span class="snap-label">Starred Qs</span>
+          <strong class="snap-value">${bookmarkedIds.length}</strong>
+          <span class="snap-sub">Important revision</span>
+        </button>
+        <button type="button" class="snap-tile" data-nav="vocab">
+          <span class="snap-label">Vocab Bank</span>
+          <strong class="snap-value">${vocabWords.length}</strong>
+          <span class="snap-sub">Synonyms &amp; meanings</span>
+        </button>
+      </section>
+
+      ${assignedChapters.length > 0 ? `
+        <section class="card assigned-chapters-card" style="margin-bottom:20px;">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+            <div>
+              <span class="badge badge-navy">Assigned by Parent Today</span>
+              <h2 class="section-heading" style="margin:6px 0 0;">Today&rsquo;s Target Chapters (${assignedChapters.length})</h2>
+            </div>
+            <span class="small-note">Complete Notes, Video, Vocab &amp; NCERT Test</span>
+          </div>
+          <div class="assigned-chapters-grid">
+            ${assignedChapters.map((ch) => {
+              const st = summary.chapterStats[ch.id] || {};
+              return `
+                <button type="button" class="assigned-ch-pill ${st.isCompleted ? 'is-done' : ''}" data-open-assigned="${esc(ch.id)}">
+                  <div style="text-align:left;">
+                    <div class="small-note" style="font-weight:700;">${esc(ch.subjectName)}</div>
+                    <strong style="color:var(--navy-900);">${esc(ch.title)}</strong>
+                  </div>
+                  <span class="badge ${st.isCompleted ? 'badge-success' : 'badge-sky'}">${st.isCompleted ? 'Done ✓' : 'Open &rarr;'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      ` : ''}
 
       <section class="grid-3" style="margin-bottom:20px;" aria-label="Quick Actions">
         <button type="button" class="action-card" id="dash-quick-chapter-test">
@@ -160,13 +228,29 @@
         </div>
       </section>
 
-      <section class="timetable-card" style="margin-bottom:20px;">
-        <div>
-          <span class="badge badge-navy">Mon-Sat + Sunday plan</span>
-          <h2 class="action-card-title" style="margin-top:8px;">Daily study timetable</h2>
-          <p class="action-card-desc">Get a chapter reminder at study time, a break reminder, and a daily completion check.</p>
+      <section class="timetable-card live-schedule-card" style="margin-bottom:20px;">
+        <div style="flex:1;min-width:220px;">
+          <div class="row-wrap" style="gap:8px;align-items:center;">
+            <span class="badge ${scheduleSummary?.currentBlock ? 'badge-success' : 'badge-navy'}">
+              ${scheduleSummary?.currentBlock ? 'LIVE NOW' : (scheduleSummary?.dayLabel || 'Mon–Sat + Sunday Plan')}
+            </span>
+            ${scheduleSummary?.currentBlock ? `
+              <span class="small-note" style="font-weight:700;color:var(--navy-900);">
+                ${global.ARSchedule.displayTime(scheduleSummary.currentBlock.start)} – ${global.ARSchedule.displayTime(scheduleSummary.currentBlock.end)}
+                (${scheduleSummary.minutesLeft}m left)
+              </span>
+            ` : ''}
+          </div>
+          <h2 class="action-card-title" style="margin-top:8px;">
+            ${scheduleSummary?.currentBlock ? esc(scheduleSummary.currentBlock.title) : 'Daily study timetable'}
+          </h2>
+          <p class="action-card-desc">
+            ${scheduleSummary?.nextBlock
+              ? `Next up at ${global.ARSchedule.displayTime(scheduleSummary.nextBlock.start)}: <strong>${esc(scheduleSummary.nextBlock.title)}</strong>`
+              : 'Interactive daily schedule with chapter focus tracking and Sunday revision slots.'}
+          </p>
         </div>
-        <button type="button" class="btn btn-secondary" id="dash-view-timetable">View full timetable</button>
+        <button type="button" class="btn btn-primary btn-sm" id="dash-view-timetable">Open Interactive Timetable</button>
       </section>
 
       <dialog id="dash-ai-exam-dialog" style="width:min(760px, calc(100% - 24px));max-height:88vh;padding:0;border:1px solid var(--border-light);border-radius:8px;color:var(--text-primary);">
@@ -222,13 +306,18 @@
 
       ${wod ? `
         <section class="card card-sky" style="margin-bottom:20px;">
-          <div class="row-wrap" style="justify-content:space-between;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <span class="badge badge-navy">Word of the Day</span>
               <strong style="margin-left:8px;font-size:1.05rem;color:var(--navy-900);">${esc(wod.word)}</strong>
               <span class="small-note" style="margin-left:6px;">(${esc(wod.hindiMeaning)}) — ${esc(wod.englishMeaning)}</span>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="dash-vocab-btn">Vocabulary Builder &rarr;</button>
+            <div class="row-wrap" style="gap:8px;">
+              ${global.ARSpeech && global.ARSpeech.isSupported() ? `
+                <button type="button" class="btn btn-secondary btn-sm" id="dash-wod-speak">&#128266; Listen</button>
+              ` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-vocab-btn">Vocabulary Builder &rarr;</button>
+            </div>
           </div>
         </section>
       ` : ''}
@@ -280,6 +369,16 @@
 
     container.querySelector('#dash-vocab-btn')?.addEventListener('click', () => {
       global.ARApp.navigate('vocab');
+    });
+    container.querySelector('#dash-wod-speak')?.addEventListener('click', () => {
+      if (wod && global.ARSpeech) {
+        global.ARSpeech.speak(`${wod.word}. ${wod.englishMeaning || ''}`, 'en-IN');
+      }
+    });
+    container.querySelectorAll('[data-open-assigned]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-open-assigned'), tab: 'video' });
+      });
     });
     container.querySelector('#dash-view-timetable')?.addEventListener('click', () => {
       global.ARSchedule.openTimetable();

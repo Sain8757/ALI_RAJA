@@ -926,6 +926,27 @@
     });
   }
 
+  async function getBookmarkedQuestionIds() {
+    const ids = await getKV('bookmarkedQuestionIds', []);
+    return Array.isArray(ids) ? ids : [];
+  }
+
+  async function toggleBookmarkedQuestion(questionId) {
+    if (!questionId) return false;
+    const ids = await getBookmarkedQuestionIds();
+    const idx = ids.indexOf(questionId);
+    let nextState;
+    if (idx >= 0) {
+      ids.splice(idx, 1);
+      nextState = false;
+    } else {
+      ids.push(questionId);
+      nextState = true;
+    }
+    await setKV('bookmarkedQuestionIds', ids);
+    return nextState;
+  }
+
   async function getStudyPlan() {
     return getKV('studyPlan', null);
   }
@@ -1034,6 +1055,8 @@
     getChapterPdf,
     saveChapterPdf,
     deleteChapterPdf,
+    getBookmarkedQuestionIds,
+    toggleBookmarkedQuestion,
     getStudyPlan,
     getAchievements,
     flushSyncQueue,

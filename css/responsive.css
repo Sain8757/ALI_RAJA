@@ -11,6 +11,7 @@
   }
 
   .stats-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dash-snapshot-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nav-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -48,6 +49,10 @@
   .hero-title { font-size: 1.48rem; }
   .page-title { font-size: 1.32rem; }
   .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-snapshot-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .diff-stats-grid { grid-template-columns: 1fr; }
+  .tt-row { flex-direction: column; align-items: flex-start; }
+  .tt-time { min-width: 0; }
   .nav-cards-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
   .palette-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .question-text { font-size: 1.08rem; }

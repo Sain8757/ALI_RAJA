@@ -3,7 +3,7 @@
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { hashPassword, generateOpaqueToken } = require('../lib/security');
 const { validatePasswordStrength, validateChapterVideosInput, validateCoverImageDataUrl } = require('../lib/validation');
-const { parseApiKeysInput, buildPublicGeminiKeySummary } = require('../lib/gemini');
+const { parseApiKeysInput, buildPublicGeminiKeySummary, testParentGeminiKeys } = require('../lib/gemini');
 const { getOptionalEnv } = require('../lib/env');
 
 function todayKey(date = new Date()) {
@@ -170,6 +170,9 @@ module.exports = withAuth(async function handler(req, res) {
     }
     if (['unverified', 'high', 'moderate', 'low'].includes(body.examImportance)) {
       updates.examImportance = body.examImportance;
+    }
+    if (typeof body.parentNote === 'string') {
+      updates.parentNote = body.parentNote.trim().slice(0, 400);
     }
     await db.collection('chapters').updateOne({ id: chapterId }, { $set: updates });
     return sendJson(res, 200, { ok: true });
@@ -351,6 +354,11 @@ module.exports = withAuth(async function handler(req, res) {
       ok: true,
       geminiKeys: buildPublicGeminiKeySummary(nextKeys)
     });
+  }
+
+  if (action === 'test_gemini_keys') {
+    const geminiKeys = await testParentGeminiKeys(db);
+    return sendJson(res, 200, { ok: true, geminiKeys });
   }
 
   if (action === 'set_subject_cover') {

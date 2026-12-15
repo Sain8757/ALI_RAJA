@@ -130,12 +130,159 @@
     await global.ARStorage.setKV(SEEN_KEY, next);
   }
 
+  function getLiveScheduleSummary(now = new Date()) {
+    const isSunday = now.getDay() === 0;
+    const blocks = isSunday ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS;
+    const minute = now.getHours() * 60 + now.getMinutes();
+    const activeIdx = blocks.findIndex((b) => minute >= minutesOfDay(b.start) && minute < minutesOfDay(b.end));
+    const currentBlock = activeIdx >= 0 ? blocks[activeIdx] : null;
+    let nextBlock = null;
+    if (activeIdx >= 0 && activeIdx + 1 < blocks.length) {
+      nextBlock = blocks[activeIdx + 1];
+    } else if (activeIdx < 0) {
+      nextBlock = blocks.find((b) => minutesOfDay(b.start) > minute) || blocks[0] || null;
+    }
+    const minutesLeft = currentBlock ? Math.max(0, minutesOfDay(currentBlock.end) - minute) : 0;
+    return {
+      isSunday,
+      dayLabel: isSunday ? 'Sunday Revision Plan' : 'Mon–Sat Study Plan',
+      currentBlock,
+      nextBlock,
+      minutesLeft,
+      blocks
+    };
+  }
+
+  function renderScheduleBlockRows(blocks, currentBlockId, showActions) {
+    const esc = global.ARAnalytics.escapeHtml;
+    return blocks.map((b) => {
+      const isNow = b.id === currentBlockId;
+      const isBreak = b.kind === 'break' || b.kind === 'class';
+      let badgeText = b.kind === 'break' ? 'Break' : (b.kind === 'class' ? 'School / Class' : 'Study');
+      if (b.kind === 'mcq') badgeText = 'Timed MCQ';
+      if (b.kind === 'revision') badgeText = 'Revision';
+      if (b.kind === 'route') badgeText = 'Weekly Task';
+      return `
+        <div class="tt-row ${isNow ? 'is-now' : ''} ${b.kind === 'break' ? 'is-break' : ''}">
+          <div class="tt-time">${displayTime(b.start)} – ${displayTime(b.end)}</div>
+          <div class="tt-main">
+            <div class="row-wrap" style="gap:8px;align-items:center;">
+              <strong style="color:var(--navy-900);">${esc(b.title)}</strong>
+              ${isNow ? '<span class="badge badge-success">LIVE NOW</span>' : `<span class="badge badge-neutral">${badgeText}</span>`}
+            </div>
+            ${b.detail ? `<div class="small-note">${esc(b.detail)}</div>` : ''}
+          </div>
+          ${showActions && !isBreak ? `
+            <button type="button" class="btn ${isNow ? 'btn-primary' : 'btn-secondary'} btn-sm" data-tt-open="${esc(b.id)}">Open &rarr;</button>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
   function openTimetable() {
-    global.ARApp.openCustomDialog(
-      'Daily study timetable',
-      '<img src="assets/daily-timetable.png" alt="Daily JMI study timetable" style="width:100%;height:auto;max-height:72vh;object-fit:contain;border-radius:8px;">',
+    const now = new Date();
+    const summary = getLiveScheduleSummary(now);
+    const currentId = summary.currentBlock?.id || null;
+    let activeTab = summary.isSunday ? 'sunday' : 'weekday';
+
+    const bodyHtml = `
+      <div class="tt-live-banner">
+        <div>
+          <div class="small-note" style="color:var(--sky-200);">Right Now (${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})</div>
+          <strong style="font-size:1.05rem;color:#fff;">
+            ${summary.currentBlock ? `${global.ARAnalytics.escapeHtml(summary.currentBlock.title)} (${summary.minutesLeft}m left)` : 'Free / Morning Prep Window'}
+          </strong>
+        </div>
+        ${summary.nextBlock ? `<span class="badge badge-sky">Next: ${displayTime(summary.nextBlock.start)} • ${global.ARAnalytics.escapeHtml(summary.nextBlock.title)}</span>` : ''}
+      </div>
+      <div id="tt-today-subjects" class="tt-today-strip" style="margin:12px 0;">
+        <span class="small-note">Loading today&rsquo;s chapter focus...</span>
+      </div>
+      <div class="tt-tabs" role="tablist">
+        <button type="button" class="filter-chip ${activeTab === 'weekday' ? 'active' : ''}" data-tt-tab="weekday">Mon–Sat Plan</button>
+        <button type="button" class="filter-chip ${activeTab === 'sunday' ? 'active' : ''}" data-tt-tab="sunday">Sunday Plan</button>
+        <button type="button" class="filter-chip" data-tt-tab="image">Original Image</button>
+      </div>
+      <div id="tt-tab-content" class="tt-list-scroll" style="margin-top:12px;">
+        ${renderScheduleBlockRows(activeTab === 'sunday' ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS, activeTab === (summary.isSunday ? 'sunday' : 'weekday') ? currentId : null, true)}
+      </div>
+    `;
+
+    const body = global.ARApp.openCustomDialog(
+      'Interactive Study Timetable',
+      bodyHtml,
       [{ label: 'Close', className: 'btn btn-primary', close: true }]
     );
+
+    const contentEl = body.querySelector('#tt-tab-content');
+    const stripEl = body.querySelector('#tt-today-subjects');
+
+    async function handleOpenBlock(blockId) {
+      const all = [...WEEKDAY_BLOCKS, ...SUNDAY_BLOCKS];
+      const block = all.find((b) => b.id === blockId);
+      if (!block) return;
+      const subjects = await global.ARStorage.getSubjects();
+      const plan = await getTodayPlan(subjects, new Date());
+      global.ARApp.closeDialog();
+      if (block.kind === 'chapter' && plan[block.chapterGroup]) {
+        global.ARApp.navigate('chapter', { chapterId: plan[block.chapterGroup].id, tab: block.tab || 'notes' });
+      } else if (block.kind === 'mcq') {
+        const ch = plan.math || plan.science || plan.social || plan.english;
+        if (ch) global.ARApp.navigate('chapter', { chapterId: ch.id, tab: 'test' });
+      } else if (block.kind === 'revision' || block.kind === 'day-review') {
+        const ch = plan.english || plan.science || plan.math;
+        if (ch) global.ARApp.navigate('chapter', { chapterId: ch.id, tab: 'revision' });
+      } else if (block.kind === 'route' && block.route) {
+        global.ARApp.navigate(block.route);
+      }
+    }
+
+    function wireBlockButtons() {
+      contentEl.querySelectorAll('[data-tt-open]').forEach((btn) => {
+        btn.addEventListener('click', () => handleOpenBlock(btn.getAttribute('data-tt-open')));
+      });
+    }
+    wireBlockButtons();
+
+    body.querySelectorAll('[data-tt-tab]').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        activeTab = tabBtn.getAttribute('data-tt-tab');
+        body.querySelectorAll('[data-tt-tab]').forEach((b) => b.classList.toggle('active', b === tabBtn));
+        if (activeTab === 'image') {
+          contentEl.innerHTML = '<img src="assets/daily-timetable.png" alt="Daily JMI study timetable" style="width:100%;height:auto;max-height:58vh;object-fit:contain;border-radius:8px;">';
+        } else if (activeTab === 'sunday') {
+          contentEl.innerHTML = renderScheduleBlockRows(SUNDAY_BLOCKS, summary.isSunday ? currentId : null, true);
+          wireBlockButtons();
+        } else {
+          contentEl.innerHTML = renderScheduleBlockRows(WEEKDAY_BLOCKS, !summary.isSunday ? currentId : null, true);
+          wireBlockButtons();
+        }
+      });
+    });
+
+    // Populate today's 4 rotating subject focus chips
+    Promise.all([global.ARStorage.getSubjects(), getChapterStats()]).then(([subjects, stats]) => {
+      if (!stripEl || !document.body.contains(stripEl)) return;
+      getTodayPlan(subjects, now).then((plan) => {
+        const status = buildDailyStatus(plan, stats);
+        const esc = global.ARAnalytics.escapeHtml;
+        stripEl.innerHTML = status.map((item) => `
+          <button type="button" class="tt-subject-pill ${item.completed ? 'is-done' : ''}" data-tt-ch="${esc(item.chapter?.id || '')}">
+            <span>${esc(item.label)}: ${esc(item.chapter?.title || '—')}</span>
+            <strong>${item.completed ? '✓ Done' : esc(item.status)}</strong>
+          </button>
+        `).join('');
+        stripEl.querySelectorAll('[data-tt-ch]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const cid = btn.getAttribute('data-tt-ch');
+            if (!cid) return;
+            global.ARApp.closeDialog();
+            global.ARApp.navigate('chapter', { chapterId: cid, tab: 'notes' });
+          });
+        });
+      });
+    }).catch(() => {});
   }
 
   async function showSlot(block, subjects, now) {
@@ -248,5 +395,5 @@
     global.addEventListener('focus', checkNow);
   }
 
-  global.ARSchedule = { start, checkNow, openTimetable };
+  global.ARSchedule = { start, checkNow, openTimetable, getLiveScheduleSummary, displayTime };
 })(window);

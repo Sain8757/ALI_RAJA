@@ -90,7 +90,8 @@
           <h1 class="page-title" style="margin-top:6px;">${esc(settings.studentName)} — Study Report</h1>
           <p class="page-subtitle">Read-only examination results &amp; live progress monitoring. Last login: ${serverMeta.student?.lastLoginAt ? new Date(serverMeta.student.lastLoginAt).toLocaleString() : '—'}</p>
         </div>
-        <div class="row-wrap">
+        <div class="row-wrap par-no-print">
+          <button type="button" class="btn btn-primary btn-sm" id="par-print-report">Print / Save PDF Report</button>
           <button type="button" class="btn btn-secondary btn-sm" id="par-refresh-btn">Refresh</button>
           <button type="button" class="btn btn-danger btn-sm" id="par-logout-btn">Sign Out</button>
         </div>
@@ -161,9 +162,9 @@
         </div>
       </div>
 
-      <div class="grid-2" style="margin-bottom:20px;">
+      <div class="grid-2 par-no-print" style="margin-bottom:20px;">
         <div class="card">
-          <h2 class="section-heading">Set Daily Study Targets &amp; Mock Config</h2>
+          <h2 class="section-heading">Set Daily Study Targets &amp; Assigned Chapters</h2>
           <form id="par-targets-form" class="form-grid">
             <div class="form-field">
               <label class="form-label" for="pt-qgoal">Daily Question Target</label>
@@ -177,6 +178,24 @@
               <label class="form-label" for="pt-note">Today's Study Focus Note for Ali</label>
               <input id="pt-note" type="text" class="input" maxlength="250" value="${esc(serverMeta.studyPlan?.focusNote || '')}" placeholder="e.g. Complete Linear Equations Notes + 25 Qs">
             </div>
+            <div class="form-field form-field-full">
+              <div class="row-wrap" style="justify-content:space-between;">
+                <label class="form-label" style="margin:0;">Assign Today&rsquo;s Chapters (Max 6)</label>
+                <span class="small-note" id="pt-assigned-count">${(serverMeta.studyPlan?.targetChapterIds || []).length} / 6 selected</span>
+              </div>
+              <input id="pt-assigned-search" type="search" class="input" placeholder="Search chapter to assign..." style="margin:6px 0;">
+              <div id="pt-assigned-chs" class="par-assign-box">
+                ${allChapterEntries.map((c) => {
+                  const isAssigned = (serverMeta.studyPlan?.targetChapterIds || []).includes(c.id);
+                  return `
+                    <label data-assign-label="${esc(`${c.subjectName} ${c.title}`.toLowerCase())}">
+                      <input type="checkbox" data-assign-ch value="${esc(c.id)}" ${isAssigned ? 'checked' : ''}>
+                      <span><strong>${esc(c.subjectName)}:</strong> ${esc(c.title)}</span>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+            </div>
             <div class="form-field">
               <label class="form-label" for="pt-mockq">Mock Questions</label>
               <input id="pt-mockq" type="number" min="10" max="200" class="input" value="${settings.examTotalQuestions}" required>
@@ -186,7 +205,7 @@
               <input id="pt-mockmin" type="number" min="10" max="240" class="input" value="${settings.examDurationMinutes}" required>
             </div>
             <div class="form-field form-field-full">
-              <button type="submit" class="btn btn-primary" ${!navigator.onLine ? 'disabled' : ''}>Save Daily Targets</button>
+              <button type="submit" class="btn btn-primary" ${!navigator.onLine ? 'disabled' : ''}>Save Daily Targets &amp; Assigned Chapters</button>
             </div>
           </form>
         </div>
@@ -240,13 +259,13 @@
         ` : '<p class="small-note">No mock examinations completed yet.</p>'}
       </div>
 
-      <div class="card" style="margin-bottom:20px;">
-        <h2 class="section-heading">Chapter Videos (YouTube) &amp; NCERT Book PDF Manager</h2>
+      <div class="card par-no-print" id="par-media-manager" style="margin-bottom:20px;">
+        <h2 class="section-heading">Chapter Videos (YouTube), NCERT PDF &amp; Pre-Generate</h2>
         <p class="small-note" style="margin-top:0;">
-          Add up to <strong>3 YouTube video links</strong> per chapter (student can only watch videos inside chapters where you add links) and upload the chapter’s <strong>NCERT PDF</strong>.
+          Add up to <strong>3 YouTube video links</strong> per chapter, upload the chapter&rsquo;s <strong>NCERT PDF</strong>, leave a guidance note for Ali, or pre-generate AI Notes &amp; 25+ Vocabulary.
         </p>
 
-        <div class="form-field" style="margin-bottom:16px;">
+        <div class="form-field" style="margin-bottom:12px;">
           <label class="form-label" for="par-media-ch">Select Chapter</label>
           <select id="par-media-ch" class="select">
             ${allChapterEntries.map((c) => {
@@ -256,6 +275,14 @@
               return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${vidTag}${pdfTag}</option>`;
             }).join('')}
           </select>
+        </div>
+
+        <div class="card card-compact card-sky" style="margin-bottom:14px;">
+          <label class="form-label" for="par-ch-note">Parent Guidance Note for Ali (shown inside this chapter)</label>
+          <div class="row-wrap" style="gap:8px;align-items:center;">
+            <input id="par-ch-note" type="text" maxlength="400" class="input" style="flex:1;min-width:220px;" placeholder="e.g. Revise NCERT tables on page 5 first, then attempt 25 Qs">
+            <button type="button" class="btn btn-secondary btn-sm" id="par-ch-note-save" ${!navigator.onLine ? 'disabled' : ''}>Save Note</button>
+          </div>
         </div>
 
         <div class="grid-2" style="align-items:start;">
@@ -295,20 +322,66 @@
               <button type="button" class="btn btn-danger btn-sm" id="par-pdf-delete" disabled>Remove PDF</button>
               <button type="button" class="btn btn-primary btn-sm" id="par-pdf-upload" ${!navigator.onLine ? 'disabled' : ''}>Upload NCERT PDF</button>
             </div>
+            <div style="border-top:1px solid var(--border-light);padding-top:10px;">
+              <div class="small-note" style="margin-bottom:8px;">Pre-warm AI Notes &amp; 25+ Vocab words from the uploaded PDF so Ali gets instant access:</div>
+              <button type="button" class="btn btn-secondary btn-sm" id="par-pregen-ch" style="width:100%;" disabled>
+                Pre-Generate AI Notes &amp; 25+ Vocab
+              </button>
+              <div id="par-pregen-status" class="small-note" style="margin-top:6px;"></div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:20px;">
+      <div class="card par-no-print" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+          <div>
+            <h2 class="section-heading" style="margin:0;">110-Chapter PDF &amp; Video Checklist</h2>
+            <p class="small-note" style="margin:4px 0 0;">
+              PDF Ready: <strong>${allChapterEntries.filter((c) => c.ncertPdf && c.ncertPdf.uploadId).length}/${allChapterEntries.length}</strong> •
+              Video Added: <strong>${allChapterEntries.filter((c) => Array.isArray(c.youtubeVideos) && c.youtubeVideos.length > 0).length}/${allChapterEntries.length}</strong> •
+              Both Ready: <strong>${allChapterEntries.filter((c) => c.ncertPdf && c.ncertPdf.uploadId && Array.isArray(c.youtubeVideos) && c.youtubeVideos.length > 0).length}/${allChapterEntries.length}</strong>
+            </p>
+          </div>
+          <input id="par-chk-search" type="search" class="input" style="max-width:240px;" placeholder="Filter chapters...">
+        </div>
+        <div class="row-wrap" style="gap:6px;margin-bottom:12px;">
+          <button type="button" class="filter-chip active" data-chk-filter="all">All (${allChapterEntries.length})</button>
+          <button type="button" class="filter-chip" data-chk-filter="missing-pdf">Missing PDF (${allChapterEntries.filter((c) => !(c.ncertPdf && c.ncertPdf.uploadId)).length})</button>
+          <button type="button" class="filter-chip" data-chk-filter="missing-video">Missing Video (${allChapterEntries.filter((c) => !(Array.isArray(c.youtubeVideos) && c.youtubeVideos.length > 0)).length})</button>
+          <button type="button" class="filter-chip" data-chk-filter="ready">Ready ✓ (${allChapterEntries.filter((c) => c.ncertPdf && c.ncertPdf.uploadId && Array.isArray(c.youtubeVideos) && c.youtubeVideos.length > 0).length})</button>
+        </div>
+        <div class="checklist-table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Chapter</th><th>NCERT PDF</th><th>Videos</th><th>Action</th></tr></thead>
+            <tbody id="par-chk-tbody">
+              ${allChapterEntries.map((c) => {
+                const hasPdf = !!(c.ncertPdf && c.ncertPdf.uploadId);
+                const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
+                return `
+                  <tr data-chk-row data-has-pdf="${hasPdf}" data-has-vid="${vCount > 0}" data-chk-text="${esc(`${c.subjectName} ${c.title}`.toLowerCase())}">
+                    <td><strong>${esc(c.title)}</strong><div class="small-note">${esc(c.subjectName)}</div></td>
+                    <td><span class="badge ${hasPdf ? 'badge-success' : 'badge-warning'}">${hasPdf ? 'PDF ✓' : 'Missing'}</span></td>
+                    <td><span class="badge ${vCount > 0 ? 'badge-sky' : 'badge-neutral'}">${vCount} / 3</span></td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-jump-media="${esc(c.id)}">Manage &rarr;</button></td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card par-no-print" style="margin-bottom:20px;">
         <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
           <div>
             <h2 class="section-heading" style="margin:0;">Gemini AI API Keys (Auto-Fallback Pool)</h2>
             <p class="small-note" style="margin:4px 0 0;">
-              Add multiple Gemini API keys. When one key hits its quota/rate limit, the app automatically switches to the next active key.
+              Load-balanced automatically across active keys. When one key hits its limit, the next active key answers seamlessly.
             </p>
           </div>
           <span class="badge badge-sky">
-            ${(serverMeta.geminiKeys || []).length} Saved${serverMeta.envGeminiKeyConfigured ? ' + Server Default' : ''}
+            ${(serverMeta.geminiKeys || []).filter((k) => k.status !== 'rate_limited').length} Active / ${(serverMeta.geminiKeys || []).length} Saved${serverMeta.envGeminiKeyConfigured ? ' + Env' : ''}
           </span>
         </div>
 
@@ -321,15 +394,21 @@
             <label class="form-label" for="par-gem-keys">Gemini API Key(s) — one or multiple lines</label>
             <textarea id="par-gem-keys" class="textarea" style="min-height:48px;" placeholder="AIzaSy... (paste 1 key or multiple keys separated by new lines)" required></textarea>
           </div>
-          <div class="form-field form-field-full row-wrap" style="justify-content:space-between;">
-            <button type="button" class="btn btn-secondary btn-sm" id="par-gem-reset-cd" ${(serverMeta.geminiKeys || []).length === 0 || !navigator.onLine ? 'disabled' : ''}>
-              Reset Cooldowns
-            </button>
+          <div class="form-field form-field-full row-wrap" style="justify-content:space-between;gap:8px;">
+            <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="par-gem-reset-cd" ${(serverMeta.geminiKeys || []).length === 0 || !navigator.onLine ? 'disabled' : ''}>
+                Reset Cooldowns
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="par-gem-test-all" ${((serverMeta.geminiKeys || []).length === 0 && !serverMeta.envGeminiKeyConfigured) || !navigator.onLine ? 'disabled' : ''}>
+                Test All Keys Live
+              </button>
+            </div>
             <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>
               Add Gemini API Key(s)
             </button>
           </div>
         </form>
+        <div id="par-gem-test-results" class="hidden" style="margin-bottom:14px;"></div>
 
         ${(serverMeta.geminiKeys || []).length > 0 ? `
           <div class="stack" style="gap:8px;">
@@ -354,7 +433,7 @@
         ` : '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>'}
       </div>
 
-      <div class="card" style="margin-bottom:20px;">
+      <div class="card par-no-print" style="margin-bottom:20px;">
         <h2 class="section-heading">Syllabus Book Cover Photo (A4 Size)</h2>
         <p class="small-note" style="margin-top:0;">
           Change any syllabus book’s cover photo on the student shelf. Any A4 or regular image is automatically fitted to crisp A4 portrait size (210:297) without upload errors.
@@ -388,7 +467,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card par-no-print">
         <h2 class="section-heading">Syllabus Weightage &amp; Question Bank</h2>
         <p class="small-note" style="margin-top:0;">Configure verified JMI chapter importance (never assumed equal) or export a full backup.</p>
         <div class="row-wrap" style="gap:10px;margin-bottom:14px;">
@@ -407,6 +486,10 @@
       </div>
     `;
 
+    container.querySelector('#par-print-report')?.addEventListener('click', () => {
+      global.print();
+    });
+
     container.querySelector('#par-refresh-btn').addEventListener('click', async () => {
       await global.ARStorage.hydrateFromServer();
       renderParentDashboard(container);
@@ -417,18 +500,40 @@
       global.ARApp.restartApp();
     });
 
+    const assignChecks = [...container.querySelectorAll('[data-assign-ch]')];
+    const assignCountEl = container.querySelector('#pt-assigned-count');
+    const updateAssignCount = () => {
+      const checked = assignChecks.filter((c) => c.checked).length;
+      if (assignCountEl) assignCountEl.textContent = `${checked} / 6 selected`;
+    };
+    assignChecks.forEach((chk) => chk.addEventListener('change', () => {
+      if (chk.checked && assignChecks.filter((c) => c.checked).length > 6) {
+        chk.checked = false;
+        global.ARApp.showToast('Assign up to 6 chapters for today.', 'warning');
+      }
+      updateAssignCount();
+    }));
+    container.querySelector('#pt-assigned-search')?.addEventListener('input', (ev) => {
+      const q = ev.target.value.trim().toLowerCase();
+      container.querySelectorAll('[data-assign-label]').forEach((lbl) => {
+        lbl.hidden = q.length > 0 && !lbl.getAttribute('data-assign-label').includes(q);
+      });
+    });
+
     container.querySelector('#par-targets-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const targetChapterIds = assignChecks.filter((c) => c.checked).map((c) => c.value).slice(0, 6);
       try {
         const res = await global.ARApi.parentAction('set_targets', {
           dailyQuestionGoal: Number(container.querySelector('#pt-qgoal').value),
           dailyMinutesGoal: Number(container.querySelector('#pt-mgoal').value),
           focusNote: container.querySelector('#pt-note').value,
+          targetChapterIds,
           examTotalQuestions: Number(container.querySelector('#pt-mockq').value),
           examDurationMinutes: Number(container.querySelector('#pt-mockmin').value)
         });
         if (res.settings) await global.ARStorage.saveSettings(res.settings);
-        global.ARApp.showToast('Daily targets saved for Ali Raja!', 'success');
+        global.ARApp.showToast('Daily targets & assigned chapters saved for Ali Raja!', 'success');
         renderParentDashboard(container);
       } catch (err) {
         global.ARApp.showToast(err.message || 'Could not update targets.', 'danger');
@@ -469,6 +574,12 @@
     function syncMediaEditorForChapter(chId) {
       global._parentMediaChapterId = chId;
       const ch = allChapterEntries.find((c) => c.id === chId) || {};
+      const noteInput = container.querySelector('#par-ch-note');
+      if (noteInput) noteInput.value = ch.parentNote || '';
+      const pregenBtn = container.querySelector('#par-pregen-ch');
+      const pregenStatus = container.querySelector('#par-pregen-status');
+      if (pregenStatus) pregenStatus.textContent = '';
+      if (pregenBtn) pregenBtn.disabled = !(ch.ncertPdf && ch.ncertPdf.uploadId && navigator.onLine);
       const vids = Array.isArray(ch.youtubeVideos) ? ch.youtubeVideos.slice(0, 3) : [];
       const countBadge = container.querySelector('#par-vid-count-badge');
       if (countBadge) countBadge.textContent = `${vids.length} / 3`;
@@ -506,6 +617,75 @@
       syncMediaEditorForChapter(mediaChapterSelect.value);
       mediaChapterSelect.addEventListener('change', () => syncMediaEditorForChapter(mediaChapterSelect.value));
     }
+
+    container.querySelector('#par-ch-note-save')?.addEventListener('click', async () => {
+      const chapterId = mediaChapterSelect?.value;
+      const parentNote = container.querySelector('#par-ch-note')?.value.trim() || '';
+      if (!chapterId) return;
+      try {
+        await global.ARApi.parentAction('update_chapter_meta', { chapterId, parentNote });
+        await global.ARStorage.hydrateFromServer();
+        global.ARApp.showToast('Parent guidance note saved!', 'success');
+        renderParentDashboard(container);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not save chapter note.', 'danger');
+      }
+    });
+
+    container.querySelector('#par-pregen-ch')?.addEventListener('click', async () => {
+      const chapterId = mediaChapterSelect?.value;
+      if (!chapterId) return;
+      const btn = container.querySelector('#par-pregen-ch');
+      const statusEl = container.querySelector('#par-pregen-status');
+      btn.disabled = true;
+      if (statusEl) statusEl.textContent = 'Generating AI Notes from NCERT PDF...';
+      try {
+        await global.ARApi.aiRequest({ action: 'notes', chapterId });
+        if (statusEl) statusEl.textContent = 'Notes ready ✓ Now generating 25+ NCERT Vocabulary words...';
+        await global.ARApi.aiRequest({ action: 'vocabulary', chapterId });
+        await global.ARStorage.hydrateFromServer();
+        if (statusEl) statusEl.textContent = 'AI Notes & 25+ Vocabulary pre-generated and saved ✓';
+        global.ARApp.showToast('Chapter AI Notes & Vocabulary pre-generated!', 'success');
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `Failed: ${err.message || 'Could not pre-generate.'}`;
+        global.ARApp.showToast(err.message || 'Pre-generation failed.', 'danger');
+      } finally {
+        btn.disabled = !navigator.onLine;
+      }
+    });
+
+    let activeChkFilter = 'all';
+    const applyChecklistFilters = () => {
+      const q = (container.querySelector('#par-chk-search')?.value || '').trim().toLowerCase();
+      container.querySelectorAll('[data-chk-row]').forEach((row) => {
+        const hasPdf = row.getAttribute('data-has-pdf') === 'true';
+        const hasVid = row.getAttribute('data-has-vid') === 'true';
+        const textMatch = !q || (row.getAttribute('data-chk-text') || '').includes(q);
+        let filterMatch = true;
+        if (activeChkFilter === 'missing-pdf') filterMatch = !hasPdf;
+        else if (activeChkFilter === 'missing-video') filterMatch = !hasVid;
+        else if (activeChkFilter === 'ready') filterMatch = hasPdf && hasVid;
+        row.hidden = !(textMatch && filterMatch);
+      });
+    };
+    container.querySelector('#par-chk-search')?.addEventListener('input', applyChecklistFilters);
+    container.querySelectorAll('[data-chk-filter]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        activeChkFilter = chip.getAttribute('data-chk-filter') || 'all';
+        container.querySelectorAll('[data-chk-filter]').forEach((b) => b.classList.toggle('active', b === chip));
+        applyChecklistFilters();
+      });
+    });
+    container.querySelectorAll('[data-jump-media]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chId = btn.getAttribute('data-jump-media');
+        if (mediaChapterSelect && chId) {
+          mediaChapterSelect.value = chId;
+          syncMediaEditorForChapter(chId);
+          container.querySelector('#par-media-manager')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
 
     container.querySelector('#par-videos-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -649,6 +829,49 @@
         renderParentDashboard(container);
       } catch (err) {
         global.ARApp.showToast(err.message || 'Could not reset cooldowns.', 'danger');
+      }
+    });
+
+    container.querySelector('#par-gem-test-all')?.addEventListener('click', async () => {
+      const btn = container.querySelector('#par-gem-test-all');
+      const box = container.querySelector('#par-gem-test-results');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Testing Keys Live...';
+      }
+      if (box) {
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="notice-banner is-info">Pinging all saved Gemini API keys simultaneously...</div>';
+      }
+      try {
+        const res = await global.ARApi.parentAction('test_gemini_keys', {});
+        const list = Array.isArray(res.results) ? res.results : [];
+        if (box) {
+          box.innerHTML = `
+            <div class="card card-compact card-sky">
+              <div style="font-weight:700;color:var(--navy-900);margin-bottom:8px;">
+                Live API Health Check: ${res.healthyCount || 0} / ${res.totalTested || list.length} Keys Healthy
+              </div>
+              <div class="stack" style="gap:6px;">
+                ${list.map((r) => `
+                  <div class="row-wrap" style="justify-content:space-between;gap:8px;padding:6px 8px;background:var(--white);border-radius:6px;border:1px solid var(--border-light);">
+                    <div><strong>${esc(r.label)}</strong> <code>${esc(r.maskedKey)}</code></div>
+                    <span class="badge ${r.ok ? 'badge-success' : 'badge-danger'}">${r.ok ? 'Healthy ✓' : esc((r.error || 'Error').slice(0, 60))}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+        global.ARApp.showToast(`Tested ${res.totalTested || list.length} keys: ${res.healthyCount || 0} healthy!`, (res.healthyCount || 0) > 0 ? 'success' : 'warning');
+      } catch (err) {
+        if (box) box.innerHTML = `<div class="notice-banner is-warning">${esc(err.message || 'Could not test keys.')}</div>`;
+        global.ARApp.showToast(err.message || 'Key test failed.', 'danger');
+      } finally {
+        if (btn) {
+          btn.disabled = !navigator.onLine;
+          btn.textContent = 'Test All Keys Live';
+        }
       }
     });
 

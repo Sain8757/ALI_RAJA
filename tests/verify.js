@@ -38,6 +38,8 @@ const {
 const {
   maskApiKey,
   parseApiKeysInput,
+  getGeminiKeyPool,
+  isVocabEntryEnriched,
   getChapterNcertPdfBase64
 } = require('../lib/gemini');
 
@@ -232,6 +234,13 @@ async function run() {
     missingPdfErr = err;
   }
   assert(missingPdfErr && missingPdfErr.code === 'NCERT_PDF_REQUIRED', 'Expected NCERT_PDF_REQUIRED error when chapter PDF missing');
+
+  const safeFlags = sanitizeSectionFlags({ notesBookmarked: true, unknownFlag: true });
+  assert.strictEqual(safeFlags.notesBookmarked, true);
+  assert.strictEqual(safeFlags.unknownFlag, undefined);
+  assert.strictEqual(typeof getGeminiKeyPool, 'function');
+  assert.strictEqual(typeof isVocabEntryEnriched, 'function');
+  assert.strictEqual(isVocabEntryEnriched({ word: 'Test' }), false);
 
   console.log('ALL VERIFICATION CHECKS PASSED!');
 }
