@@ -101,6 +101,21 @@
         </div>
       </div>
 
+      ${(() => {
+        const missingVidChs = allChapterEntries.filter((c) => !Array.isArray(c.youtubeVideos) || c.youtubeVideos.length < 3).length;
+        return missingVidChs > 0 ? `
+          <div class="notice-banner par-no-print" style="margin-bottom:18px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <strong>${missingVidChs} Chapter(s) Need JMI/AMU YouTube Videos:</strong>
+              <span>1-click mein saare chapters ke liye best 3 One-Shot / Full Chapter videos save karein (aap baad mein koi bhi video edit kar sakte hain).</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="par-banner-autofill-all" ${!navigator.onLine ? 'disabled' : ''}>
+              Auto-Fill 3 Videos Now (${missingVidChs} Ch)
+            </button>
+          </div>
+        ` : '';
+      })()}
+
       <div class="grid-4" style="margin-bottom:20px;">
         <div class="stat-tile">
           <div class="stat-label">Syllabus Done</div>
@@ -571,6 +586,14 @@
 
     container.querySelector('#par-print-report')?.addEventListener('click', () => {
       global.print();
+    });
+
+    container.querySelector('#par-banner-autofill-all')?.addEventListener('click', () => {
+      const bulkBtn = container.querySelector('#par-yt-autofill-all');
+      if (bulkBtn) {
+        container.querySelector('#par-yt-bulk-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        bulkBtn.click();
+      }
     });
 
     container.querySelector('#par-refresh-btn').addEventListener('click', async () => {
