@@ -86,6 +86,7 @@
     updateMistake: (payload) => request('/api/data?resource=mistake', { method: 'POST', body: payload }),
     saveQuestions: (questions) => request('/api/data?resource=question', { method: 'POST', body: { questions } }),
     aiRequest: (body) => request('/api/ai', { method: 'POST', body }),
+    fetchTtsAudio: (payload) => request('/api/ai', { method: 'POST', body: { action: 'tts', ...payload } }),
     prepareExam: (body) => request('/api/exams?action=prepare', { method: 'POST', body }),
     submitExam: (body) => request('/api/exams?action=submit', { method: 'POST', body }),
     syncEvents: (events) => request('/api/sync', { method: 'POST', body: { events } }),

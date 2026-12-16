@@ -165,7 +165,7 @@
           const next = await global.ARSchedule.setVoiceAlertsEnabled(!cur.voiceEnabled);
           voiceBtn.textContent = next.voiceEnabled ? '🔊 Voice Alerts: ON' : '🔇 Voice Alerts: OFF';
           if (next.voiceEnabled) {
-            global.ARSchedule.speakScheduleLine('Ali, voice study alerts chalu ho gaye hain!');
+            global.ARSchedule.speakScheduleLine('अली, वॉइस स्टडी अलर्ट चालू हो गए हैं!');
           } else {
             global.ARSpeech?.stop();
           }
@@ -203,7 +203,7 @@
             global.ARApp.showToast('iPad background alerts turned off.', 'success');
           } else {
             await global.ARSchedule.enablePushAlerts();
-            global.ARSchedule.speakScheduleLine('Ali, iPad background alerts on ho gaye hain!');
+            global.ARSchedule.speakScheduleLine('अली, आईपैड बैकग्राउंड अलर्ट ऑन हो गए हैं!');
             global.ARApp.showToast('iPad background alerts enabled!', 'success');
           }
         } catch (err) {
@@ -219,7 +219,7 @@
       });
 
       testBtn?.addEventListener('click', async () => {
-        global.ARSchedule.speakScheduleLine('Ali, ye test alert hai! Time par chapter open kar lena, warna main bolunga kar lo bhai!');
+        global.ARSchedule.speakScheduleLine('अली, यह टेस्ट अलर्ट है! समय पर चैप्टर खोल लेना, वरना मैं बोलूँगा कर लो भाई!');
         try {
           await global.ARApi.sendTestPush();
           global.ARApp.showToast('Test push alert sent to your iPad!', 'success');

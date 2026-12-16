@@ -313,34 +313,34 @@
   function speakScheduleLine(text) {
     if (!text || !global.ARSpeech || !global.ARSpeech.isSupported()) return false;
     try {
-      return global.ARSpeech.speak(text, 'hi-IN', 0.88);
+      return global.ARSpeech.speak(text, 'hi-IN', 0.96, { voiceName: 'Aoede' });
     } catch (_err) {
       return false;
     }
   }
 
   function buildVoiceLine(block, chapter, stage, opts = {}) {
-    const label = block.title;
+    const label = block.chapterGroup === 'math' ? 'गणित' : (block.chapterGroup === 'science' ? 'विज्ञान' : (block.chapterGroup === 'social' ? 'सामाजिक विज्ञान' : (block.chapterGroup === 'english' ? 'अंग्रेजी' : block.title)));
     const sectionsDone = Number(opts.sectionsDone) || 0;
     if (block.kind === 'day-review') {
       const done = Number(opts.dailyDoneCount) || 0;
       const pending = Array.isArray(opts.pendingLabels) && opts.pendingLabels.length > 0
-        ? opts.pendingLabels.join(' aur ')
-        : 'bache hue chapters';
+        ? opts.pendingLabels.join(' और ')
+        : 'बचे हुए विषय';
       if (done >= 4) {
-        return 'Shabash Ali! Aaj ke poore 4 out of 4 chapters complete ho gaye!';
+        return 'शाबाश अली! आज के पूरे चार में से चार चैप्टर कम्प्लीट हो गए हैं!';
       }
-      return `Ali, aaj abhi ${done} mein se sirf ${done} chapter complete hue hain! ${pending} bacha hai — sone se pehle 4 chapters khatam kar lo!`;
+      return `अली, आज अभी चार में से ${done} चैप्टर पूरे हुए हैं! ${pending} बचा है, सोने से पहले चारों चैप्टर ख़त्म कर लो!`;
     }
     if (sectionsDone > 0 && sectionsDone < 5 && chapter) {
-      return `Ali, ${chapter.title} mein ${sectionsDone} out of 5 sections hue hain — bache hue sections khatam kar ke chapter complete karo!`;
+      return `अली, ${chapter.title} में अभी पांच में से ${sectionsDone} सेक्शन हुए हैं। बचे हुए सेक्शन ख़त्म करके चैप्टर पूरा करो!`;
     }
     if (stage <= 0) {
-      if (chapter) return `Ali, ${label} ka time ho gaya hai! Aaj ka chapter ${chapter.title} open karke 5 sections complete kar lo.`;
-      return `Ali, ${label} ka time ho gaya hai! Padhai start kar lo.`;
+      if (chapter) return `अली, ${label} का टाइम हो गया है! आज का चैप्टर ${chapter.title} खोलो और पाँचों सेक्शन पूरा करो।`;
+      return `अली, ${label} का टाइम हो गया है! पढ़ाई शुरू कर लो।`;
     }
-    if (chapter) return `Kar lo bhai! ${label} ka chapter ${chapter.title} abhi tak complete nahi hua, time nikal raha hai!`;
-    return `Kar lo bhai! ${label} abhi tak start nahi kiya, jaldi shuru karo!`;
+    if (chapter) return `कर लो भाई! ${label} का चैप्टर ${chapter.title} अभी तक शुरू नहीं किया, टाइम निकल रहा है!`;
+    return `कर लो भाई! ${label} अभी तक शुरू नहीं किया, जल्दी शुरू करो!`;
   }
 
   async function maybeShowLocalNotification(title, body, targetUrl) {
@@ -547,7 +547,7 @@
           const next = await setVoiceAlertsEnabled(!cur.voiceEnabled);
           voiceBtn.textContent = next.voiceEnabled ? '🔊 Voice: ON' : '🔇 Voice: OFF';
           if (next.voiceEnabled) {
-            speakScheduleLine('Ali, voice study alerts chalu ho gaye hain! Time par chapter open kar lena.');
+            speakScheduleLine('अली, वॉइस स्टडी अलर्ट चालू हो गए हैं! समय पर चैप्टर खोल लेना।');
           } else if (global.ARSpeech) {
             global.ARSpeech.stop();
           }
@@ -564,7 +564,7 @@
           pushBtn.className = 'btn btn-secondary btn-sm';
           pushBtn.addEventListener('click', async () => {
             userGestureSeen = true;
-            speakScheduleLine('Kar lo bhai! Test study alert bilkul sahi kaam kar raha hai.');
+            speakScheduleLine('कर लो भाई! टेस्ट स्टडी अलर्ट बिल्कुल सही काम कर रहा है।');
             try {
               await global.ARApi.sendTestPush();
               global.ARApp.showToast('Test iPad Push Notification bhej diya gaya!', 'success');
@@ -580,7 +580,7 @@
             pushBtn.textContent = 'Enabling...';
             try {
               await enablePushAlerts();
-              speakScheduleLine('Ali, ab timetable ke hisaab se alerts milenge!');
+              speakScheduleLine('अली, अब टाइमटेबल के हिसाब से अलर्ट मिलेंगे!');
               global.ARApp.showToast('iPad Study Alerts enabled!', 'success');
               global.ARApp.closeDialog();
               openTimetable();
@@ -663,10 +663,10 @@
       ? '🔔 Temporary Test Alert — System Working ✓'
       : (stage > 0 ? `⏰ Ali Uth Jaao! (Reminder #${stage + 1})` : '⏰ Good Morning Ali! Uth Jaao!');
     const voiceLine = isTempDemo
-      ? 'Assalamu Alaikum Ali! Ye temporary test alert hai. Aapka subah 8 baje wala wake-up alarm aur timetable reminder bilkul sahi kaam kar raha hai!'
+      ? 'अस्सलामु अलैकुम अली! यह टेस्ट अलर्ट है। आपका सुबह आठ बजे का वेकअप अलार्म और टाइमटेबल वॉइस सिस्टम बिल्कुल सही काम कर रहा है!'
       : (stage <= 0
-        ? 'Good morning Ali! Subah ke 8 baj gaye hain, class ka time ho gaya hai. Ali uth jaao, jaldi taiyar ho jaao!'
-        : 'Ali uth jaao bhai! Class ka time ho gaya hai, jab tak uthoge nahi main yaad dilata rahunga. Uth jaao!');
+        ? 'गुड मॉर्निंग अली! सुबह के आठ बज गए हैं, क्लास का टाइम हो गया है। जल्दी उठ जाओ और तैयार हो जाओ!'
+        : 'अली उठ जाओ भाई! क्लास का टाइम हो गया है, जब तक तुम उठोगे नहीं मैं याद दिलाता रहूँगा। जल्दी उठ जाओ!');
 
     const bodyHtml = isTempDemo
       ? `

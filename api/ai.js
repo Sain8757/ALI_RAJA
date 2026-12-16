@@ -11,7 +11,9 @@ const {
   generatePyqPaperMcqs,
   lookupDictionaryWord,
   generateMistakeRemediation,
-  askStudyBuddy
+  askStudyBuddy,
+  buildTtsCacheId,
+  generateTtsAudio
 } = require('../lib/gemini');
 
 module.exports = withAuth(async function handler(req, res) {
@@ -41,6 +43,24 @@ module.exports = withAuth(async function handler(req, res) {
       const cached = await db.collection('aiContent').findOne({ id: `dict:${cleanWord}`, type: 'dictionary' });
       if (cached && cached.entry) {
         return sendJson(res, 200, { ok: true, cached: true, entry: cached.entry });
+      }
+    }
+  }
+  if (action === 'tts' && body.text) {
+    const cleanText = String(body.text || '').trim().slice(0, 600);
+    const voiceName = String(body.voiceName || 'Aoede').trim();
+    const lang = String(body.lang || 'hi-IN').trim();
+    if (cleanText) {
+      const cacheId = buildTtsCacheId(cleanText, voiceName, lang);
+      const cached = await db.collection('aiContent').findOne({ id: cacheId, type: 'tts_audio' });
+      if (cached && cached.audioBase64) {
+        return sendJson(res, 200, {
+          ok: true,
+          cached: true,
+          mimeType: cached.mimeType || 'audio/wav',
+          audioBase64: cached.audioBase64,
+          voiceName: cached.voiceName || voiceName
+        });
       }
     }
   }
@@ -215,6 +235,18 @@ module.exports = withAuth(async function handler(req, res) {
       mistakeContext: body.mistakeContext || null
     });
     return sendJson(res, 200, { ok: true, reply: reply.text, model: reply.model });
+  }
+
+  if (action === 'tts') {
+    const ttsRes = await generateTtsAudio({
+      db,
+      userId: user.userId,
+      role: user.role,
+      text: String(body.text || ''),
+      voiceName: String(body.voiceName || 'Aoede'),
+      lang: String(body.lang || 'hi-IN')
+    });
+    return sendJson(res, 200, { ok: true, ...ttsRes });
   }
 
   return sendError(res, 400, `Unsupported AI action: ${action}`, 'BAD_ACTION');

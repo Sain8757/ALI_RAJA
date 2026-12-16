@@ -51,7 +51,10 @@ const {
   getChapterNcertPdfBase64,
   getPyqPdfBase64,
   lookupDictionaryWord,
-  generatePyqPaperMcqs
+  generatePyqPaperMcqs,
+  pcmToWavBuffer,
+  getGeminiTtsModelChain,
+  buildTtsCacheId
 } = require('../lib/gemini');
 const {
   parseCompactViews,
@@ -511,6 +514,16 @@ async function run() {
   const tickRes = await pushHandler._internals.runTimetablePushCheck(mockPushDb, new Date('2026-12-16T07:50:00Z'));
   assert.strictEqual(tickRes.ok, true);
   assert.strictEqual(tickRes.skipped, 'no_subscriptions');
+
+  const rawPcm = Buffer.from([1, 2, 3, 4]);
+  const wav = pcmToWavBuffer(rawPcm, 24000);
+  assert.strictEqual(wav.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.strictEqual(wav.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.strictEqual(wav.readUInt32LE(24), 24000);
+  assert.strictEqual(wav.length, 48);
+  assert.strictEqual(pcmToWavBuffer(wav, 24000).length, 48, 'Existing WAV buffer should not be double-wrapped');
+  assert(getGeminiTtsModelChain().includes('gemini-2.5-flash-preview-tts'));
+  assert(buildTtsCacheId('Hello', 'Aoede', 'hi-IN').startsWith('tts:'));
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {
