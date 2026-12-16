@@ -90,6 +90,12 @@
     submitExam: (body) => request('/api/exams?action=submit', { method: 'POST', body }),
     syncEvents: (events) => request('/api/sync', { method: 'POST', body: { events } }),
     getParentOverview: () => request('/api/parent'),
-    parentAction: (action, body) => request(`/api/parent?action=${encodeURIComponent(action)}`, { method: 'POST', body })
+    parentAction: (action, body) => request(`/api/parent?action=${encodeURIComponent(action)}`, { method: 'POST', body }),
+    getVapidPublicKey: () => request('/api/push?action=vapidPublicKey'),
+    getPushStatus: () => request('/api/push?action=status'),
+    subscribePush: (subscription) => request('/api/push?action=subscribe', { method: 'POST', body: { subscription } }),
+    unsubscribePush: (endpoint) => request('/api/push?action=unsubscribe', { method: 'POST', body: { endpoint } }),
+    sendTestPush: () => request('/api/push?action=test', { method: 'POST', body: {} }),
+    triggerPushTick: () => request('/api/push?action=tick', { method: 'POST', body: {} })
   };
 })(window);

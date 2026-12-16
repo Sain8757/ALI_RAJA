@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.6.1';
+const CACHE_NAME = 'ali-raja-jmi-v3.7.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -99,6 +99,50 @@ self.addEventListener('fetch', (event) => {
         .catch(() => cached);
 
       return cached || fetchPromise;
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (_err) {
+    payload = { body: event.data ? event.data.text() : 'Ali, padhai ka time ho gaya!' };
+  }
+  const title = payload.title || 'ALI RAJA • Study Reminder';
+  const body = payload.body || 'Ali, apna timetable chapter open kar lo!';
+  const options = {
+    body,
+    icon: './assets/icon-192.png',
+    badge: './assets/icon-192.png',
+    tag: payload.tag || 'aliraja-study-reminder',
+    renotify: Boolean(payload.renotify),
+    data: {
+      url: payload.url || './'
+    }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = (event.notification && event.notification.data && event.notification.data.url) || './';
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url && client.url.startsWith(self.location.origin)) {
+          return client.focus().then((focused) => {
+            try {
+              (focused || client).postMessage({ type: 'OPEN_ALERT_TARGET', url: targetUrl });
+            } catch (_err) {}
+            return focused || client;
+          });
+        }
+      }
+      return clients.openWindow(targetUrl);
     })
   );
 });

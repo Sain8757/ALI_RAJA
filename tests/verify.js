@@ -2,6 +2,7 @@
 'use strict';
 
 const assert = require('assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -57,6 +58,18 @@ const {
   parseDurationSeconds,
   scoreVideoCandidate
 } = require('../lib/youtubeSearch');
+const {
+  generateVapidKeys,
+  createVapidAuthHeader,
+  encryptWebPushPayload
+} = require('../lib/webPush');
+const {
+  getIstDateParts,
+  getCurrentScheduleBlock,
+  getChapterForGroupFromLists,
+  getAlertStage,
+  buildReminderMessage
+} = require('../lib/timetable');
 
 async function run() {
   console.log('1. Verifying Master Syllabus (10 sections, 110 learning units) & Question Bank...');
@@ -387,6 +400,57 @@ async function run() {
   }, 'Chapter 1: Rational Numbers', 'Mathematics - Old NCERT');
   assert(jmiScore > 100, 'Expected JMI/AMU one-shot lecture to score strongly');
   assert(shortScore < 0, 'Expected short clip to be excluded');
+
+  console.log('7b. Verifying Web Push (VAPID + RFC 8291 encryption) and IST Timetable nag stages...');
+  const vapid = generateVapidKeys();
+  assert.strictEqual(Buffer.from(vapid.publicKey, 'base64url').length, 65, 'Expected 65-byte uncompressed P-256 VAPID public key');
+  const authHeader = createVapidAuthHeader({
+    endpoint: 'https://web.push.apple.com/QTestEndpoint123',
+    subject: vapid.subject,
+    publicKey: vapid.publicKey,
+    privateKey: vapid.privateKey
+  });
+  assert(authHeader.startsWith('vapid t=') && authHeader.includes(`, k=${vapid.publicKey}`), 'Expected valid VAPID Authorization header');
+
+  const uaEcdh = crypto.createECDH('prime256v1');
+  uaEcdh.generateKeys();
+  const uaAuth = crypto.randomBytes(16);
+  const sub = {
+    endpoint: 'https://web.push.apple.com/QTestEndpoint123',
+    keys: {
+      p256dh: uaEcdh.getPublicKey().toString('base64url'),
+      auth: uaAuth.toString('base64url')
+    }
+  };
+  const secretMsg = JSON.stringify({ title: 'ALI RAJA', body: 'Kar lo bhai!' });
+  const encrypted = encryptWebPushPayload(sub, secretMsg);
+  const encSalt = encrypted.subarray(0, 16);
+  const idLen = encrypted.readUInt8(20);
+  const asPub = encrypted.subarray(21, 21 + idLen);
+  const cipherAndTag = encrypted.subarray(21 + idLen);
+  const shared = uaEcdh.computeSecret(asPub);
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', shared, uaAuth, Buffer.concat([Buffer.from('WebPush: info\0'), uaEcdh.getPublicKey(), asPub]), 32));
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, encSalt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, encSalt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const decipher = crypto.createDecipheriv('aes-128-gcm', cek, nonce);
+  decipher.setAuthTag(cipherAndTag.subarray(cipherAndTag.length - 16));
+  const decrypted = Buffer.concat([decipher.update(cipherAndTag.subarray(0, cipherAndTag.length - 16)), decipher.final()]);
+  assert.strictEqual(decrypted.subarray(0, decrypted.length - 1).toString('utf8'), secretMsg, 'Expected RFC 8291 round-trip decryption to match');
+
+  const istMathStart = getIstDateParts(new Date('2026-12-16T07:35:00Z')); // 13:05 IST (Maths slot)
+  const mathBlock = getCurrentScheduleBlock(istMathStart);
+  assert.strictEqual(mathBlock && mathBlock.id, 'math');
+  assert.strictEqual(getAlertStage(mathBlock, istMathStart.minuteOfDay, 10), 0);
+  const istMathNag = getIstDateParts(new Date('2026-12-16T07:45:00Z')); // 13:15 IST
+  assert.strictEqual(getAlertStage(mathBlock, istMathNag.minuteOfDay, 10), 1);
+
+  const flatChapters = subjectsData.subjects.flatMap((s) => (s.chapters || []).map((c) => ({ ...c, subjectId: s.id })));
+  const mathCh = getChapterForGroupFromLists(subjectsData.subjects, flatChapters, 'math', istMathStart.dayNumber);
+  assert(mathCh && mathCh.id, 'Expected Maths chapter for timetable day');
+  const stage0Msg = buildReminderMessage(mathBlock, mathCh, 0);
+  const stage1Msg = buildReminderMessage(mathBlock, mathCh, 1);
+  assert(stage0Msg.body.includes('open kar lo'));
+  assert(stage1Msg.title.includes('Kar lo bhai!'));
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

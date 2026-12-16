@@ -6,6 +6,11 @@
   'use strict';
 
   const SEEN_KEY = 'dailyTimetableSeen';
+  const NAG_KEY = 'dailyTimetableNag';
+  const ALERT_PREFS_KEY = 'studentAlertPrefs';
+  const REPEAT_NAG_MS = 5 * 60 * 1000;
+  const MAX_NAG_STAGE = 5;
+  let userGestureSeen = false;
   const WEEKDAY_BLOCKS = [
     { id: 'class', start: '09:30', end: '12:30', title: 'Class', kind: 'class', detail: 'Your morning class is scheduled now.' },
     { id: 'lunch', start: '12:30', end: '13:00', title: 'Lunch, rest, travel', kind: 'break' },
@@ -117,6 +122,151 @@
     }));
   }
 
+  async function getAlertPrefs() {
+    const prefs = await global.ARStorage.getKV(ALERT_PREFS_KEY, {});
+    return {
+      voiceEnabled: prefs && typeof prefs.voiceEnabled === 'boolean' ? prefs.voiceEnabled : true
+    };
+  }
+
+  async function setVoiceAlertsEnabled(enabled) {
+    const prefs = await getAlertPrefs();
+    const next = { ...prefs, voiceEnabled: Boolean(enabled) };
+    await global.ARStorage.setKV(ALERT_PREFS_KEY, next);
+    return next;
+  }
+
+  function isPushSupported() {
+    return typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window;
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function getPushAlertState() {
+    const supported = isPushSupported();
+    const permission = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    let subscribed = false;
+    if (supported && permission === 'granted') {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        subscribed = Boolean(sub);
+      } catch (_err) {
+        subscribed = false;
+      }
+    }
+    return { supported, permission, subscribed };
+  }
+
+  async function enablePushAlerts() {
+    if (!isPushSupported()) {
+      throw new Error('Is browser par Web Push supported nahi hai. iPad par Home Screen par Add karke open karein.');
+    }
+    const perm = Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
+    if (perm !== 'granted') {
+      throw new Error('Notification permission allow nahi ki gayi. iPad Settings > Notifications mein allow karein.');
+    }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { publicKey } = await global.ARApi.getVapidPublicKey();
+      if (!publicKey) throw new Error('Server VAPID key missing.');
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey)
+      });
+    }
+    const payload = typeof sub.toJSON === 'function' ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
+    const res = await global.ARApi.subscribePush(payload);
+    return res;
+  }
+
+  async function disablePushAlerts() {
+    if (!isPushSupported()) return { ok: true };
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const endpoint = sub.endpoint;
+      await sub.unsubscribe().catch(() => {});
+      await global.ARApi.unsubscribePush(endpoint).catch(() => {});
+    }
+    return { ok: true };
+  }
+
+  function speakScheduleLine(text) {
+    if (!text || !global.ARSpeech || !global.ARSpeech.isSupported()) return false;
+    try {
+      return global.ARSpeech.speak(text, 'hi-IN', 0.88);
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function buildVoiceLine(block, chapter, stage) {
+    const label = block.title;
+    if (stage <= 0) {
+      if (chapter) return `Ali, ${label} ka time ho gaya hai! Apna chapter ${chapter.title} open kar lo.`;
+      return `Ali, ${label} ka time ho gaya hai! Padhai start kar lo.`;
+    }
+    if (chapter) return `Kar lo bhai! ${label} ka chapter ${chapter.title} abhi tak open nahi kiya, time nikal raha hai!`;
+    return `Kar lo bhai! ${label} abhi tak start nahi kiya, jaldi shuru karo!`;
+  }
+
+  async function maybeShowLocalNotification(title, body, targetUrl) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, {
+            body,
+            icon: './assets/icon-192.png',
+            badge: './assets/icon-192.png',
+            tag: 'aliraja-timetable-nag',
+            renotify: true,
+            data: { url: targetUrl || './' }
+          });
+          return;
+        }
+      }
+      new Notification(title, { body, icon: './assets/icon-192.png' });
+    } catch (_err) {}
+  }
+
+  function slotStartMs(now, startStr) {
+    const [h, m] = String(startStr || '0:0').split(':').map(Number);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+    return d.getTime();
+  }
+
+  async function getNagState(dateKey) {
+    const raw = await global.ARStorage.getKV(NAG_KEY, {});
+    if (raw && raw.dateKey === dateKey && raw.slots && typeof raw.slots === 'object') {
+      return raw;
+    }
+    return { dateKey, slots: {} };
+  }
+
+  async function recordSlotNag(dateKey, slotId, stage) {
+    const state = await getNagState(dateKey);
+    state.slots[slotId] = { lastAlertAt: Date.now(), stage };
+    await global.ARStorage.setKV(NAG_KEY, state);
+  }
+
   function slotAlreadySeen(seen, dateKey, slotId) {
     return seen.dateKey === dateKey && Array.isArray(seen.slotIds) && seen.slotIds.includes(slotId);
   }
@@ -199,6 +349,17 @@
       <div id="tt-today-subjects" class="tt-today-strip" style="margin:12px 0;">
         <span class="small-note">Loading today&rsquo;s chapter focus...</span>
       </div>
+      <div class="card card-compact card-sky" id="tt-alert-bar" style="margin-bottom:12px;">
+        <div class="row-wrap" style="justify-content:space-between;gap:8px;align-items:center;">
+          <div class="small-note" id="tt-alert-status" style="margin:0;">
+            Checking Voice &amp; iPad alert status...
+          </div>
+          <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="tt-voice-toggle">Voice: ON</button>
+            <button type="button" class="btn btn-primary btn-sm" id="tt-push-btn">Enable iPad Alerts</button>
+          </div>
+        </div>
+      </div>
       <div class="tt-tabs" role="tablist">
         <button type="button" class="filter-chip ${activeTab === 'weekday' ? 'active' : ''}" data-tt-tab="weekday">Mon–Sat Plan</button>
         <button type="button" class="filter-chip ${activeTab === 'sunday' ? 'active' : ''}" data-tt-tab="sunday">Sunday Plan</button>
@@ -245,6 +406,66 @@
     }
     wireBlockButtons();
 
+    (async () => {
+      const statusEl = body.querySelector('#tt-alert-status');
+      const voiceBtn = body.querySelector('#tt-voice-toggle');
+      const pushBtn = body.querySelector('#tt-push-btn');
+      const prefs = await getAlertPrefs();
+      if (voiceBtn) {
+        voiceBtn.textContent = prefs.voiceEnabled ? '🔊 Voice: ON' : '🔇 Voice: OFF';
+        voiceBtn.addEventListener('click', async () => {
+          userGestureSeen = true;
+          const cur = await getAlertPrefs();
+          const next = await setVoiceAlertsEnabled(!cur.voiceEnabled);
+          voiceBtn.textContent = next.voiceEnabled ? '🔊 Voice: ON' : '🔇 Voice: OFF';
+          if (next.voiceEnabled) {
+            speakScheduleLine('Ali, voice study alerts chalu ho gaye hain! Time par chapter open kar lena.');
+          } else if (global.ARSpeech) {
+            global.ARSpeech.stop();
+          }
+        });
+      }
+      const pushState = await getPushAlertState();
+      if (statusEl && pushBtn) {
+        if (!pushState.supported) {
+          statusEl.textContent = 'iPad par background alerts ke liye Share → Add to Home Screen karke app kholein.';
+          pushBtn.disabled = true;
+        } else if (pushState.subscribed) {
+          statusEl.textContent = '✓ iPad Background Study Alerts ON hain (chapter na kholne par repeat alert milega).';
+          pushBtn.textContent = 'Test Alert';
+          pushBtn.className = 'btn btn-secondary btn-sm';
+          pushBtn.addEventListener('click', async () => {
+            userGestureSeen = true;
+            speakScheduleLine('Kar lo bhai! Test study alert bilkul sahi kaam kar raha hai.');
+            try {
+              await global.ARApi.sendTestPush();
+              global.ARApp.showToast('Test iPad Push Notification bhej diya gaya!', 'success');
+            } catch (err) {
+              global.ARApp.showToast(err.message || 'Push test failed.', 'warning');
+            }
+          });
+        } else {
+          statusEl.textContent = 'Background Alerts OFF hain — iPad par reminders paane ke liye Enable karein.';
+          pushBtn.addEventListener('click', async () => {
+            userGestureSeen = true;
+            pushBtn.disabled = true;
+            pushBtn.textContent = 'Enabling...';
+            try {
+              await enablePushAlerts();
+              speakScheduleLine('Ali, ab timetable ke hisaab se alerts milenge!');
+              global.ARApp.showToast('iPad Study Alerts enabled!', 'success');
+              global.ARApp.closeDialog();
+              openTimetable();
+            } catch (err) {
+              pushBtn.disabled = false;
+              pushBtn.textContent = 'Enable iPad Alerts';
+              global.ARApp.showToast(err.message || 'Could not enable alerts.', 'warning');
+            }
+          });
+        }
+      }
+    })();
+
     body.querySelectorAll('[data-tt-tab]').forEach((tabBtn) => {
       tabBtn.addEventListener('click', () => {
         activeTab = tabBtn.getAttribute('data-tt-tab');
@@ -285,7 +506,8 @@
     }).catch(() => {});
   }
 
-  async function showSlot(block, subjects, now) {
+  async function showSlot(block, subjects, now, opts = {}) {
+    const stage = Number(opts.stage) || 0;
     const plan = await getTodayPlan(subjects, now);
     const chapterStats = await getChapterStats();
     let chapter = null;
@@ -295,7 +517,7 @@
     let actionLabel = null;
 
     if (block.kind === 'chapter') {
-      chapter = plan[block.chapterGroup];
+      chapter = opts.targetChapter || plan[block.chapterGroup];
       bodyHtml = chapter
         ? `<p><strong>${global.ARAnalytics.escapeHtml(chapter.subjectName)}</strong><br>${global.ARAnalytics.escapeHtml(chapter.title)}</p><p class="schedule-completion ${chapterStats[chapter.id]?.isCompleted ? 'is-complete' : ''}">${statusFor(chapter, chapterStats)}</p>`
         : '<p>No chapter is available for this subject yet.</p>';
@@ -307,6 +529,7 @@
     } else if (block.kind === 'mcq') {
       const dailyStatus = buildDailyStatus(plan, chapterStats);
       const nextChapter = dailyStatus.find((item) => !item.completed)?.chapter || plan.math || plan.science || plan.social || plan.english;
+      chapter = nextChapter;
       bodyHtml = nextChapter
         ? `<p>Try a timed test from one of today\'s study chapters.</p><p><strong>${global.ARAnalytics.escapeHtml(nextChapter.subjectName)}</strong><br>${global.ARAnalytics.escapeHtml(nextChapter.title)}</p><p class="schedule-completion ${chapterStats[nextChapter.id]?.isCompleted ? 'is-complete' : ''}">${statusFor(nextChapter, chapterStats)}</p>`
         : '<p>Choose a chapter in Learn to begin MCQ practice.</p>';
@@ -321,6 +544,7 @@
       const list = dailyStatus.map((item) => `<li><strong>${item.label}:</strong> ${global.ARAnalytics.escapeHtml(item.chapter.title)} - ${item.status}</li>`).join('');
       bodyHtml = `<p>${incomplete.length ? 'These chapters are not complete yet:' : 'All of today\'s study chapters are complete.'}</p><ul class="schedule-status-list">${list}</ul>`;
       const revisionChapter = incomplete[0]?.chapter || plan.english;
+      chapter = revisionChapter;
       if (revisionChapter) {
         route = 'chapter';
         routeParams = { chapterId: revisionChapter.id, tab: 'revision' };
@@ -332,6 +556,7 @@
       const list = dailyStatus.map((item) => `<li><strong>${item.label}:</strong> ${global.ARAnalytics.escapeHtml(item.chapter.title)} - ${item.status}</li>`).join('');
       bodyHtml = `<p>${incomplete.length ? 'Today\'s study is not complete yet:' : 'All of today\'s planned chapters are complete.'}</p><ul class="schedule-status-list">${list}</ul>`;
       if (incomplete[0]) {
+        chapter = incomplete[0].chapter;
         route = 'chapter';
         routeParams = { chapterId: incomplete[0].chapter.id, tab: 'notes' };
         actionLabel = 'Continue chapter';
@@ -346,19 +571,61 @@
       bodyHtml = '<p>Your morning class is scheduled now. Focus on the lesson and return to your study plan afterwards.</p>';
     }
 
-    const title = block.kind === 'break' ? 'Break time' : block.title;
+    const isActionable = block.kind !== 'break' && block.kind !== 'class';
+    const nagNotice = stage > 0
+      ? `<div class="notice-banner is-warning" style="margin-bottom:10px;"><div><strong>Kar lo bhai! (Reminder #${stage + 1})</strong> — Time ho gaya hai, abhi tak aapne ye open nahi kiya!</div></div>`
+      : '';
+
+    const title = block.kind === 'break'
+      ? 'Break time'
+      : (stage > 0 ? `Kar lo bhai! • ${block.title}` : `${block.title} — Time Ho Gaya!`);
     const buttons = [{ label: 'Later', className: 'btn btn-secondary', close: true }];
+    if (isActionable) buttons.push({ label: '🔊 Bol ke Sunao', className: 'btn btn-sky', id: 'schedule-speak-btn' });
     if (actionLabel && route) buttons.push({ label: actionLabel, className: 'btn btn-primary', id: 'schedule-start-btn' });
     const body = global.ARApp.openCustomDialog(
       title,
-      `<p class="schedule-slot-time">${displayTime(block.start)} - ${displayTime(block.end)}</p>${bodyHtml}<button type="button" class="schedule-timetable-link" id="schedule-view-timetable">View full timetable</button>`,
+      `${nagNotice}<p class="schedule-slot-time">${displayTime(block.start)} - ${displayTime(block.end)}</p>${bodyHtml}<button type="button" class="schedule-timetable-link" id="schedule-view-timetable">View full timetable</button>`,
       buttons
     );
+
+    const voiceLine = isActionable ? buildVoiceLine(block, chapter, stage) : '';
+    const prefs = await getAlertPrefs();
+    if (isActionable && prefs.voiceEnabled && voiceLine) {
+      speakScheduleLine(voiceLine);
+    }
+
+    if (isActionable && document.hidden) {
+      const targetUrl = route === 'chapter' && routeParams.chapterId
+        ? `./?openChapter=${encodeURIComponent(routeParams.chapterId)}&tab=${encodeURIComponent(routeParams.tab || 'notes')}`
+        : (route ? `./?openRoute=${encodeURIComponent(route)}` : './');
+      maybeShowLocalNotification(title, voiceLine, targetUrl);
+    }
+
+    document.getElementById('schedule-speak-btn')?.addEventListener('click', () => {
+      userGestureSeen = true;
+      if (voiceLine) speakScheduleLine(voiceLine);
+    });
     document.getElementById('schedule-start-btn')?.addEventListener('click', () => {
+      userGestureSeen = true;
       global.ARApp.closeDialog();
       global.ARApp.navigate(route, routeParams);
     });
     body.querySelector('#schedule-view-timetable')?.addEventListener('click', openTimetable);
+  }
+
+  function isCurrentlyInsideTarget(block, targetChapter) {
+    const state = history.state;
+    if (!state || !state.appRoute) return false;
+    if (block.kind === 'chapter' && targetChapter) {
+      return state.route === 'chapter' && state.params && state.params.chapterId === targetChapter.id;
+    }
+    if (block.kind === 'mcq') {
+      return state.route === 'chapter' && state.params && (state.params.tab === 'test' || state.params.tab === 'daily_mcq');
+    }
+    if (block.kind === 'route' && block.route) {
+      return state.route === block.route;
+    }
+    return false;
   }
 
   async function checkNow() {
@@ -374,12 +641,45 @@
       const block = getCurrentBlock(now);
       if (!block) return;
       const dateKey = global.ARStorage.todayKey(now);
-      const seen = await global.ARStorage.getKV(SEEN_KEY, {});
-      if (slotAlreadySeen(seen, dateKey, block.id)) return;
 
-      await markSlotSeen(dateKey, block.id);
-      const subjects = await global.ARStorage.getSubjects();
-      await showSlot(block, subjects, now);
+      if (block.kind === 'break' || block.kind === 'class') {
+        const seen = await global.ARStorage.getKV(SEEN_KEY, {});
+        if (slotAlreadySeen(seen, dateKey, block.id)) return;
+        await markSlotSeen(dateKey, block.id);
+        const subjects = await global.ARStorage.getSubjects();
+        await showSlot(block, subjects, now, { stage: 0 });
+        return;
+      }
+
+      const [subjects, chapterStates] = await Promise.all([
+        global.ARStorage.getSubjects(),
+        global.ARStorage.getAllChapterStates()
+      ]);
+      const plan = await getTodayPlan(subjects, now);
+      const targetChapter = block.kind === 'chapter' ? plan[block.chapterGroup] : null;
+      if (isCurrentlyInsideTarget(block, targetChapter)) return;
+
+      const currentSlotStartMs = slotStartMs(now, block.start);
+      if (targetChapter) {
+        const chState = chapterStates[targetChapter.id] || {};
+        if ((Number(chState.lastVisitedAt) || 0) >= currentSlotStartMs) {
+          return;
+        }
+      }
+
+      const nagState = await getNagState(dateKey);
+      const entry = nagState.slots[block.id] || null;
+      if (!entry) {
+        await recordSlotNag(dateKey, block.id, 0);
+        await showSlot(block, subjects, now, { stage: 0, targetChapter });
+        return;
+      }
+
+      const nextStage = (Number(entry.stage) || 0) + 1;
+      if (nextStage <= MAX_NAG_STAGE && (Date.now() - (Number(entry.lastAlertAt) || 0)) >= REPEAT_NAG_MS) {
+        await recordSlotNag(dateKey, block.id, nextStage);
+        await showSlot(block, subjects, now, { stage: nextStage, targetChapter });
+      }
     } finally {
       checking = false;
     }
@@ -387,6 +687,10 @@
 
   function start() {
     if (intervalId !== null) return;
+    const markGesture = () => { userGestureSeen = true; };
+    document.addEventListener('pointerdown', markGesture, { once: true, passive: true });
+    document.addEventListener('keydown', markGesture, { once: true, passive: true });
+
     checkNow();
     intervalId = global.setInterval(checkNow, 15000);
     document.addEventListener('visibilitychange', () => {
@@ -395,5 +699,17 @@
     global.addEventListener('focus', checkNow);
   }
 
-  global.ARSchedule = { start, checkNow, openTimetable, getLiveScheduleSummary, displayTime };
+  global.ARSchedule = {
+    start,
+    checkNow,
+    openTimetable,
+    getLiveScheduleSummary,
+    displayTime,
+    getAlertPrefs,
+    setVoiceAlertsEnabled,
+    getPushAlertState,
+    enablePushAlerts,
+    disablePushAlerts,
+    speakScheduleLine
+  };
 })(window);

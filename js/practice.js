@@ -17,6 +17,11 @@
   let currentChapterSearch = '';
   let activePdfBlobUrl = null;
   let subjectsRenderSeq = 0;
+  let activeChapterCtx = null;
+  const chapterRemoteSyncAt = new Map();
+  const chapterVisitRecordedAt = new Map();
+  const CHAPTER_REMOTE_SYNC_TTL_MS = 45000;
+  const CHAPTER_VISIT_SYNC_TTL_MS = 30000;
 
   function revokeActivePdfUrl() {
     if (activePdfBlobUrl) {
@@ -329,11 +334,121 @@
     return { section: null, chapter: null, subjects };
   }
 
-  async function renderChapterPage(container, chapterId, activeTab = 'video') {
+  function renderActiveChapterTabPanel(ctx, activeTab) {
+    const { container, section, chapter, chStat, chState, aiNotesDoc, glossaryWords, dailyChapterExams, practiceRotation, chMistakes } = ctx;
+    const ensureChQuestions = () => {
+      if (!ctx.chQuestions) {
+        ctx.chQuestions = getChapterFullPool(chapter.id, section.id, ctx.curatedQuestions);
+      }
+      return ctx.chQuestions;
+    };
+    const panel = container.querySelector('#cp-tab-panel');
+    if (!panel) return;
+    ctx.activeTab = activeTab;
+    revokeActivePdfUrl();
+
+    container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-cp-tab') === activeTab);
+    });
+    container.querySelectorAll('[data-jump-ch]').forEach((btn) => {
+      const targetId = btn.getAttribute('data-jump-ch');
+      btn.onclick = () => global.ARApp.navigate('chapter', { chapterId: targetId, tab: activeTab });
+    });
+
+    if (activeTab === 'video') {
+      renderChapterVideoTab(panel, container, section, chapter);
+    } else if (activeTab === 'notes') {
+      renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions());
+    } else if (activeTab === 'daily_mcq') {
+      renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation);
+    } else if (activeTab === 'test') {
+      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory);
+    } else if (activeTab === 'revision') {
+      renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
+    } else if (activeTab === 'ncert') {
+      renderNcertBookTab(panel, container, section, chapter);
+    } else {
+      global.ARVocab.renderChapterVocabTab(panel, container, chapter, chState, () => renderChapterPage(container, chapter.id, 'vocab', { skipRemoteSync: true, forceFullRender: true }));
+    }
+  }
+
+  function trySwitchChapterTab(container, chapterId, tab = 'video') {
+    const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert']);
+    const nextTab = validTabs.has(tab) ? tab : 'video';
+    if (!activeChapterCtx || activeChapterCtx.container !== container || activeChapterCtx.chapter.id !== chapterId) {
+      return false;
+    }
+    if (!container.querySelector('#cp-tab-panel')) {
+      activeChapterCtx = null;
+      return false;
+    }
+    renderActiveChapterTabPanel(activeChapterCtx, nextTab);
+    return true;
+  }
+
+  function syncChapterDetailInBackground(container, chapterId, snapshot) {
+    if (!navigator.onLine || !global.ARApi?.getCsrfToken()) return;
+    const nowMs = Date.now();
+    const lastSync = chapterRemoteSyncAt.get(chapterId) || 0;
+    if (nowMs - lastSync < CHAPTER_REMOTE_SYNC_TTL_MS) return;
+    chapterRemoteSyncAt.set(chapterId, nowMs);
+
+    global.ARApi.fetchChapterDetail(chapterId).then(async (detail) => {
+      if (!detail) return;
+      let changed = false;
+
+      if (detail.chapter) {
+        const prevCh = snapshot.chapter;
+        const nextCh = { ...prevCh, ...detail.chapter };
+        const prevKey = JSON.stringify({
+          v: prevCh.youtubeVideos || [],
+          p: prevCh.ncertPdf?.uploadId || null,
+          n: prevCh.parentNote || ''
+        });
+        const nextKey = JSON.stringify({
+          v: nextCh.youtubeVideos || [],
+          p: nextCh.ncertPdf?.uploadId || null,
+          n: nextCh.parentNote || ''
+        });
+        if (prevKey !== nextKey) changed = true;
+        const updatedSubjects = snapshot.subjects.map((s) => (
+          s.id === snapshot.section.id
+            ? { ...s, chapters: (s.chapters || []).map((c) => (c.id === chapterId ? nextCh : c)) }
+            : s
+        ));
+        await global.ARStorage.saveSubjects(updatedSubjects);
+      }
+
+      if (detail.aiNotes && !snapshot.aiNotesDoc) {
+        await global.ARStorage.saveDownloadedAiNotes(chapterId, detail.aiNotes);
+        changed = true;
+      }
+
+      if (Array.isArray(detail.glossary) && detail.glossary.length > snapshot.glossaryWords.length) {
+        await global.ARStorage.saveVocabularyList(detail.glossary);
+        changed = true;
+      }
+
+      if (changed && activeChapterCtx && activeChapterCtx.container === container && activeChapterCtx.chapter.id === chapterId) {
+        const activeEl = document.activeElement;
+        const isTyping = activeEl && (activeEl.id === 'cp-custom-notes' || activeEl.id === 'vb-search');
+        if (!isTyping && container.querySelector('#cp-tab-panel')) {
+          renderChapterPage(container, chapterId, activeChapterCtx.activeTab, { skipRemoteSync: true, forceFullRender: true });
+        }
+      }
+    }).catch(() => {});
+  }
+
+  async function renderChapterPage(container, chapterId, activeTab = 'video', options = {}) {
     const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert']);
     if (!validTabs.has(activeTab)) activeTab = 'video';
+
+    if (!options.forceFullRender && trySwitchChapterTab(container, chapterId, activeTab)) {
+      return;
+    }
+
     revokeActivePdfUrl();
-    let [
+    const [
       { section, chapter, subjects },
       questions,
       attempts,
@@ -360,47 +475,33 @@
     ]);
 
     if (!chapter || !section) {
+      activeChapterCtx = null;
       global.ARApp.showToast('Chapter not found.', 'warning');
       return renderSubjectsAndChapters(container, { mode: 'learn' });
     }
 
-    // Sync latest chapter metadata (parent YouTube videos, NCERT PDF, notes, vocabulary) when online
-    if (navigator.onLine && global.ARApi?.getCsrfToken()) {
-      try {
-        const detail = await global.ARApi.fetchChapterDetail(chapterId);
-        if (detail && detail.chapter) {
-          chapter = { ...chapter, ...detail.chapter };
-          const updatedSubjects = subjects.map((s) => (
-            s.id === section.id
-              ? { ...s, chapters: (s.chapters || []).map((c) => (c.id === chapterId ? chapter : c)) }
-              : s
-          ));
-          subjects = updatedSubjects;
-          await global.ARStorage.saveSubjects(updatedSubjects);
-        }
-        if (detail && detail.aiNotes && !aiNotesDoc) {
-          aiNotesDoc = await global.ARStorage.saveDownloadedAiNotes(chapterId, detail.aiNotes);
-        }
-        if (detail && Array.isArray(detail.glossary) && detail.glossary.length > glossaryWords.length) {
-          await global.ARStorage.saveVocabularyList(detail.glossary);
-          glossaryWords = detail.glossary;
-        }
-      } catch (_err) {}
+    const nowMs = Date.now();
+    const updatedStates = {
+      ...chapterStates,
+      [chapterId]: {
+        ...(chapterStates[chapterId] || {}),
+        lastVisitedAt: nowMs
+      }
+    };
+    const lastVisitSync = chapterVisitRecordedAt.get(chapterId) || 0;
+    if (nowMs - lastVisitSync >= CHAPTER_VISIT_SYNC_TTL_MS) {
+      chapterVisitRecordedAt.set(chapterId, nowMs);
+      global.ARStorage.saveChapterState(chapterId, { lastVisitedAt: nowMs }).catch(() => {});
     }
 
-    // Record lastVisitedAt without marking chapter completed
-    await global.ARStorage.saveChapterState(chapterId, { lastVisitedAt: Date.now() });
-    const refreshedStates = await global.ARStorage.getAllChapterStates();
-
     const stats = global.ARAnalytics.buildChapterAndSubjectStats({
-      subjects, questions, attempts, mockExams, mistakes, chapterStates: refreshedStates, chapterTests, dailyChapterExams
+      subjects, questions, attempts, mockExams, mistakes, chapterStates: updatedStates, chapterTests, dailyChapterExams
     });
 
     const chStat = stats.chapterStats[chapterId];
     const curatedQuestions = questions.filter((q) => (q.chapter || q.chapterId) === chapterId);
-    const chQuestions = getChapterFullPool(chapterId, section.id, curatedQuestions);
     const chMistakes = mistakes.filter((m) => m.chapter === chapterId);
-    const chState = refreshedStates[chapterId] || {};
+    const chState = updatedStates[chapterId] || {};
     const esc = global.ARAnalytics.escapeHtml;
     const videos = Array.isArray(chapter.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3) : [];
 
@@ -487,28 +588,34 @@
         tab: btn.getAttribute('data-cp-tab')
       }));
     });
-    container.querySelectorAll('[data-jump-ch]').forEach((btn) => {
-      btn.addEventListener('click', () => global.ARApp.navigate('chapter', {
-        chapterId: btn.getAttribute('data-jump-ch'),
-        tab: activeTab
-      }));
-    });
 
-    const panel = container.querySelector('#cp-tab-panel');
-    if (activeTab === 'video') {
-      renderChapterVideoTab(panel, container, section, chapter);
-    } else if (activeTab === 'notes') {
-      renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions);
-    } else if (activeTab === 'daily_mcq') {
-      renderDailyMcqExamTab(panel, container, section, chapter, chQuestions, dailyChapterExams, practiceRotation);
-    } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, chQuestions, chStat.testHistory);
-    } else if (activeTab === 'revision') {
-      renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
-    } else if (activeTab === 'ncert') {
-      renderNcertBookTab(panel, container, section, chapter);
-    } else {
-      global.ARVocab.renderChapterVocabTab(panel, container, chapter, chState, () => renderChapterPage(container, chapterId, 'vocab'));
+    activeChapterCtx = {
+      container,
+      section,
+      chapter,
+      subjects,
+      curatedQuestions,
+      chQuestions: null,
+      chStat,
+      chState,
+      aiNotesDoc,
+      glossaryWords,
+      dailyChapterExams,
+      practiceRotation,
+      chMistakes,
+      activeTab
+    };
+
+    renderActiveChapterTabPanel(activeChapterCtx, activeTab);
+
+    if (!options.skipRemoteSync) {
+      syncChapterDetailInBackground(container, chapterId, {
+        chapter,
+        section,
+        subjects,
+        aiNotesDoc,
+        glossaryWords
+      });
     }
   }
 
@@ -936,7 +1043,7 @@
       const next = !chState.notesBookmarked;
       await global.ARStorage.saveChapterState(chapter.id, { notesBookmarked: next });
       global.ARApp.showToast(next ? 'Chapter notes starred for quick revision!' : 'Removed star.', 'success');
-      renderChapterPage(rootContainer, chapter.id, 'notes');
+      renderChapterPage(rootContainer, chapter.id, 'notes', { skipRemoteSync: true, forceFullRender: true });
     });
 
     panel.querySelector('#cp-flashcards-btn')?.addEventListener('click', () => {
@@ -947,7 +1054,7 @@
       const next = !(chState.aiNotesDone || chState.notesRead);
       await global.ARStorage.saveChapterState(chapter.id, { aiNotesDone: next, notesRead: next });
       global.ARApp.showToast(next ? 'AI Notes marked complete!' : 'AI Notes unmarked.', 'success');
-      renderChapterPage(rootContainer, chapter.id, 'notes');
+      renderChapterPage(rootContainer, chapter.id, 'notes', { skipRemoteSync: true, forceFullRender: true });
     });
 
     panel.querySelector('#cp-save-notes').addEventListener('click', async () => {
@@ -972,7 +1079,7 @@
       }
       if (chQuestions.length > 0) await global.ARStorage.mergeQuestions(chQuestions.slice(0, 100));
       global.ARApp.showToast('Chapter notes & questions cached for offline study!', 'success');
-      renderChapterPage(rootContainer, chapter.id, 'notes');
+      renderChapterPage(rootContainer, chapter.id, 'notes', { skipRemoteSync: true, forceFullRender: true });
     });
 
     panel.querySelector('#cp-gen-ai-notes')?.addEventListener('click', async () => {
@@ -992,7 +1099,7 @@
         if (res.aiNotes) await global.ARStorage.saveDownloadedAiNotes(chapter.id, res.aiNotes);
         if (Array.isArray(res.glossary)) await global.ARStorage.saveVocabularyList(res.glossary);
         global.ARApp.showToast('Gemini AI Notes & Glossary saved offline!', 'success');
-        renderChapterPage(rootContainer, chapter.id, 'notes');
+        renderChapterPage(rootContainer, chapter.id, 'notes', { skipRemoteSync: true, forceFullRender: true });
       } catch (err) {
         if (err && err.code === 'NCERT_PDF_REQUIRED') {
           global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
@@ -1363,7 +1470,7 @@
       const next = !chStat.revisionDone;
       await global.ARStorage.saveChapterState(chapter.id, { revisionDone: next, revisionMarked: next });
       global.ARApp.showToast(next ? 'Revision marked complete!' : 'Unmarked.', 'success');
-      renderChapterPage(rootContainer, chapter.id, 'revision');
+      renderChapterPage(rootContainer, chapter.id, 'revision', { skipRemoteSync: true, forceFullRender: true });
     });
 
     panel.querySelector('#cp-open-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
@@ -1913,6 +2020,7 @@
   global.ARPractice = {
     renderSubjectsAndChapters,
     renderChapterPage,
+    trySwitchChapterTab,
     renderPracticeHub,
     renderTestsHub,
     startChapterPractice

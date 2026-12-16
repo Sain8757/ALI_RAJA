@@ -231,7 +231,9 @@
       } else if (route === 'learn') {
         await global.ARPractice.renderSubjectsAndChapters(main, { ...params, mode: 'learn' });
       } else if (route === 'chapter') {
-        await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'video');
+        if (!global.ARPractice.trySwitchChapterTab || !global.ARPractice.trySwitchChapterTab(main, params.chapterId, params.tab || 'video')) {
+          await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'video');
+        }
       } else if (route === 'practice') {
         if (params.customQuestions) {
           await global.ARPractice.startChapterPractice(main, 'custom', 'Mixed', params.customQuestions, params.customTitle, params.onReassessComplete);
@@ -365,6 +367,22 @@
       refreshing = true;
       window.location.reload();
     });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'OPEN_ALERT_TARGET' && event.data.url) {
+        try {
+          const parsed = new URL(event.data.url, window.location.origin);
+          const openCh = parsed.searchParams.get('openChapter');
+          const openTab = parsed.searchParams.get('tab') || 'notes';
+          const openRoute = parsed.searchParams.get('openRoute');
+          if (openCh && global.ARAuth?.isStudent()) {
+            navigate('chapter', { chapterId: openCh, tab: openTab });
+          } else if (openRoute && global.ARAuth?.isStudent()) {
+            navigate(openRoute, {});
+          }
+        } catch (_err) {}
+      }
+    });
   }
 
   async function restartApp(defaultUsername = 'ali.raja') {
@@ -391,9 +409,23 @@
     }
 
     updateShellForRole('student');
+    const urlParams = new URLSearchParams(window.location.search || '');
+    const deepChapterId = urlParams.get('openChapter');
+    const deepTab = urlParams.get('tab') || 'notes';
+    const deepRoute = urlParams.get('openRoute');
+    if (deepChapterId || deepRoute) {
+      try {
+        history.replaceState(history.state, '', `${location.pathname}${location.hash || ''}`);
+      } catch (_err) {}
+    }
+
     const activeExam = await global.ARStorage.getActiveExam();
     if (activeExam && activeExam.questions && activeExam.questions.length > 0) {
       await navigate('exam', { autoResume: true }, { replaceHistory: true });
+    } else if (deepChapterId) {
+      await navigate('chapter', { chapterId: deepChapterId, tab: deepTab }, { replaceHistory: true });
+    } else if (deepRoute) {
+      await navigate(deepRoute, {}, { replaceHistory: true });
     } else if (history.state && history.state.appRoute) {
       await navigate(history.state.route, history.state.params || {}, { replaceHistory: true });
     } else {

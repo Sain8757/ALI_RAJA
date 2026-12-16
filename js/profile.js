@@ -98,6 +98,23 @@
         </div>
       </div>
 
+      <div class="card card-sky" style="margin-bottom:20px;" id="prof-alerts-card">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+          <div>
+            <h2 class="section-heading" style="margin:0;">Timetable Voice &amp; iPad Study Alerts</h2>
+            <p class="small-note" style="margin:4px 0 0;" id="prof-alert-desc">
+              Timetable ke time par chapter open na karne par app bolegi (&ldquo;Ali ye chapter kar lo&rdquo; / &ldquo;Kar lo bhai!&rdquo;) aur iPad par push alert bhejegi.
+            </p>
+          </div>
+          <span class="badge badge-neutral" id="prof-push-badge">Checking...</span>
+        </div>
+        <div class="row-wrap" style="gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="prof-voice-toggle">🔊 Voice Alerts: ON</button>
+          <button type="button" class="btn btn-primary btn-sm" id="prof-push-toggle">Enable iPad Background Alerts</button>
+          <button type="button" class="btn btn-sky btn-sm" id="prof-alert-test" ${!navigator.onLine ? 'disabled' : ''}>Test Voice &amp; Alert</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="row-wrap" style="justify-content:space-between;">
           <div>
@@ -131,6 +148,81 @@
       await global.ARAuth.logout();
       global.ARApp.restartApp('parent');
     });
+
+    (async () => {
+      if (!global.ARSchedule) return;
+      const voiceBtn = container.querySelector('#prof-voice-toggle');
+      const pushBtn = container.querySelector('#prof-push-toggle');
+      const badgeEl = container.querySelector('#prof-push-badge');
+      const testBtn = container.querySelector('#prof-alert-test');
+
+      const prefs = await global.ARSchedule.getAlertPrefs();
+      if (voiceBtn) {
+        voiceBtn.textContent = prefs.voiceEnabled ? '🔊 Voice Alerts: ON' : '🔇 Voice Alerts: OFF';
+        voiceBtn.addEventListener('click', async () => {
+          const cur = await global.ARSchedule.getAlertPrefs();
+          const next = await global.ARSchedule.setVoiceAlertsEnabled(!cur.voiceEnabled);
+          voiceBtn.textContent = next.voiceEnabled ? '🔊 Voice Alerts: ON' : '🔇 Voice Alerts: OFF';
+          if (next.voiceEnabled) {
+            global.ARSchedule.speakScheduleLine('Ali, voice study alerts chalu ho gaye hain!');
+          } else {
+            global.ARSpeech?.stop();
+          }
+        });
+      }
+
+      const refreshPushUI = async () => {
+        const st = await global.ARSchedule.getPushAlertState();
+        if (!badgeEl || !pushBtn) return;
+        if (!st.supported) {
+          badgeEl.className = 'badge badge-warning';
+          badgeEl.textContent = 'Add to Home Screen Needed';
+          pushBtn.disabled = true;
+          pushBtn.textContent = 'Install PWA on iPad First';
+        } else if (st.subscribed) {
+          badgeEl.className = 'badge badge-success';
+          badgeEl.textContent = 'iPad Alerts ON ✓';
+          pushBtn.className = 'btn btn-secondary btn-sm';
+          pushBtn.textContent = 'Disable iPad Alerts';
+        } else {
+          badgeEl.className = 'badge badge-neutral';
+          badgeEl.textContent = 'Alerts OFF';
+          pushBtn.className = 'btn btn-primary btn-sm';
+          pushBtn.textContent = 'Enable iPad Background Alerts';
+        }
+      };
+      await refreshPushUI();
+
+      pushBtn?.addEventListener('click', async () => {
+        pushBtn.disabled = true;
+        try {
+          const st = await global.ARSchedule.getPushAlertState();
+          if (st.subscribed) {
+            await global.ARSchedule.disablePushAlerts();
+            global.ARApp.showToast('iPad background alerts turned off.', 'success');
+          } else {
+            await global.ARSchedule.enablePushAlerts();
+            global.ARSchedule.speakScheduleLine('Ali, iPad background alerts on ho gaye hain!');
+            global.ARApp.showToast('iPad background alerts enabled!', 'success');
+          }
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not update alert permission.', 'warning');
+        } finally {
+          pushBtn.disabled = false;
+          await refreshPushUI();
+        }
+      });
+
+      testBtn?.addEventListener('click', async () => {
+        global.ARSchedule.speakScheduleLine('Ali, ye test alert hai! Time par chapter open kar lena, warna main bolunga kar lo bhai!');
+        try {
+          await global.ARApi.sendTestPush();
+          global.ARApp.showToast('Test push alert sent to your iPad!', 'success');
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Enable iPad alerts first for background push.', 'warning');
+        }
+      });
+    })();
   }
 
   global.ARProfile = { renderProfile };

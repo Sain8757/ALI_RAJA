@@ -506,6 +506,23 @@
         </div>
       </div>
 
+      <div class="card par-no-print card-sky" id="par-push-section" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+          <div>
+            <h2 class="section-heading" style="margin:0;">Ali&rsquo;s iPad Study Alerts (Background Push &amp; Timetable Check)</h2>
+            <p class="small-note" style="margin:4px 0 0;">
+              Ali ke iPad par Student login se <strong>Profile &rarr; Enable iPad Background Alerts</strong> ya Timetable modal mein alerts ON karein. Yahan se aap kabhi bhi test alert ya live timetable reminder bhej sakte hain.
+            </p>
+          </div>
+          <span class="badge badge-neutral" id="par-push-devices-badge">Checking devices...</span>
+        </div>
+        <div class="row-wrap" style="gap:8px;">
+          <button type="button" class="btn btn-primary btn-sm" id="par-push-tick" ${!navigator.onLine ? 'disabled' : ''}>Check Timetable &amp; Remind Ali Now</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="par-push-test" ${!navigator.onLine ? 'disabled' : ''}>Send Test Alert to iPad</button>
+        </div>
+        <div id="par-push-feedback" class="small-note" style="margin-top:8px;"></div>
+      </div>
+
       <div class="card par-no-print" id="par-pyq-section" style="margin-bottom:20px;">
         <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
           <div>
@@ -1224,6 +1241,52 @@
         }
       }
     });
+
+    (async () => {
+      const badgeEl = container.querySelector('#par-push-devices-badge');
+      const tickBtn = container.querySelector('#par-push-tick');
+      const testBtn = container.querySelector('#par-push-test');
+      const feedbackEl = container.querySelector('#par-push-feedback');
+      if (navigator.onLine && badgeEl) {
+        try {
+          const st = await global.ARApi.getPushStatus();
+          const cnt = Number(st?.subscribedDevices) || 0;
+          badgeEl.className = `badge ${cnt > 0 ? 'badge-success' : 'badge-warning'}`;
+          badgeEl.textContent = cnt > 0 ? `${cnt} iPad / Device Subscribed` : 'No Device Subscribed Yet';
+        } catch (_err) {
+          badgeEl.textContent = 'Status Unavailable';
+        }
+      }
+      tickBtn?.addEventListener('click', async () => {
+        tickBtn.disabled = true;
+        try {
+          const res = await global.ARApi.triggerPushTick();
+          if (feedbackEl) {
+            feedbackEl.textContent = res.sent > 0
+              ? `Sent reminder for slot "${res.slot}" (stage ${(res.stage || 0) + 1}) to ${res.sent} device(s).`
+              : `Checked timetable (${res.slot || 'off-hours'}): ${res.skipped || 'no alert needed right now'}.`;
+          }
+          global.ARApp.showToast(res.sent > 0 ? 'Reminder sent to Ali’s iPad!' : `Checked: ${res.skipped || 'No reminder needed'}`, res.sent > 0 ? 'success' : 'info');
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not run timetable push check.', 'danger');
+        } finally {
+          tickBtn.disabled = !navigator.onLine;
+        }
+      });
+      testBtn?.addEventListener('click', async () => {
+        testBtn.disabled = true;
+        try {
+          const res = await global.ARApi.sendTestPush();
+          if (feedbackEl) feedbackEl.textContent = `Test alert delivered to ${res.sent || 0} device(s).`;
+          global.ARApp.showToast(`Test alert sent to ${res.sent || 0} device(s)!`, 'success');
+        } catch (err) {
+          if (feedbackEl) feedbackEl.textContent = err.message || 'Could not send test alert.';
+          global.ARApp.showToast(err.message || 'Test alert failed.', 'warning');
+        } finally {
+          testBtn.disabled = !navigator.onLine;
+        }
+      });
+    })();
 
     async function processImageToA4DataUrl(file) {
       const targetW = 700;
