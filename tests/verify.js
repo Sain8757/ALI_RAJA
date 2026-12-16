@@ -66,6 +66,9 @@ const {
 const {
   getIstDateParts,
   getCurrentScheduleBlock,
+  getOrderedChaptersForTrack,
+  pickTrackMissionChapter,
+  getChapterSectionProgress,
   getChapterForGroupFromLists,
   getAlertStage,
   buildReminderMessage
@@ -438,20 +441,42 @@ async function run() {
   const decrypted = Buffer.concat([decipher.update(cipherAndTag.subarray(0, cipherAndTag.length - 16)), decipher.final()]);
   assert.strictEqual(decrypted.subarray(0, decrypted.length - 1).toString('utf8'), secretMsg, 'Expected RFC 8291 round-trip decryption to match');
 
-  const istMathStart = getIstDateParts(new Date('2026-12-16T07:35:00Z')); // 13:05 IST (Maths slot)
+  const istMathStart = getIstDateParts(new Date('2026-12-16T07:50:00Z')); // 13:20 IST (Maths 90m slot: 13:15-14:45)
   const mathBlock = getCurrentScheduleBlock(istMathStart);
   assert.strictEqual(mathBlock && mathBlock.id, 'math');
   assert.strictEqual(getAlertStage(mathBlock, istMathStart.minuteOfDay, 10), 0);
-  const istMathNag = getIstDateParts(new Date('2026-12-16T07:45:00Z')); // 13:15 IST
+  const istMathNag = getIstDateParts(new Date('2026-12-16T08:00:00Z')); // 13:30 IST
   assert.strictEqual(getAlertStage(mathBlock, istMathNag.minuteOfDay, 10), 1);
 
   const flatChapters = subjectsData.subjects.flatMap((s) => (s.chapters || []).map((c) => ({ ...c, subjectId: s.id })));
   const mathCh = getChapterForGroupFromLists(subjectsData.subjects, flatChapters, 'math', istMathStart.dayNumber);
-  assert(mathCh && mathCh.id, 'Expected Maths chapter for timetable day');
+  assert(mathCh && mathCh.subjectId === 'math-old', 'Expected Maths to start with math-old');
+
+  const sstOrdered = getOrderedChaptersForTrack(subjectsData.subjects, flatChapters, 'social');
+  assert.strictEqual(sstOrdered[0].subjectId, 'history', 'SST track must start with History');
+  const fullDone = { aiNotesDone: true, dailyMcqDone: true, chapterTestDone: true, revisionDone: true, vocabDone: true };
+  assert.strictEqual(getChapterSectionProgress(fullDone).isCompleted, true);
+  assert.strictEqual(getChapterSectionProgress({ aiNotesDone: true, dailyMcqDone: true }).isCompleted, false);
+
+  const historyDoneStates = {};
+  for (const ch of sstOrdered.filter((c) => c.subjectId === 'history')) {
+    historyDoneStates[ch.id] = fullDone;
+  }
+  const nextSstAfterHistory = pickTrackMissionChapter(sstOrdered, historyDoneStates);
+  assert.strictEqual(nextSstAfterHistory.subjectId, 'geography', 'SST must auto-rollover to Geography once History completes');
+
   const stage0Msg = buildReminderMessage(mathBlock, mathCh, 0);
   const stage1Msg = buildReminderMessage(mathBlock, mathCh, 1);
+  const partialMsg = buildReminderMessage(mathBlock, mathCh, 0, { sectionsDone: 3 });
   assert(stage0Msg.body.includes('open kar lo'));
   assert(stage1Msg.title.includes('Kar lo bhai!'));
+  assert(partialMsg.title.includes('3/5'));
+
+  const istGate = getIstDateParts(new Date('2026-12-16T15:30:00Z')); // 21:00 IST (Daily 4/4 Gate)
+  const gateBlock = getCurrentScheduleBlock(istGate);
+  assert.strictEqual(gateBlock && gateBlock.id, 'day-review');
+  const gateMsg = buildReminderMessage(gateBlock, null, 0, { dailyDoneCount: 2, pendingLabels: ['Science', 'SST'] });
+  assert(gateMsg.body.includes('2/4') && gateMsg.body.includes('Science, SST'));
 
   assert.strictEqual(typeof pushHandler, 'function');
   assert.strictEqual(typeof pushHandler._internals.runTimetablePushCheck, 'function');
@@ -474,7 +499,7 @@ async function run() {
       return { findOne: async () => null };
     }
   };
-  const tickRes = await pushHandler._internals.runTimetablePushCheck(mockPushDb, new Date('2026-12-16T07:35:00Z'));
+  const tickRes = await pushHandler._internals.runTimetablePushCheck(mockPushDb, new Date('2026-12-16T07:50:00Z'));
   assert.strictEqual(tickRes.ok, true);
   assert.strictEqual(tickRes.skipped, 'no_subscriptions');
 

@@ -83,6 +83,9 @@
     const summary = global.ARAnalytics.computeDashboardSummary({
       subjects, questions, attempts, mockExams, studyLogs, mistakes, settings, chapterStates, chapterTests, dailyChapterExams
     });
+    const dailyMission = global.ARSchedule?.getDailyFourChapterMission
+      ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats)
+      : null;
 
     const last7 = [];
     let weeklyQuestions = 0;
@@ -167,6 +170,30 @@
           <div class="stat-hint">${mockExams.length} mocks • ${summary.totalMistakes} pending mistakes</div>
         </div>
       </div>
+
+      ${dailyMission ? `
+        <div class="card card-sky" style="margin-bottom:20px;">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+            <div>
+              <h2 class="section-heading" style="margin:0;">Ali&rsquo;s Daily 4-Chapter Mission (${dailyMission.completedCount}/4 Completed Today)</h2>
+              <p class="small-note" style="margin:4px 0 0;">Sequential rollover: Maths (Old&rarr;New), Science (Old&rarr;New), SST (History&rarr;Geography&rarr;Civics&rarr;Exploring), English (Grammar&rarr;Supplementary).</p>
+            </div>
+            <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Done</span>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            ${dailyMission.items.map((item) => `
+              <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                <div>
+                  <div class="small-note" style="font-weight:700;">${esc(item.label)} &bull; ${esc(item.chapter?.subjectName || '')} (${item.trackCompletedCount}/${item.trackTotalChapters})</div>
+                  <strong style="color:var(--navy-900);">${esc(item.chapter?.title || '—')}</strong>
+                  <div class="small-note">${item.completed ? 'All 5/5 sections done ✓' : `${item.sectionsCompletedCount}/5 done • Left: ${esc(item.missing.join(', '))}`}</div>
+                </div>
+                <span class="badge ${item.completed ? 'badge-success' : 'badge-warning'}">${item.completed ? 'Done ✓' : `${item.sectionsCompletedCount}/5`}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="grid-2" style="margin-bottom:20px;">
         <div class="card card-sky">

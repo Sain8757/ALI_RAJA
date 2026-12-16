@@ -6,10 +6,13 @@ const { getOptionalEnv } = require('../lib/env');
 const { readJsonBody, resolveAuthSession, sendJson, sendError } = require('../lib/http');
 const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
 const {
+  SYLLABUS_TRACKS,
   getIstDateParts,
   getCurrentScheduleBlock,
   isActionableBlock,
-  getChapterForGroupFromLists,
+  getChapterSectionProgress,
+  getOrderedChaptersForTrack,
+  pickTrackMissionChapter,
   getAlertStage,
   buildReminderMessage
 } = require('../lib/timetable');
@@ -62,6 +65,67 @@ async function dispatchToSubscriptions(db, studentUserId, subscriptions, payload
   };
 }
 
+async function resolveTodayLockedMission(db, studentUserId, ist) {
+  const [subjects, chapters, progressDocs] = await Promise.all([
+    db.collection('subjects').find({}).toArray(),
+    db.collection('chapters').find({}).toArray(),
+    db.collection('studentProgress').find({ userId: studentUserId, recordType: 'chapter_state' }).toArray()
+  ]);
+
+  const stateByChapterId = {};
+  for (const doc of progressDocs) {
+    if (doc.chapterId && doc.value) {
+      stateByChapterId[doc.chapterId] = doc.value;
+    }
+  }
+
+  const lockKey = `dailyMission:${ist.dateKey}`;
+  const existingLockDoc = await db.collection('studentProgress').findOne({
+    userId: studentUserId,
+    recordKey: lockKey
+  });
+  const existingLock = (existingLockDoc && existingLockDoc.value && typeof existingLockDoc.value === 'object')
+    ? existingLockDoc.value
+    : {};
+
+  const mission = {};
+  const nextLock = {};
+  let lockChanged = false;
+
+  for (const track of SYLLABUS_TRACKS) {
+    const ordered = getOrderedChaptersForTrack(subjects, chapters, track.key);
+    const ch = pickTrackMissionChapter(ordered, stateByChapterId, existingLock[track.key] || null);
+    if (ch) {
+      nextLock[track.key] = ch.id;
+      if (existingLock[track.key] !== ch.id) lockChanged = true;
+      mission[track.key] = {
+        track,
+        chapter: ch,
+        progress: getChapterSectionProgress(stateByChapterId[ch.id]),
+        state: stateByChapterId[ch.id] || {}
+      };
+    }
+  }
+
+  if (lockChanged && Object.keys(nextLock).length > 0) {
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: lockKey },
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: lockKey,
+          recordType: 'daily_mission',
+          value: nextLock,
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true }
+    );
+  }
+
+  return mission;
+}
+
 async function runTimetablePushCheck(db, now = new Date()) {
   const ist = getIstDateParts(now);
   const block = getCurrentScheduleBlock(ist);
@@ -81,25 +145,54 @@ async function runTimetablePushCheck(db, now = new Date()) {
     return { ok: true, skipped: 'no_subscriptions', slot: block.id };
   }
 
-  let targetChapter = null;
-  if (block.kind === 'chapter' && block.chapterGroup) {
-    const [subjects, chapters] = await Promise.all([
-      db.collection('subjects').find({}).toArray(),
-      db.collection('chapters').find({}).toArray()
-    ]);
-    targetChapter = getChapterForGroupFromLists(subjects, chapters, block.chapterGroup, ist.dayNumber);
+  const mission = await resolveTodayLockedMission(db, student.userId, ist);
+  const slotStartMs = ist.slotStartUtcMs(block.start);
+
+  // Respect active work: if Ali visited ANY incomplete chapter in the last 12 minutes, do not interrupt mid-study!
+  const ACTIVE_GRACE_MS = 12 * 60 * 1000;
+  const activeIncompleteEntry = Object.values(mission).find((entry) => (
+    !entry.progress.isCompleted &&
+    (Number(entry.state?.lastVisitedAt) || 0) >= (now.getTime() - ACTIVE_GRACE_MS) &&
+    (!block.chapterGroup || entry.track.key !== block.chapterGroup)
+  ));
+  if (activeIncompleteEntry) {
+    return {
+      ok: true,
+      skipped: 'student_actively_studying_another_chapter',
+      slot: block.id,
+      activeChapterId: activeIncompleteEntry.chapter.id
+    };
   }
 
-  const slotStartMs = ist.slotStartUtcMs(block.start);
-  if (targetChapter) {
-    const progressDoc = await db.collection('studentProgress').findOne({
-      userId: student.userId,
-      recordKey: `chapter:${targetChapter.id}`
-    });
-    const lastVisitedMs = Number(progressDoc?.value?.lastVisitedAt) || 0;
-    if (lastVisitedMs >= slotStartMs) {
-      return { ok: true, skipped: 'chapter_already_opened', slot: block.id, chapterId: targetChapter.id };
+  let targetChapter = null;
+  let sectionsDone = 0;
+  let dailyDoneCount = 0;
+  let pendingLabels = [];
+
+  if (block.kind === 'chapter' && block.chapterGroup) {
+    const entry = mission[block.chapterGroup];
+    if (entry) {
+      targetChapter = entry.chapter;
+      sectionsDone = entry.progress.sectionsCompletedCount;
+      if (entry.progress.isCompleted) {
+        return { ok: true, skipped: 'chapter_completed_5_of_5', slot: block.id, chapterId: targetChapter.id };
+      }
+      // If student opened this target chapter during this slot and is actively within 20 min, wait before nagging
+      const lastVisitedMs = Number(entry.state?.lastVisitedAt) || 0;
+      if (lastVisitedMs >= slotStartMs && (now.getTime() - lastVisitedMs) < 20 * 60 * 1000) {
+        return { ok: true, skipped: 'chapter_in_progress', slot: block.id, chapterId: targetChapter.id, sectionsDone };
+      }
     }
+  } else if (block.kind === 'day-review') {
+    const entries = Object.values(mission);
+    dailyDoneCount = entries.filter((e) => e.progress.isCompleted).length;
+    const pending = entries.filter((e) => !e.progress.isCompleted);
+    if (pending.length === 0) {
+      return { ok: true, skipped: 'all_4_chapters_completed', slot: block.id, dailyDoneCount };
+    }
+    pendingLabels = pending.map((e) => e.track.label);
+    targetChapter = pending[0].chapter;
+    sectionsDone = pending[0].progress.sectionsCompletedCount;
   } else {
     const recentAttempt = await db.collection('examAttempts').findOne({
       userId: student.userId,
@@ -122,7 +215,11 @@ async function runTimetablePushCheck(db, now = new Date()) {
   }
 
   const vapid = await getOrCreateVapidKeys(db);
-  const msg = buildReminderMessage(block, targetChapter, stage);
+  const msg = buildReminderMessage(block, targetChapter, stage, {
+    sectionsDone,
+    dailyDoneCount,
+    pendingLabels
+  });
   const targetUrl = targetChapter
     ? `./?openChapter=${encodeURIComponent(targetChapter.id)}&tab=${encodeURIComponent(block.tab || 'notes')}`
     : (block.route ? `./?openRoute=${encodeURIComponent(block.route)}` : './');

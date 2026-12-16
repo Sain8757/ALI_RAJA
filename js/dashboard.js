@@ -57,6 +57,9 @@
       .map((id) => chapterLookup.get(id))
       .filter(Boolean);
     const scheduleSummary = global.ARSchedule?.getLiveScheduleSummary ? global.ARSchedule.getLiveScheduleSummary() : null;
+    const dailyMission = global.ARSchedule?.getDailyFourChapterMission
+      ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats)
+      : null;
     const minutesPct = Math.min(100, Math.round(((summary.todayMinutes || 0) / Math.max(1, summary.dailyMinutesGoal || 45)) * 100));
     const memoryQueue = global.ARStudentTools?.computeMemoryRevisionQueue
       ? global.ARStudentTools.computeMemoryRevisionQueue({ subjects, chapterStates, chapterStats: summary.chapterStats, mistakes })
@@ -213,6 +216,48 @@
                 <span class="btn btn-secondary btn-sm">Revise &rarr;</span>
               </button>
             `).join('')}
+          </div>
+        </section>
+      ` : ''}
+
+      ${dailyMission ? `
+        <section class="card card-sky" style="margin-bottom:20px;" id="dash-daily-mission-card">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">
+                Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4 Done
+              </span>
+              <h2 class="section-heading" style="margin:6px 0 0;">Har Roz 4 Chapters Khatam Karo (5/5 Sections Each)</h2>
+              <p class="small-note" style="margin:2px 0 0;">1 Maths + 1 Science + 1 SST (History &rarr; Geography &rarr; Civics &rarr; Exploring Society) + 1 English</p>
+            </div>
+            <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}% Today</span>
+          </div>
+          <div class="progress-track" style="margin-bottom:14px;">
+            <div class="progress-fill" style="width:${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}%;"></div>
+          </div>
+          <div class="assigned-chapters-grid">
+            ${dailyMission.items.map((item) => {
+              const ch = item.chapter;
+              if (!ch) return '';
+              return `
+                <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
+                  <div style="text-align:left;">
+                    <div class="small-note" style="font-weight:700;">
+                      ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})
+                    </div>
+                    <strong style="color:var(--navy-900);">${esc(ch.title)}</strong>
+                    <div class="small-note" style="margin-top:2px;">
+                      ${item.completed
+                        ? '✓ All 5/5 sections complete!'
+                        : `${item.sectionsCompletedCount}/5 done &bull; Remaining: ${esc(item.missing.join(', '))}`}
+                    </div>
+                  </div>
+                  <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
+                    ${item.completed ? 'Done ✓' : `${esc(item.nextTabLabel)} &rarr;`}
+                  </span>
+                </button>
+              `;
+            }).join('')}
           </div>
         </section>
       ` : ''}
@@ -475,6 +520,14 @@
           `${wod.hindiMeaning || ''}. ${wod.hindiDefinition || ''}`
         );
       }
+    });
+    container.querySelectorAll('[data-open-mission-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARApp.navigate('chapter', {
+          chapterId: btn.getAttribute('data-open-mission-ch'),
+          tab: btn.getAttribute('data-open-mission-tab') || 'notes'
+        });
+      });
     });
     container.querySelectorAll('[data-open-assigned]').forEach((btn) => {
       btn.addEventListener('click', () => {

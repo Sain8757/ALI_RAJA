@@ -7,29 +7,36 @@
 
   const SEEN_KEY = 'dailyTimetableSeen';
   const NAG_KEY = 'dailyTimetableNag';
+  const MISSION_LOCK_KEY = 'dailyMissionLock';
   const ALERT_PREFS_KEY = 'studentAlertPrefs';
   const REPEAT_NAG_MS = 5 * 60 * 1000;
   const MAX_NAG_STAGE = 5;
   let userGestureSeen = false;
+
+  const SYLLABUS_TRACKS = [
+    { key: 'math', label: 'Maths', subjectIds: ['math-old', 'math-new'] },
+    { key: 'science', label: 'Science', subjectIds: ['science-old', 'science-new'] },
+    { key: 'social', label: 'SST', subjectIds: ['history', 'geography', 'civics', 'exploring-society'] },
+    { key: 'english', label: 'English', subjectIds: ['english-grammar', 'supplementary'] }
+  ];
+
   const WEEKDAY_BLOCKS = [
     { id: 'class', start: '09:30', end: '12:30', title: 'Class', kind: 'class', detail: 'Your morning class is scheduled now.' },
-    { id: 'lunch', start: '12:30', end: '13:00', title: 'Lunch, rest, travel', kind: 'break' },
-    { id: 'math', start: '13:00', end: '14:30', title: 'Maths', kind: 'chapter', chapterGroup: 'math', tab: 'notes' },
-    { id: 'break-math', start: '14:30', end: '14:45', title: 'Short break', kind: 'break' },
-    { id: 'science', start: '14:45', end: '16:00', title: 'Science', kind: 'chapter', chapterGroup: 'science', tab: 'notes' },
-    { id: 'break-science', start: '16:00', end: '16:30', title: 'Break', kind: 'break' },
-    { id: 'social', start: '16:30', end: '17:45', title: 'Social Science', kind: 'chapter', chapterGroup: 'social', tab: 'notes' },
-    { id: 'mcq', start: '17:45', end: '18:30', title: 'Timed MCQ practice', kind: 'mcq' },
-    { id: 'dinner', start: '18:30', end: '19:00', title: 'Break and dinner', kind: 'break' },
-    { id: 'english', start: '19:00', end: '20:00', title: 'English online class', kind: 'chapter', chapterGroup: 'english', tab: 'notes' },
-    { id: 'revision', start: '20:00', end: '21:00', title: 'English revision, error notebook, GK', kind: 'revision' },
-    { id: 'day-review', start: '21:00', end: '23:59', title: 'Today\'s completion check', kind: 'day-review' }
+    { id: 'lunch', start: '12:30', end: '13:15', title: 'Lunch, rest & freshen up', kind: 'break' },
+    { id: 'math', start: '13:15', end: '14:45', title: 'Maths (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Notes (15m) + Daily MCQ (40m) + Chapter Test (15m) + Revision & Vocab (20m).' },
+    { id: 'break-math', start: '14:45', end: '15:00', title: 'Short break', kind: 'break' },
+    { id: 'science', start: '15:00', end: '16:30', title: 'Science (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old NCERT → Curiosity New NCERT (finish all 5/5 sections).' },
+    { id: 'break-science', start: '16:30', end: '17:00', title: 'Evening break & snacks', kind: 'break' },
+    { id: 'social', start: '17:00', end: '18:30', title: 'SST (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society (auto-next book).' },
+    { id: 'dinner', start: '18:30', end: '19:15', title: 'Dinner & rest', kind: 'break' },
+    { id: 'english', start: '19:15', end: '20:45', title: 'English (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar → Supplementary Notes (finish all 5/5 sections).' },
+    { id: 'day-review', start: '20:45', end: '22:30', title: 'Daily 4/4 Completion Gate', kind: 'day-review', detail: 'Finish any remaining sections so all 4/4 daily chapters are 100% done.' }
   ];
 
   const SUNDAY_BLOCKS = [
     { id: 'weekly-test', start: '13:00', end: '15:00', title: 'Weekly test', kind: 'route', route: 'tests', detail: 'Start your weekly practice test.' },
     { id: 'answer-check', start: '15:00', end: '16:00', title: 'Check answers', kind: 'route', route: 'performance', detail: 'Review your latest answers and scores.' },
-    { id: 'weak-revision', start: '16:00', end: '18:00', title: 'Weak-topic revision', kind: 'route', route: 'mistakes', detail: 'Review topics that need another try.' },
+    { id: 'weak-revision', start: '16:00', end: '18:00', title: 'Weak-topic & backlog catch-up', kind: 'route', route: 'mistakes', detail: 'Review mistakes and complete any pending chapters.' },
     { id: 'sunday-rest', start: '18:00', end: '23:59', title: 'Rest time', kind: 'break' }
   ];
 
@@ -58,30 +65,111 @@
     return Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
   }
 
-  function getChapterForGroup(subjects, group, now) {
-    const idsByGroup = {
-      math: ['math-old', 'math-new'],
-      science: ['science-old', 'science-new'],
-      social: ['history', 'geography', 'civics', 'exploring-society'],
-      english: ['english-grammar']
-    };
-    const subjectIds = new Set(idsByGroup[group] || []);
-    const chapters = subjects
-      .filter((subject) => subjectIds.has(subject.id))
-      .flatMap((subject) => (subject.chapters || []).map((chapter) => ({
-        ...chapter,
-        subjectName: subject.shortName || subject.name
-      })));
-    if (chapters.length === 0) return null;
-    return chapters[getDayNumber(now) % chapters.length];
+  function getOrderedChaptersForTrack(subjects, trackKey) {
+    const track = SYLLABUS_TRACKS.find((t) => t.key === trackKey);
+    if (!track) return [];
+    const byId = new Map((Array.isArray(subjects) ? subjects : []).map((s) => [s.id, s]));
+    const out = [];
+    for (const subId of track.subjectIds) {
+      const sub = byId.get(subId);
+      if (!sub) continue;
+      const list = [...(sub.chapters || [])].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      for (const ch of list) {
+        out.push({
+          ...ch,
+          subjectId: sub.id,
+          subjectName: sub.shortName || sub.name
+        });
+      }
+    }
+    return out;
   }
 
-  async function getTodayPlan(subjects, now) {
+  function getNextIncompleteTab(stat) {
+    if (!stat) return { tab: 'notes', label: 'AI Notes' };
+    if (!stat.aiNotesDone) return { tab: 'notes', label: 'AI Notes' };
+    if (!stat.dailyMcqDone) return { tab: 'daily_mcq', label: 'Daily MCQ' };
+    if (!stat.chapterTestDone) return { tab: 'test', label: 'Chapter Test' };
+    if (!stat.revisionDone) return { tab: 'revision', label: 'Revision' };
+    if (!stat.vocabDone) return { tab: 'vocab', label: 'Vocabulary' };
+    return { tab: 'notes', label: 'Completed' };
+  }
+
+  function getMissingSectionLabels(stat) {
+    if (!stat) return ['AI Notes', 'Daily MCQ', 'Chapter Test', 'Revision', 'Vocabulary'];
+    const missing = [];
+    if (!stat.aiNotesDone) missing.push('AI Notes');
+    if (!stat.dailyMcqDone) missing.push('Daily MCQ');
+    if (!stat.chapterTestDone) missing.push('Chapter Test');
+    if (!stat.revisionDone) missing.push('Revision');
+    if (!stat.vocabDone) missing.push('Vocabulary');
+    return missing;
+  }
+
+  async function getDailyFourChapterMission(subjects, chapterStats = null, now = new Date()) {
+    const stats = chapterStats || await getChapterStats();
+    const dateKey = global.ARStorage.todayKey(now);
+    const lockRaw = await global.ARStorage.getKV(MISSION_LOCK_KEY, {});
+    const existingChapters = lockRaw && lockRaw.dateKey === dateKey && lockRaw.chapters && typeof lockRaw.chapters === 'object'
+      ? lockRaw.chapters
+      : {};
+    const nextChapters = {};
+    let lockChanged = lockRaw?.dateKey !== dateKey;
+
+    const items = SYLLABUS_TRACKS.map((track) => {
+      const ordered = getOrderedChaptersForTrack(subjects, track.key);
+      const lockedId = existingChapters[track.key] || null;
+      let chosen = lockedId ? ordered.find((c) => c.id === lockedId) : null;
+      if (!chosen) {
+        chosen = ordered.find((c) => !(stats[c.id] && stats[c.id].isCompleted)) || ordered[ordered.length - 1] || null;
+      }
+      if (chosen) {
+        nextChapters[track.key] = chosen.id;
+        if (existingChapters[track.key] !== chosen.id) lockChanged = true;
+      }
+      const stat = chosen ? (stats[chosen.id] || null) : null;
+      const completed = Boolean(stat && stat.isCompleted);
+      const nextStep = getNextIncompleteTab(stat);
+      const missing = getMissingSectionLabels(stat);
+      const trackCompletedCount = ordered.filter((c) => Boolean(stats[c.id] && stats[c.id].isCompleted)).length;
+      return {
+        key: track.key,
+        label: track.label,
+        chapter: chosen,
+        stat,
+        sectionsCompletedCount: stat ? stat.sectionsCompletedCount : 0,
+        completed,
+        nextTab: nextStep.tab,
+        nextTabLabel: nextStep.label,
+        missing,
+        trackCompletedCount,
+        trackTotalChapters: ordered.length
+      };
+    });
+
+    if (lockChanged && Object.keys(nextChapters).length > 0) {
+      await global.ARStorage.setKV(MISSION_LOCK_KEY, { dateKey, chapters: nextChapters });
+    }
+
+    const byKey = {};
+    items.forEach((it) => { byKey[it.key] = it; });
     return {
-      math: getChapterForGroup(subjects, 'math', now),
-      science: getChapterForGroup(subjects, 'science', now),
-      social: getChapterForGroup(subjects, 'social', now),
-      english: getChapterForGroup(subjects, 'english', now)
+      dateKey,
+      items,
+      byKey,
+      completedCount: items.filter((it) => it.completed).length,
+      totalCount: items.length
+    };
+  }
+
+  async function getTodayPlan(subjects, now = new Date(), chapterStats = null) {
+    const mission = await getDailyFourChapterMission(subjects, chapterStats, now);
+    return {
+      math: mission.byKey.math?.chapter || null,
+      science: mission.byKey.science?.chapter || null,
+      social: mission.byKey.social?.chapter || null,
+      english: mission.byKey.english?.chapter || null,
+      mission
     };
   }
 
@@ -216,13 +304,27 @@
     }
   }
 
-  function buildVoiceLine(block, chapter, stage) {
+  function buildVoiceLine(block, chapter, stage, opts = {}) {
     const label = block.title;
+    const sectionsDone = Number(opts.sectionsDone) || 0;
+    if (block.kind === 'day-review') {
+      const done = Number(opts.dailyDoneCount) || 0;
+      const pending = Array.isArray(opts.pendingLabels) && opts.pendingLabels.length > 0
+        ? opts.pendingLabels.join(' aur ')
+        : 'bache hue chapters';
+      if (done >= 4) {
+        return 'Shabash Ali! Aaj ke poore 4 out of 4 chapters complete ho gaye!';
+      }
+      return `Ali, aaj abhi ${done} mein se sirf ${done} chapter complete hue hain! ${pending} bacha hai — sone se pehle 4 chapters khatam kar lo!`;
+    }
+    if (sectionsDone > 0 && sectionsDone < 5 && chapter) {
+      return `Ali, ${chapter.title} mein ${sectionsDone} out of 5 sections hue hain — bache hue sections khatam kar ke chapter complete karo!`;
+    }
     if (stage <= 0) {
-      if (chapter) return `Ali, ${label} ka time ho gaya hai! Apna chapter ${chapter.title} open kar lo.`;
+      if (chapter) return `Ali, ${label} ka time ho gaya hai! Aaj ka chapter ${chapter.title} open karke 5 sections complete kar lo.`;
       return `Ali, ${label} ka time ho gaya hai! Padhai start kar lo.`;
     }
-    if (chapter) return `Kar lo bhai! ${label} ka chapter ${chapter.title} abhi tak open nahi kiya, time nikal raha hai!`;
+    if (chapter) return `Kar lo bhai! ${label} ka chapter ${chapter.title} abhi tak complete nahi hua, time nikal raha hai!`;
     return `Kar lo bhai! ${label} abhi tak start nahi kiya, jaldi shuru karo!`;
   }
 
@@ -383,17 +485,21 @@
       const all = [...WEEKDAY_BLOCKS, ...SUNDAY_BLOCKS];
       const block = all.find((b) => b.id === blockId);
       if (!block) return;
-      const subjects = await global.ARStorage.getSubjects();
-      const plan = await getTodayPlan(subjects, new Date());
+      const [subjects, stats] = await Promise.all([global.ARStorage.getSubjects(), getChapterStats()]);
+      const plan = await getTodayPlan(subjects, new Date(), stats);
       global.ARApp.closeDialog();
       if (block.kind === 'chapter' && plan[block.chapterGroup]) {
-        global.ARApp.navigate('chapter', { chapterId: plan[block.chapterGroup].id, tab: block.tab || 'notes' });
+        const ch = plan[block.chapterGroup];
+        const nextStep = getNextIncompleteTab(stats[ch.id]);
+        global.ARApp.navigate('chapter', { chapterId: ch.id, tab: nextStep.tab });
       } else if (block.kind === 'mcq') {
         const ch = plan.math || plan.science || plan.social || plan.english;
         if (ch) global.ARApp.navigate('chapter', { chapterId: ch.id, tab: 'test' });
       } else if (block.kind === 'revision' || block.kind === 'day-review') {
-        const ch = plan.english || plan.science || plan.math;
-        if (ch) global.ARApp.navigate('chapter', { chapterId: ch.id, tab: 'revision' });
+        const pendingItem = plan.mission?.items?.find((it) => !it.completed);
+        const ch = pendingItem?.chapter || plan.english || plan.science || plan.math;
+        const tab = pendingItem ? pendingItem.nextTab : 'revision';
+        if (ch) global.ARApp.navigate('chapter', { chapterId: ch.id, tab });
       } else if (block.kind === 'route' && block.route) {
         global.ARApp.navigate(block.route);
       }
@@ -482,24 +588,25 @@
       });
     });
 
-    // Populate today's 4 rotating subject focus chips
+    // Populate today's 4 sequential daily mission subject chips
     Promise.all([global.ARStorage.getSubjects(), getChapterStats()]).then(([subjects, stats]) => {
       if (!stripEl || !document.body.contains(stripEl)) return;
-      getTodayPlan(subjects, now).then((plan) => {
-        const status = buildDailyStatus(plan, stats);
+      getTodayPlan(subjects, now, stats).then((plan) => {
+        const items = plan.mission?.items || [];
         const esc = global.ARAnalytics.escapeHtml;
-        stripEl.innerHTML = status.map((item) => `
-          <button type="button" class="tt-subject-pill ${item.completed ? 'is-done' : ''}" data-tt-ch="${esc(item.chapter?.id || '')}">
+        stripEl.innerHTML = items.map((item) => `
+          <button type="button" class="tt-subject-pill ${item.completed ? 'is-done' : ''}" data-tt-ch="${esc(item.chapter?.id || '')}" data-tt-tab="${esc(item.nextTab || 'notes')}">
             <span>${esc(item.label)}: ${esc(item.chapter?.title || '—')}</span>
-            <strong>${item.completed ? '✓ Done' : esc(item.status)}</strong>
+            <strong>${item.completed ? '✓ 5/5 Done' : `${item.sectionsCompletedCount}/5 • ${esc(item.nextTabLabel)}`}</strong>
           </button>
         `).join('');
         stripEl.querySelectorAll('[data-tt-ch]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const cid = btn.getAttribute('data-tt-ch');
+            const tab = btn.getAttribute('data-tt-tab') || 'notes';
             if (!cid) return;
             global.ARApp.closeDialog();
-            global.ARApp.navigate('chapter', { chapterId: cid, tab: 'notes' });
+            global.ARApp.navigate('chapter', { chapterId: cid, tab });
           });
         });
       });
@@ -508,23 +615,33 @@
 
   async function showSlot(block, subjects, now, opts = {}) {
     const stage = Number(opts.stage) || 0;
-    const plan = await getTodayPlan(subjects, now);
-    const chapterStats = await getChapterStats();
+    const chapterStats = opts.chapterStats || await getChapterStats();
+    const plan = opts.plan || await getTodayPlan(subjects, now, chapterStats);
+    const mission = plan.mission;
     let chapter = null;
     let route = null;
     let routeParams = {};
     let bodyHtml = `<p>${block.detail || 'Take a short rest before your next study session.'}</p>`;
     let actionLabel = null;
+    let sectionsDone = 0;
+    let dailyDoneCount = mission ? mission.completedCount : 0;
+    let pendingLabels = mission ? mission.items.filter((i) => !i.completed).map((i) => i.label) : [];
 
     if (block.kind === 'chapter') {
       chapter = opts.targetChapter || plan[block.chapterGroup];
+      const st = chapter ? chapterStats[chapter.id] : null;
+      sectionsDone = st ? st.sectionsCompletedCount : 0;
+      const nextStep = getNextIncompleteTab(st);
+      const missing = getMissingSectionLabels(st);
       bodyHtml = chapter
-        ? `<p><strong>${global.ARAnalytics.escapeHtml(chapter.subjectName)}</strong><br>${global.ARAnalytics.escapeHtml(chapter.title)}</p><p class="schedule-completion ${chapterStats[chapter.id]?.isCompleted ? 'is-complete' : ''}">${statusFor(chapter, chapterStats)}</p>`
+        ? `<p><strong>${global.ARAnalytics.escapeHtml(chapter.subjectName)}</strong><br>${global.ARAnalytics.escapeHtml(chapter.title)}</p>
+           <p class="schedule-completion ${st?.isCompleted ? 'is-complete' : ''}">${statusFor(chapter, chapterStats)}</p>
+           ${missing.length > 0 ? `<p class="small-note">Bache hue sections: <strong>${global.ARAnalytics.escapeHtml(missing.join(', '))}</strong></p>` : ''}`
         : '<p>No chapter is available for this subject yet.</p>';
       if (chapter) {
         route = 'chapter';
-        routeParams = { chapterId: chapter.id, tab: block.tab || 'notes' };
-        actionLabel = 'Open chapter';
+        routeParams = { chapterId: chapter.id, tab: nextStep.tab };
+        actionLabel = sectionsDone > 0 && !st?.isCompleted ? `Continue (${nextStep.label})` : 'Open chapter';
       }
     } else if (block.kind === 'mcq') {
       const dailyStatus = buildDailyStatus(plan, chapterStats);
@@ -554,12 +671,15 @@
       const dailyStatus = buildDailyStatus(plan, chapterStats);
       const incomplete = dailyStatus.filter((item) => !item.completed);
       const list = dailyStatus.map((item) => `<li><strong>${item.label}:</strong> ${global.ARAnalytics.escapeHtml(item.chapter.title)} - ${item.status}</li>`).join('');
-      bodyHtml = `<p>${incomplete.length ? 'Today\'s study is not complete yet:' : 'All of today\'s planned chapters are complete.'}</p><ul class="schedule-status-list">${list}</ul>`;
+      bodyHtml = `<p><strong>Today&rsquo;s 4-Chapter Goal: ${dailyDoneCount}/4 Completed</strong></p><ul class="schedule-status-list">${list}</ul>`;
       if (incomplete[0]) {
         chapter = incomplete[0].chapter;
+        const st = chapterStats[chapter.id];
+        const nextStep = getNextIncompleteTab(st);
+        sectionsDone = st ? st.sectionsCompletedCount : 0;
         route = 'chapter';
-        routeParams = { chapterId: incomplete[0].chapter.id, tab: 'notes' };
-        actionLabel = 'Continue chapter';
+        routeParams = { chapterId: chapter.id, tab: nextStep.tab };
+        actionLabel = `Finish ${incomplete[0].label} (${nextStep.label})`;
       }
     } else if (block.kind === 'route') {
       bodyHtml = `<p>${block.detail}</p>`;
@@ -572,13 +692,20 @@
     }
 
     const isActionable = block.kind !== 'break' && block.kind !== 'class';
-    const nagNotice = stage > 0
-      ? `<div class="notice-banner is-warning" style="margin-bottom:10px;"><div><strong>Kar lo bhai! (Reminder #${stage + 1})</strong> — Time ho gaya hai, abhi tak aapne ye open nahi kiya!</div></div>`
-      : '';
+    let nagNotice = '';
+    if (block.kind === 'day-review' && dailyDoneCount < 4) {
+      nagNotice = `<div class="notice-banner is-warning" style="margin-bottom:10px;"><div><strong>Daily 4/4 Goal (${dailyDoneCount}/4 Done)</strong> — ${pendingLabels.join(', ')} khatam karna baaki hai!</div></div>`;
+    } else if (sectionsDone > 0 && sectionsDone < 5) {
+      nagNotice = `<div class="notice-banner is-warning" style="margin-bottom:10px;"><div><strong>Adhoora Chapter (${sectionsDone}/5 Sections)</strong> — Poore 5/5 sections complete karke hi agla chapter shuru karein!</div></div>`;
+    } else if (stage > 0 && isActionable) {
+      nagNotice = `<div class="notice-banner is-warning" style="margin-bottom:10px;"><div><strong>Kar lo bhai! (Reminder #${stage + 1})</strong> — Time ho gaya hai, abhi tak ye chapter complete nahi hua!</div></div>`;
+    }
 
     const title = block.kind === 'break'
       ? 'Break time'
-      : (stage > 0 ? `Kar lo bhai! • ${block.title}` : `${block.title} — Time Ho Gaya!`);
+      : (block.kind === 'day-review'
+        ? (dailyDoneCount >= 4 ? 'Daily 4/4 Goal Complete ✓' : `Daily 4/4 Gate (${dailyDoneCount}/4 Done)`)
+        : (stage > 0 ? `Kar lo bhai! • ${block.title}` : `${block.title} — Time Ho Gaya!`));
     const buttons = [{ label: 'Later', className: 'btn btn-secondary', close: true }];
     if (isActionable) buttons.push({ label: '🔊 Bol ke Sunao', className: 'btn btn-sky', id: 'schedule-speak-btn' });
     if (actionLabel && route) buttons.push({ label: actionLabel, className: 'btn btn-primary', id: 'schedule-start-btn' });
@@ -588,7 +715,7 @@
       buttons
     );
 
-    const voiceLine = isActionable ? buildVoiceLine(block, chapter, stage) : '';
+    const voiceLine = isActionable ? buildVoiceLine(block, chapter, stage, { sectionsDone, dailyDoneCount, pendingLabels }) : '';
     const prefs = await getAlertPrefs();
     if (isActionable && prefs.voiceEnabled && voiceLine) {
       speakScheduleLine(voiceLine);
@@ -613,19 +740,13 @@
     body.querySelector('#schedule-view-timetable')?.addEventListener('click', openTimetable);
   }
 
-  function isCurrentlyInsideTarget(block, targetChapter) {
+  function isActivelyInIncompleteChapter(chapterStats) {
     const state = history.state;
-    if (!state || !state.appRoute) return false;
-    if (block.kind === 'chapter' && targetChapter) {
-      return state.route === 'chapter' && state.params && state.params.chapterId === targetChapter.id;
-    }
-    if (block.kind === 'mcq') {
-      return state.route === 'chapter' && state.params && (state.params.tab === 'test' || state.params.tab === 'daily_mcq');
-    }
-    if (block.kind === 'route' && block.route) {
-      return state.route === block.route;
-    }
-    return false;
+    if (!state || !state.appRoute || state.route !== 'chapter') return false;
+    const chId = state.params && state.params.chapterId;
+    if (!chId) return false;
+    const stat = chapterStats && chapterStats[chId];
+    return !Boolean(stat && stat.isCompleted);
   }
 
   async function checkNow() {
@@ -651,34 +772,47 @@
         return;
       }
 
-      const [subjects, chapterStates] = await Promise.all([
+      const [subjects, chapterStats] = await Promise.all([
         global.ARStorage.getSubjects(),
-        global.ARStorage.getAllChapterStates()
+        getChapterStats()
       ]);
-      const plan = await getTodayPlan(subjects, now);
-      const targetChapter = block.kind === 'chapter' ? plan[block.chapterGroup] : null;
-      if (isCurrentlyInsideTarget(block, targetChapter)) return;
 
-      const currentSlotStartMs = slotStartMs(now, block.start);
-      if (targetChapter) {
-        const chState = chapterStates[targetChapter.id] || {};
-        if ((Number(chState.lastVisitedAt) || 0) >= currentSlotStartMs) {
-          return;
+      // NEVER interrupt Ali while he is actively inside ANY incomplete chapter!
+      if (isActivelyInIncompleteChapter(chapterStats)) return;
+
+      const plan = await getTodayPlan(subjects, now, chapterStats);
+      const mission = plan.mission;
+
+      if (block.kind === 'chapter') {
+        const targetChapter = plan[block.chapterGroup];
+        if (targetChapter && chapterStats[targetChapter.id]?.isCompleted) {
+          // Current slot's chapter is already 5/5 complete — check if an earlier today's chapter is still pending!
+          const pendingEarlier = mission.items.find((it) => !it.completed && it.key !== block.chapterGroup);
+          if (!pendingEarlier) return;
         }
       }
 
+      if (block.kind === 'day-review' && mission.completedCount >= mission.totalCount) {
+        const seen = await global.ARStorage.getKV(SEEN_KEY, {});
+        if (slotAlreadySeen(seen, dateKey, 'day-review-celebrated')) return;
+        await markSlotSeen(dateKey, 'day-review-celebrated');
+        await showSlot(block, subjects, now, { stage: 0, plan, chapterStats });
+        return;
+      }
+
+      const targetChapter = block.kind === 'chapter' ? plan[block.chapterGroup] : null;
       const nagState = await getNagState(dateKey);
       const entry = nagState.slots[block.id] || null;
       if (!entry) {
         await recordSlotNag(dateKey, block.id, 0);
-        await showSlot(block, subjects, now, { stage: 0, targetChapter });
+        await showSlot(block, subjects, now, { stage: 0, targetChapter, plan, chapterStats });
         return;
       }
 
       const nextStage = (Number(entry.stage) || 0) + 1;
       if (nextStage <= MAX_NAG_STAGE && (Date.now() - (Number(entry.lastAlertAt) || 0)) >= REPEAT_NAG_MS) {
         await recordSlotNag(dateKey, block.id, nextStage);
-        await showSlot(block, subjects, now, { stage: nextStage, targetChapter });
+        await showSlot(block, subjects, now, { stage: nextStage, targetChapter, plan, chapterStats });
       }
     } finally {
       checking = false;
@@ -704,6 +838,8 @@
     checkNow,
     openTimetable,
     getLiveScheduleSummary,
+    getDailyFourChapterMission,
+    getNextIncompleteTab,
     displayTime,
     getAlertPrefs,
     setVoiceAlertsEnabled,
