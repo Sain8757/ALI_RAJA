@@ -103,21 +103,21 @@
   function getNextIncompleteTab(stat) {
     if (!stat) return { tab: 'notes', label: 'AI Notes' };
     if (!stat.aiNotesDone) return { tab: 'notes', label: 'AI Notes' };
-    if (!stat.dailyMcqDone) return { tab: 'daily_mcq', label: 'Daily MCQ' };
     if (!stat.chapterTestDone) return { tab: 'test', label: 'Chapter Test' };
     if (!stat.revisionDone) return { tab: 'revision', label: 'Revision' };
     if (!stat.vocabDone) return { tab: 'vocab', label: 'Vocabulary' };
+    if (!stat.dailyMcqDone) return { tab: 'daily_mcq', label: 'Daily MCQ' };
     return { tab: 'notes', label: 'Completed' };
   }
 
   function getMissingSectionLabels(stat) {
-    if (!stat) return ['AI Notes', 'Daily MCQ', 'Chapter Test', 'Revision', 'Vocabulary'];
+    if (!stat) return ['AI Notes', 'Chapter Test', 'Revision', 'Vocabulary', 'Daily MCQ'];
     const missing = [];
     if (!stat.aiNotesDone) missing.push('AI Notes');
-    if (!stat.dailyMcqDone) missing.push('Daily MCQ');
     if (!stat.chapterTestDone) missing.push('Chapter Test');
     if (!stat.revisionDone) missing.push('Revision');
     if (!stat.vocabDone) missing.push('Vocabulary');
+    if (!stat.dailyMcqDone) missing.push('Daily MCQ');
     return missing;
   }
 

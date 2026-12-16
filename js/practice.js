@@ -551,20 +551,20 @@
         <button type="button" class="chapter-tab-btn ${activeTab === 'notes' ? 'active' : ''}" data-cp-tab="notes">
           ${chStat.aiNotesDone ? '✓ ' : ''}2. AI Notes
         </button>
-        <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
-          ${chStat.dailyMcqDone ? '✓ ' : ''}3. Daily MCQ Exam
-        </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'test' ? 'active' : ''}" data-cp-tab="test">
-          ${chStat.chapterTestDone ? '✓ ' : ''}4. Chapter Test
+          ${chStat.chapterTestDone ? '✓ ' : ''}3. Chapter Test
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'revision' ? 'active' : ''}" data-cp-tab="revision">
-          ${chStat.revisionDone ? '✓ ' : ''}5. Revision &amp; Mistakes
+          ${chStat.revisionDone ? '✓ ' : ''}4. Revision &amp; Mistakes
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'vocab' ? 'active' : ''}" data-cp-tab="vocab">
-          ${chStat.vocabDone ? '✓ ' : ''}6. Vocabulary (${glossaryWords.length})
+          ${chStat.vocabDone ? '✓ ' : ''}5. Vocabulary (${glossaryWords.length})
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'ncert' ? 'active' : ''}" data-cp-tab="ncert">
-          7. NCERT Book ${chapter.ncertPdf ? '✓' : ''}
+          6. NCERT Book ${chapter.ncertPdf ? '✓' : ''}
+        </button>
+        <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
+          ${chStat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam
         </button>
       </div>
 
@@ -1438,10 +1438,10 @@
           </div>
           <div class="grid-3" style="gap:10px;">
             <div class="stat-tile"><div class="stat-label">2. AI Notes</div><div class="stat-val">${chStat.aiNotesDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">3. Daily MCQ</div><div class="stat-val">${chStat.dailyMcqDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">4. Chapter Test</div><div class="stat-val">${chStat.chapterTestDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">5. Revision</div><div class="stat-val">${chStat.revisionDone ? '✓' : '—'}</div></div>
-            <div class="stat-tile"><div class="stat-label">6. Vocabulary</div><div class="stat-val">${chStat.vocabDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">3. Chapter Test</div><div class="stat-val">${chStat.chapterTestDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">4. Revision</div><div class="stat-val">${chStat.revisionDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">5. Vocabulary</div><div class="stat-val">${chStat.vocabDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">7. Daily MCQ</div><div class="stat-val">${chStat.dailyMcqDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">Accuracy</div><div class="stat-val">${chStat.attemptsCount > 0 ? chStat.accuracy + '%' : '—'}</div></div>
           </div>
         </div>

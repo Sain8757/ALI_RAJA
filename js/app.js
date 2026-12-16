@@ -92,7 +92,7 @@
 
     const buttons = [];
     if (options.chapterId) {
-      buttons.push({ label: 'Open 7. NCERT Book', className: 'btn btn-secondary', id: 'dlg-ncert-tab-btn' });
+      buttons.push({ label: 'Open 6. NCERT Book', className: 'btn btn-secondary', id: 'dlg-ncert-tab-btn' });
     }
     buttons.push({ label: 'OK / Samajh Gaya', className: 'btn btn-primary', close: true });
 
