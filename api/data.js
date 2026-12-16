@@ -4,10 +4,10 @@ const { seedSyllabusAndQuestionsIfNeeded } = require('../lib/db');
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
 const { computeNextGeminiLock } = require('../lib/examEngine');
+const { getIstDateParts } = require('../lib/timetable');
 
 function todayKey(date = new Date()) {
-  const d = new Date(date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return getIstDateParts(new Date(date)).dateKey;
 }
 
 async function resolveStudentUserId(db, authUser) {

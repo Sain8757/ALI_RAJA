@@ -65,7 +65,7 @@
       ? global.ARStudentTools.computeMemoryRevisionQueue({ subjects, chapterStates, chapterStats: summary.chapterStats, mistakes })
       : [];
     const jmiScoreboard = global.ARStudentTools?.computeJmiEntranceScoreboard
-      ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, targetExamDate || '2027-05-15')
+      ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, settings.targetExamDate || targetExamDate || '2027-05-15')
       : null;
 
     const resumeHtml = activeExam ? `

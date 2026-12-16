@@ -6,10 +6,15 @@ const { validatePasswordStrength, validateChapterVideosInput, validateCoverImage
 const { parseApiKeysInput, buildPublicGeminiKeySummary, testParentGeminiKeys } = require('../lib/gemini');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
+const { getIstDateParts } = require('../lib/timetable');
+const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
 
 function todayKey(date = new Date()) {
-  const d = new Date(date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return getIstDateParts(new Date(date)).dateKey;
+}
+
+function tomorrowKey(date = new Date()) {
+  return getIstDateParts(new Date(new Date(date).getTime() + 86400000)).dateKey;
 }
 
 module.exports = withAuth(async function handler(req, res) {
@@ -23,7 +28,9 @@ module.exports = withAuth(async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
-    const [sessions, studyPlan, aiLogs, parentDoc] = await Promise.all([
+    const tKey = todayKey();
+    const tmKey = tomorrowKey();
+    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc] = await Promise.all([
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
@@ -32,7 +39,8 @@ module.exports = withAuth(async function handler(req, res) {
           { expiresAt: { $gt: new Date() } }
         ]
       }, { projection: { tokenHash: 0, csrfToken: 0 } }).sort({ lastSeenAt: -1 }).toArray(),
-      db.collection('studyPlans').findOne({ userId: student.userId, dateKey: todayKey() }),
+      db.collection('studyPlans').findOne({ userId: student.userId, dateKey: tKey }),
+      db.collection('studyPlans').findOne({ userId: student.userId, dateKey: tmKey }),
       db.collection('aiUsageLogs').find({ userId: student.userId }).sort({ createdAt: -1 }).limit(30).toArray(),
       db.collection('users').findOne({ userId: req.auth.user.userId }, { projection: { geminiApiKeys: 1 } })
     ]);
@@ -45,8 +53,11 @@ module.exports = withAuth(async function handler(req, res) {
         displayName: student.displayName,
         lastLoginAt: student.lastLoginAt || null
       },
+      todayDateKey: tKey,
+      tomorrowDateKey: tmKey,
       sessions,
       studyPlan,
+      tomorrowPlan,
       recentAiLogs: aiLogs,
       geminiKeys: buildPublicGeminiKeySummary(parentDoc?.geminiApiKeys || []),
       envGeminiKeyConfigured: Boolean(getOptionalEnv('GEMINI_API_KEY') || getOptionalEnv('GEMINI_API_KEYS'))
@@ -65,17 +76,25 @@ module.exports = withAuth(async function handler(req, res) {
     const dailyQuestionGoal = Math.min(300, Math.max(5, Number(body.dailyQuestionGoal) || 20));
     const dailyMinutesGoal = Math.min(480, Math.max(10, Number(body.dailyMinutesGoal) || 45));
     const focusNote = String(body.focusNote || '').trim().slice(0, 300);
-    const targetChapterIds = Array.isArray(body.targetChapterIds) ? body.targetChapterIds.slice(0, 6) : [];
+    const targetChapterIds = Array.isArray(body.targetChapterIds)
+      ? [...new Set(body.targetChapterIds.map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 8)
+      : [];
+    const targetDateMode = body.targetDate === 'tomorrow' ? 'tomorrow' : 'today';
 
     const settingsDoc = await db.collection('studentProgress').findOne({
       userId: student.userId,
       recordKey: 'settings'
     });
     const prevSettings = (settingsDoc && settingsDoc.value) || {};
+    const targetExamDate = (typeof body.targetExamDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.targetExamDate.trim()))
+      ? body.targetExamDate.trim()
+      : null;
+
     const nextSettings = {
       ...prevSettings,
       dailyQuestionGoal,
       dailyMinutesGoal,
+      ...(targetExamDate ? { targetExamDate } : {}),
       ...(body.examTotalQuestions ? { examTotalQuestions: Math.min(200, Math.max(10, Number(body.examTotalQuestions))) } : {}),
       ...(body.examDurationMinutes ? { examDurationMinutes: Math.min(240, Math.max(10, Number(body.examDurationMinutes))) } : {}),
       ...(typeof body.negativeMarking === 'boolean' ? { negativeMarking: body.negativeMarking } : {}),
@@ -96,7 +115,7 @@ module.exports = withAuth(async function handler(req, res) {
       { upsert: true }
     );
 
-    const dateKey = todayKey();
+    const dateKey = targetDateMode === 'tomorrow' ? tomorrowKey() : todayKey();
     const planDoc = {
       planId: `plan_${student.userId}_${dateKey}`,
       userId: student.userId,
@@ -114,7 +133,120 @@ module.exports = withAuth(async function handler(req, res) {
       { upsert: true }
     );
 
-    return sendJson(res, 200, { ok: true, settings: nextSettings, studyPlan: planDoc });
+    return sendJson(res, 200, {
+      ok: true,
+      settings: nextSettings,
+      targetDate: targetDateMode,
+      ...(targetDateMode === 'tomorrow' ? { tomorrowPlan: planDoc } : { studyPlan: planDoc })
+    });
+  }
+
+  if (action === 'assign_tomorrow') {
+    const incomingIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : (body.chapterId ? [body.chapterId] : []))
+      .map((id) => String(id || '').trim())
+      .filter(Boolean))];
+    const mode = ['append', 'remove', 'replace'].includes(body.mode) ? body.mode : 'append';
+    const dateKey = tomorrowKey();
+    const [existingPlan, settingsDoc] = await Promise.all([
+      db.collection('studyPlans').findOne({ userId: student.userId, dateKey }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' })
+    ]);
+    const stVal = (settingsDoc && settingsDoc.value) || {};
+    const currentIds = Array.isArray(existingPlan?.targetChapterIds) ? existingPlan.targetChapterIds : [];
+    let nextIds;
+    if (mode === 'replace') {
+      nextIds = incomingIds.slice(0, 8);
+    } else if (mode === 'remove') {
+      const remSet = new Set(incomingIds);
+      nextIds = currentIds.filter((id) => !remSet.has(id));
+    } else {
+      nextIds = [...new Set([...currentIds, ...incomingIds])].slice(0, 8);
+    }
+    const focusNote = typeof body.focusNote === 'string' && body.focusNote.trim()
+      ? body.focusNote.trim().slice(0, 300)
+      : (existingPlan?.focusNote || (nextIds.length > 0 ? 'Kal in weak chapters ka Notes + Test dubara complete karein!' : ''));
+
+    const planDoc = {
+      planId: `plan_${student.userId}_${dateKey}`,
+      userId: student.userId,
+      dateKey,
+      dailyQuestionTarget: Number(existingPlan?.dailyQuestionTarget || stVal.dailyQuestionGoal || 20),
+      dailyMinutesTarget: Number(existingPlan?.dailyMinutesTarget || stVal.dailyMinutesGoal || 45),
+      focusNote,
+      targetChapterIds: nextIds,
+      assignedBy: req.auth.user.username,
+      updatedAt: now
+    };
+    await db.collection('studyPlans').updateOne(
+      { userId: student.userId, dateKey },
+      { $set: planDoc },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, tomorrowPlan: planDoc });
+  }
+
+  if (action === 'unlock_gemini_lock') {
+    const scope = String(body.scope || '').trim();
+    if (!scope) return sendError(res, 400, 'Lock scope is required.', 'BAD_REQUEST');
+    const lockRecKey = `gemini_lock:${scope}`;
+    const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: lockRecKey });
+    if (!existingDoc || !existingDoc.value) {
+      return sendError(res, 404, 'Gemini lock record not found.', 'NOT_FOUND');
+    }
+    const nextVal = {
+      ...existingDoc.value,
+      locked: false,
+      unlockedByParent: true,
+      unlockedAt: Date.now()
+    };
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: lockRecKey },
+      { $set: { value: nextVal, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, lock: nextVal });
+  }
+
+  if (action === 'send_custom_push') {
+    const title = String(body.title || '').trim().slice(0, 100) || 'Parent Reminder — ALI RAJA';
+    const msgBody = String(body.body || '').trim().slice(0, 300);
+    if (!msgBody) return sendError(res, 400, 'Alert message text is required.', 'BAD_REQUEST');
+    const fullStudent = await db.collection('users').findOne(
+      { userId: student.userId },
+      { projection: { userId: 1, pushSubscriptions: 1 } }
+    );
+    const subs = Array.isArray(fullStudent?.pushSubscriptions) ? fullStudent.pushSubscriptions : [];
+    if (subs.length === 0) {
+      return sendError(res, 400, 'No iPad/browser is subscribed yet. Enable Study Alerts on Ali\'s iPad first.', 'NO_SUBSCRIPTIONS');
+    }
+    const vapid = await getOrCreateVapidKeys(db);
+    const results = await Promise.all(
+      subs.map(async (sub) => {
+        try {
+          const resPush = await sendWebPushNotification(sub, {
+            title,
+            body: msgBody,
+            tag: 'aliraja-parent-msg',
+            renotify: true,
+            url: './'
+          }, vapid);
+          return { endpoint: sub.endpoint, ...resPush };
+        } catch (err) {
+          return { endpoint: sub.endpoint, ok: false, expired: false, error: err.message };
+        }
+      })
+    );
+    const expired = results.filter((r) => r.expired && r.endpoint).map((r) => r.endpoint);
+    if (expired.length > 0) {
+      await db.collection('users').updateOne(
+        { userId: student.userId },
+        { $pull: { pushSubscriptions: { endpoint: { $in: expired } } } }
+      );
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      sent: results.filter((r) => r.ok).length,
+      failed: results.filter((r) => !r.ok).length
+    });
   }
 
   if (action === 'reset_student_password') {

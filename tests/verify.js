@@ -500,6 +500,10 @@ async function run() {
   const gateMsg = buildReminderMessage(gateBlock, null, 0, { dailyDoneCount: 2, pendingLabels: ['Science', 'SST'] });
   assert(gateMsg.body.includes('2/4') && gateMsg.body.includes('Science, SST'));
 
+  const istLateNight = new Date('2026-12-16T20:10:00Z'); // 01:40 IST on 2026-12-17
+  assert.strictEqual(getIstDateParts(istLateNight).dateKey, '2026-12-17');
+  assert.strictEqual(getIstDateParts(new Date(istLateNight.getTime() + 86400000)).dateKey, '2026-12-18');
+
   const istWakeup = getIstDateParts(new Date('2026-12-16T02:35:00Z')); // 08:05 IST (Daily Wake-Up)
   const wakeupBlock = getCurrentScheduleBlock(istWakeup);
   assert.strictEqual(wakeupBlock && wakeupBlock.id, 'wakeup');
