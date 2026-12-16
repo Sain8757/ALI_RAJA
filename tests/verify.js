@@ -40,6 +40,12 @@ const {
   maskApiKey,
   parseApiKeysInput,
   getGeminiKeyPool,
+  buildPublicGeminiKeySummary,
+  isQuotaOrRateLimitError,
+  isAuthOrKeyError,
+  isTransientModelError,
+  getGeminiModelChain,
+  executeWithKeyPool,
   isVocabEntryEnriched,
   getChapterNcertPdfBase64,
   getPyqPdfBase64,
@@ -232,6 +238,107 @@ async function run() {
     parseApiKeysInput('AIzaSyA1234567890AAA\nAIzaSyA1234567890BBB, AIzaSyA1234567890AAA'),
     ['AIzaSyA1234567890AAA', 'AIzaSyA1234567890BBB']
   );
+
+  const err503 = new Error('{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}');
+  const err403 = new Error('{"error":{"code":403,"message":"The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing to upgrade to the paid tier"}}');
+  const err429 = new Error('{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}');
+  assert.strictEqual(isTransientModelError(err503), true);
+  assert.strictEqual(isTransientModelError(err403), false);
+  assert.strictEqual(isTransientModelError(err429), false);
+  assert.strictEqual(isAuthOrKeyError(err403), true);
+  assert.strictEqual(isQuotaOrRateLimitError(err429), true);
+  assert(getGeminiModelChain().includes('gemini-2.5-flash-lite'), 'Expected fallback model chain to include gemini-2.5-flash-lite');
+
+  const keySummaries = buildPublicGeminiKeySummary([
+    {
+      id: 'k1',
+      label: 'Key 1',
+      apiKey: 'AIzaSyA1234567890AAA',
+      lastError: err503.message,
+      lastErrorAt: new Date(Date.now() - 5 * 60 * 1000)
+    },
+    {
+      id: 'k2',
+      label: 'Key 2',
+      apiKey: 'AIzaSyA1234567890BBB',
+      lastError: err403.message,
+      lastErrorAt: new Date(Date.now() - 5 * 60 * 1000)
+    }
+  ]);
+  assert.strictEqual(keySummaries[0].status, 'active', 'Stale 503 transient errors should auto-clear');
+  assert.strictEqual(keySummaries[0].lastError, null);
+  assert.strictEqual(keySummaries[1].status, 'warning', 'Real 403 key error should remain flagged');
+
+  const keyPatches = [];
+  const fakePoolKeys = [1, 2, 3, 4].map((n) => ({
+    id: `gk${n}`,
+    label: `Key ${n}`,
+    apiKey: `AIzaSyTestPoolKey000000${n}`,
+    lastError: null,
+    rateLimitedUntil: null
+  }));
+  const mockDbForFallback = {
+    collection: (name) => {
+      if (name === 'users') {
+        return {
+          findOne: async () => ({ geminiApiKeys: fakePoolKeys }),
+          updateOne: async (_q, update) => {
+            keyPatches.push(update);
+          }
+        };
+      }
+      return { insertOne: async () => {} };
+    }
+  };
+  let seenModels = [];
+  const fallbackRes = await executeWithKeyPool({
+    db: mockDbForFallback,
+    userId: 'u1',
+    role: 'student',
+    feature: 'test',
+    runRequest: async (_ai, model) => {
+      seenModels.push(model);
+      if (model === 'gemini-2.5-flash') throw err503;
+      return { result: { ok: true }, usage: {}, status: 'success' };
+    }
+  });
+  assert.strictEqual(fallbackRes.ok, true);
+  assert.strictEqual(fallbackRes.model, 'gemini-2.5-flash-lite', 'Should fall back to gemini-2.5-flash-lite on 503');
+  assert.deepStrictEqual(seenModels, ['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+
+  const overloadedPatches = [];
+  let overloadedCalls = 0;
+  const mockDbOverloaded = {
+    collection: (name) => {
+      if (name === 'users') {
+        return {
+          findOne: async () => ({ geminiApiKeys: fakePoolKeys }),
+          updateOne: async (_q, update) => {
+            overloadedPatches.push(update);
+          }
+        };
+      }
+      return { insertOne: async () => {} };
+    }
+  };
+  let overloadErr = null;
+  try {
+    await executeWithKeyPool({
+      db: mockDbOverloaded,
+      userId: 'u1',
+      role: 'student',
+      feature: 'test',
+      runRequest: async () => {
+        overloadedCalls += 1;
+        throw err503;
+      }
+    });
+  } catch (err) {
+    overloadErr = err;
+  }
+  assert(overloadErr && overloadErr.code === 'GEMINI_OVERLOADED' && overloadErr.statusCode === 503);
+  assert.strictEqual(overloadedPatches.length, 0, '503 overload must not stamp lastError onto saved keys');
+  assert(overloadedCalls <= 6, '503 overload must cap retries instead of hitting all keys');
   assert.strictEqual(validateCoverImageDataUrl('data:image/jpeg;base64,/9j/4AAQ').valid, true);
   assert.strictEqual(validateCoverImageDataUrl('').valid, true);
   assert.strictEqual(validateCoverImageDataUrl('https://evil.example/a.jpg').valid, false);

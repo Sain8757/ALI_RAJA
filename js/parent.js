@@ -11,6 +11,33 @@
 (function (global) {
   'use strict';
 
+  function buildGeminiKeysListHtml(geminiKeys, esc) {
+    if (!Array.isArray(geminiKeys) || geminiKeys.length === 0) {
+      return '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>';
+    }
+    return `
+      <div class="stack" style="gap:8px;">
+        ${geminiKeys.map((k) => {
+          const badgeCls = k.status === 'rate_limited' ? 'badge-danger' : (k.status === 'warning' ? 'badge-warning' : 'badge-success');
+          const badgeLabel = k.status === 'rate_limited' ? 'Limit Reached (Cooldown)' : (k.status === 'warning' ? 'Warning' : 'Active');
+          return `
+            <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div class="row-wrap" style="gap:8px;">
+                  <strong>${esc(k.label)}</strong>
+                  <code>${esc(k.maskedKey)}</code>
+                  <span class="badge ${badgeCls}">${badgeLabel}</span>
+                </div>
+                ${k.lastError ? `<div class="small-note" style="color:var(--danger-text);margin-top:4px;">Last error: ${esc(k.lastError)}</div>` : ''}
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" data-rem-gkey="${esc(k.id)}">Remove</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
   async function renderParentDashboard(container) {
     if (!global.ARAuth.isParent()) {
       global.ARAuth.renderAuthGate(container, {
@@ -444,7 +471,7 @@
               Load-balanced automatically across active keys. When one key hits its limit, the next active key answers seamlessly.
             </p>
           </div>
-          <span class="badge badge-sky">
+          <span class="badge badge-sky" id="par-gem-active-badge">
             ${(serverMeta.geminiKeys || []).filter((k) => k.status !== 'rate_limited').length} Active / ${(serverMeta.geminiKeys || []).length} Saved${serverMeta.envGeminiKeyConfigured ? ' + Env' : ''}
           </span>
         </div>
@@ -474,27 +501,9 @@
         </form>
         <div id="par-gem-test-results" class="hidden" style="margin-bottom:14px;"></div>
 
-        ${(serverMeta.geminiKeys || []).length > 0 ? `
-          <div class="stack" style="gap:8px;">
-            ${serverMeta.geminiKeys.map((k) => {
-              const badgeCls = k.status === 'rate_limited' ? 'badge-danger' : (k.status === 'warning' ? 'badge-warning' : 'badge-success');
-              const badgeLabel = k.status === 'rate_limited' ? 'Limit Reached (Cooldown)' : (k.status === 'warning' ? 'Warning' : 'Active');
-              return `
-                <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                  <div>
-                    <div class="row-wrap" style="gap:8px;">
-                      <strong>${esc(k.label)}</strong>
-                      <code>${esc(k.maskedKey)}</code>
-                      <span class="badge ${badgeCls}">${badgeLabel}</span>
-                    </div>
-                    ${k.lastError ? `<div class="small-note" style="color:var(--danger-text);margin-top:4px;">Last error: ${esc(k.lastError)}</div>` : ''}
-                  </div>
-                  <button type="button" class="btn btn-danger btn-sm" data-rem-gkey="${esc(k.id)}">Remove</button>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>'}
+        <div id="par-gem-keys-list">
+          ${buildGeminiKeysListHtml(serverMeta.geminiKeys || [], esc)}
+        </div>
       </div>
 
       <div class="card par-no-print" id="par-pyq-section" style="margin-bottom:20px;">
@@ -1137,17 +1146,20 @@
       }
     });
 
-    container.querySelectorAll('[data-rem-gkey]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        try {
-          await global.ARApi.parentAction('remove_gemini_key', { keyId: btn.getAttribute('data-rem-gkey') });
-          global.ARApp.showToast('Gemini API key removed.', 'success');
-          renderParentDashboard(container);
-        } catch (err) {
-          global.ARApp.showToast(err.message || 'Could not remove key.', 'danger');
-        }
+    function bindRemoveGeminiKeyButtons() {
+      container.querySelectorAll('[data-rem-gkey]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await global.ARApi.parentAction('remove_gemini_key', { keyId: btn.getAttribute('data-rem-gkey') });
+            global.ARApp.showToast('Gemini API key removed.', 'success');
+            renderParentDashboard(container);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not remove key.', 'danger');
+          }
+        });
       });
-    });
+    }
+    bindRemoveGeminiKeyButtons();
 
     container.querySelector('#par-gem-reset-cd')?.addEventListener('click', async () => {
       try {
@@ -1168,11 +1180,22 @@
       }
       if (box) {
         box.classList.remove('hidden');
-        box.innerHTML = '<div class="notice-banner is-info">Pinging all saved Gemini API keys simultaneously...</div>';
+        box.innerHTML = '<div class="notice-banner is-info">Testing saved Gemini API keys (in small batches)...</div>';
       }
       try {
         const res = await global.ARApi.parentAction('test_gemini_keys', {});
         const list = Array.isArray(res.results) ? res.results : [];
+        if (Array.isArray(res.geminiKeys)) {
+          const listEl = container.querySelector('#par-gem-keys-list');
+          const badgeEl = container.querySelector('#par-gem-active-badge');
+          if (listEl) {
+            listEl.innerHTML = buildGeminiKeysListHtml(res.geminiKeys, esc);
+            bindRemoveGeminiKeyButtons();
+          }
+          if (badgeEl) {
+            badgeEl.textContent = `${res.geminiKeys.filter((k) => k.status !== 'rate_limited').length} Active / ${res.geminiKeys.length} Saved${serverMeta.envGeminiKeyConfigured ? ' + Env' : ''}`;
+          }
+        }
         if (box) {
           box.innerHTML = `
             <div class="card card-compact card-sky">
@@ -1183,7 +1206,7 @@
                 ${list.map((r) => `
                   <div class="row-wrap" style="justify-content:space-between;gap:8px;padding:6px 8px;background:var(--white);border-radius:6px;border:1px solid var(--border-light);">
                     <div><strong>${esc(r.label)}</strong> <code>${esc(r.maskedKey)}</code></div>
-                    <span class="badge ${r.ok ? 'badge-success' : 'badge-danger'}">${r.ok ? 'Healthy ✓' : esc((r.error || 'Error').slice(0, 60))}</span>
+                    <span class="badge ${r.ok ? 'badge-success' : (r.transientError ? 'badge-warning' : 'badge-danger')}">${r.ok ? 'Healthy ✓' : esc((r.error || 'Error').slice(0, 60))}</span>
                   </div>
                 `).join('')}
               </div>

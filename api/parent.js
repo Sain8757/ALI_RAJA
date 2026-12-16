@@ -418,11 +418,18 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'test_gemini_keys') {
     const geminiKeys = await testParentGeminiKeys(db);
-    const results = geminiKeys.map((k) => ({
-      ...k,
-      ok: k.status === 'active',
-      error: k.status === 'active' ? null : (k.lastError || (k.status === 'rate_limited' ? 'Cooldown / Rate limited' : 'Error'))
-    }));
+    const results = geminiKeys.map((k) => {
+      const error = k.transientError
+        ? k.transientError
+        : (k.status === 'active'
+          ? null
+          : (k.lastError || (k.status === 'rate_limited' ? 'Cooldown / Rate limited' : 'Error')));
+      return {
+        ...k,
+        ok: k.status === 'active' && !k.transientError,
+        error
+      };
+    });
     const healthyCount = results.filter((r) => r.ok).length;
     return sendJson(res, 200, {
       ok: true,
