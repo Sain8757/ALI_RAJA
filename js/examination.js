@@ -187,22 +187,47 @@
       const targetCount = examType === 'daily_chapter' ? 100 : (Number(questionCount) || 25);
       const generatedQuestions = [];
       const generatedIds = [];
+      let geminiStoppedEarly = false;
 
       if (useGemini) {
-        const quotas = allocateSelectedChapterQuotas([targetCount], 'Mixed')[0];
+        const existingLocalCount = Array.isArray(fallbackPool)
+          ? fallbackPool.filter((q) => (q.chapter || q.chapterId) === chapter.id && !String(q.id || '').startsWith('gen_')).length
+          : 0;
+        const freshTarget = targetCount > 50
+          ? (existingLocalCount >= 75 ? 25 : Math.min(50, Math.max(25, targetCount - existingLocalCount)))
+          : targetCount;
+        const quotas = allocateSelectedChapterQuotas([freshTarget], 'Mixed')[0];
         let stalledBatches = 0;
+        let batchIndex = 0;
 
         while (Object.values(quotas).some((rem) => rem > 0)) {
           const remainingCount = Object.values(quotas).reduce((sum, rem) => sum + rem, 0);
-          const batchCount = Math.min(10, remainingCount);
+          const batchCount = Math.min(25, remainingCount);
           const distribution = allocateDifficultyCounts(quotas, batchCount);
-          const res = await global.ARApi.aiRequest({
-            action: 'generate_mcqs',
-            chapterId: chapter.id,
-            count: batchCount,
-            distribution
-          });
-          const batch = Array.isArray(res.questions) ? res.questions : [];
+          let batch = [];
+          try {
+            const res = await global.ARApi.aiRequest({
+              action: 'generate_mcqs',
+              chapterId: chapter.id,
+              count: batchCount,
+              distribution,
+              preferNotesText: batchIndex > 0
+            });
+            batch = Array.isArray(res.questions) ? res.questions : [];
+          } catch (batchErr) {
+            if (batchErr && batchErr.code === 'NCERT_PDF_REQUIRED') {
+              throw batchErr;
+            }
+            geminiStoppedEarly = true;
+            global.ARApp?.showToast(
+              generatedQuestions.length > 0
+                ? `${generatedQuestions.length} fresh AI Qs ready — topping up remaining from NCERT Chapter Bank...`
+                : 'Gemini busy/limited — preparing exam from NCERT Chapter Bank...',
+              'info'
+            );
+            break;
+          }
+          batchIndex++;
           await global.ARStorage.mergeQuestions(batch);
 
           const before = generatedQuestions.length;
@@ -212,7 +237,7 @@
               generatedQuestions.push(q);
               generatedIds.push(q.id);
               quotas[diff]--;
-            } else if (generatedQuestions.length < targetCount && !generatedIds.includes(q.id)) {
+            } else if (generatedQuestions.length < freshTarget && !generatedIds.includes(q.id)) {
               // Accept valid extra NCERT question if difficulty drifted slightly
               const fallbackDiff = Object.keys(quotas).find((k) => quotas[k] > 0);
               if (fallbackDiff) {
@@ -223,11 +248,11 @@
             }
           }
 
-          onProgress({ generated: generatedQuestions.length, total: targetCount });
+          onProgress({ generated: generatedQuestions.length, total: freshTarget });
 
           if (generatedQuestions.length === before) {
             stalledBatches++;
-            if (stalledBatches >= 3) break;
+            if (stalledBatches >= 2) break;
           } else {
             stalledBatches = 0;
           }
@@ -239,7 +264,7 @@
         chapterId: chapter.id,
         questionCount: targetCount,
         questionIds: generatedIds.length > 0 ? generatedIds : undefined,
-        useGemini: Boolean(useGemini) && generatedIds.length < targetCount
+        useGemini: Boolean(useGemini) && !geminiStoppedEarly && generatedIds.length === 0
       });
       if (res && res.exam) {
         prepared = res.exam;

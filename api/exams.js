@@ -4,6 +4,7 @@ const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const {
   shuffleArray,
   buildProceduralMathVariants,
+  buildChapterAutoFillQuestions,
   allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam,
@@ -335,30 +336,49 @@ module.exports = withAuth(async function handler(req, res) {
           pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
         }
 
+        let geminiErr = null;
         if (useGemini) {
-          const chapterMistakes = await db.collection('studentProgress')
-            .find({ userId: user.userId, recordType: 'mistake', chapterId })
-            .toArray();
-          const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
-          const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
-          const fresh = await generateChapterMcqs({
-            db,
-            userId: user.userId,
-            role: user.role,
-            section,
-            chapter,
-            count: freshNeeded,
-            distribution: targetCount <= 25 ? distribution : null,
-            avoidQuestions: pool.slice(0, 50).map((q) => q.question),
-            targetTopics: weakTopics
-          });
-          pool = [...fresh, ...pool];
+          try {
+            const chapterMistakes = await db.collection('studentProgress')
+              .find({ userId: user.userId, recordType: 'mistake', chapterId })
+              .toArray();
+            const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
+            const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
+            const fresh = await generateChapterMcqs({
+              db,
+              userId: user.userId,
+              role: user.role,
+              section,
+              chapter,
+              count: freshNeeded,
+              distribution: targetCount <= 25 ? distribution : null,
+              avoidQuestions: pool.slice(0, 50).map((q) => q.question),
+              targetTopics: weakTopics
+            });
+            pool = [...fresh, ...pool];
+          } catch (err) {
+            geminiErr = err;
+          }
         }
 
-        if (pool.length < targetCount && subjectId.startsWith('math')) {
+        if (pool.length < targetCount) {
+          const [aiNotesDoc, glossaryDocs] = await Promise.all([
+            db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
+            db.collection('vocabulary').find({ chapterId }).toArray()
+          ]);
           const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
-          const generatedVars = buildProceduralMathVariants(chapter, targetCount - pool.length, existingNorms);
-          pool = [...pool, ...generatedVars];
+          const autoFilled = buildChapterAutoFillQuestions({
+            chapter,
+            aiNotes: aiNotesDoc,
+            glossary: glossaryDocs,
+            countNeeded: targetCount - pool.length,
+            existingNorms
+          });
+          pool = [...pool, ...autoFilled];
+        }
+
+        if (pool.length === 0 && geminiErr) {
+          throw geminiErr;
         }
 
         selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);

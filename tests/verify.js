@@ -32,6 +32,7 @@ const {
   validateCoverImageDataUrl
 } = require('../lib/validation');
 const {
+  buildChapterAutoFillQuestions,
   buildDifficultyQuotas,
   allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
@@ -556,6 +557,38 @@ async function run() {
   assert.strictEqual(pcmToWavBuffer(wav, 24000).length, 48, 'Existing WAV buffer should not be double-wrapped');
   assert(getGeminiTtsModelChain().includes('gemini-2.5-flash-preview-tts'));
   assert(buildTtsCacheId('Hello', 'Aoede', 'hi-IN').startsWith('tts:'));
+
+  const autoQs = buildChapterAutoFillQuestions({
+    chapter: { id: 'sci-old-01', subjectId: 'science-old', title: 'Crop Production' },
+    aiNotes: {
+      content: {
+        importantDefinitions: [
+          { term: 'Kharif', definition: 'Crops sown in rainy season' },
+          { term: 'Rabi', definition: 'Crops grown in winter season' },
+          { term: 'Irrigation', definition: 'Supply of water to crops at regular intervals' },
+          { term: 'Weeding', definition: 'Removal of unwanted plants from fields' }
+        ],
+        formulas: [
+          { name: 'Rule A', formula: 'A = B + C' },
+          { name: 'Rule B', formula: 'D = E * F' },
+          { name: 'Rule C', formula: 'G = H / I' },
+          { name: 'Rule D', formula: 'J = K - L' }
+        ]
+      }
+    },
+    glossary: [
+      { word: 'Plough', englishMeaning: 'Tool for tilling soil', synonyms: ['Tiller'], antonyms: ['Harvest'] },
+      { word: 'Sowing', englishMeaning: 'Planting seeds in soil', synonyms: ['Planting'], antonyms: ['Reaping'] },
+      { word: 'Manure', englishMeaning: 'Organic substance from plant waste', synonyms: ['Compost'], antonyms: ['Toxin'] },
+      { word: 'Harvesting', englishMeaning: 'Cutting mature crop', synonyms: ['Reaping'], antonyms: ['Sowing'] }
+    ],
+    countNeeded: 15,
+    existingNorms: new Set()
+  });
+  assert.strictEqual(autoQs.length, 15, 'Expected auto-fill to build 15 valid NCERT Notes/Vocab MCQs');
+  for (const q of autoQs) {
+    assert.strictEqual(validateQuestionInput(q, validSubs, validChs).valid, true);
+  }
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

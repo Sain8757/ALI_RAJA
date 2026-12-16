@@ -138,7 +138,8 @@ module.exports = withAuth(async function handler(req, res) {
       count,
       distribution: body.distribution || null,
       avoidQuestions: existingQs.map((q) => q.question).filter(Boolean),
-      targetTopics: Array.isArray(body.targetTopics) ? body.targetTopics : []
+      targetTopics: Array.isArray(body.targetTopics) ? body.targetTopics : [],
+      preferNotesText: Boolean(body.preferNotesText)
     });
     return sendJson(res, 200, { ok: true, generatedCount: generated.length, questions: generated });
   }

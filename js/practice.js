@@ -1262,7 +1262,7 @@
       const useGemini = Boolean(panel.querySelector('#dc-use-gemini')?.checked) && navigator.onLine;
       const btn = panel.querySelector('#dc-start-btn');
       btn.disabled = true;
-      btn.textContent = 'Generating from NCERT PDF...';
+      btn.textContent = 'Preparing 100-Q Exam (AI + Bank)...';
       try {
         await global.ARExamination.launchPreparedChapterExam(rootContainer, {
           examType: 'daily_chapter',
@@ -1273,7 +1273,7 @@
           useGemini,
           fallbackPool: chQuestions,
           onProgress: (p) => {
-            btn.textContent = `Generating ${p.generated}/${p.total}...`;
+            btn.textContent = `AI Generated ${p.generated}/${p.total} Qs...`;
           }
         });
       } catch (err) {
