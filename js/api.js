@@ -98,6 +98,7 @@
     unsubscribePush: (endpoint) => request('/api/push?action=unsubscribe', { method: 'POST', body: { endpoint } }),
     sendTestPush: () => request('/api/push?action=test', { method: 'POST', body: {} }),
     acknowledgeWakeup: () => request('/api/push?action=wakeupAck', { method: 'POST', body: {} }),
+    sendStudyHeartbeat: (chapterId = null) => request('/api/push?action=heartbeat', { method: 'POST', body: { chapterId } }),
     triggerPushTick: () => request('/api/push?action=tick', { method: 'POST', body: {} })
   };
 })(window);

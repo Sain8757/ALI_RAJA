@@ -198,7 +198,10 @@
     updateHistoryButtons();
   }
 
+  let currentRouteState = { route: 'dashboard', params: {} };
+
   async function navigate(route, params = {}, options = {}) {
+    currentRouteState = { route, params: params || {} };
     closeDialog();
     if (global.ARSpeech) global.ARSpeech.stop();
     global.ARExamination.stopExamTimer();
@@ -224,6 +227,7 @@
 
     updateShellForRole('student');
     updateNavHighlight(route);
+    global.ARSchedule?.recordStudyActivity?.(route, params);
 
     try {
       if (route === 'dashboard') {
@@ -1172,6 +1176,7 @@
   global.ARApp = {
     PYQ_YEARS,
     navigate,
+    getCurrentRouteState: () => ({ ...currentRouteState }),
     goBack,
     restartApp,
     openInstallHelp,

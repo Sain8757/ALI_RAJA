@@ -698,9 +698,6 @@
     if (prefs.voiceEnabled) {
       speakScheduleLine(voiceLine);
     }
-    if (document.hidden) {
-      maybeShowLocalNotification(title, voiceLine, './');
-    }
 
     document.getElementById('wakeup-speak-btn')?.addEventListener('click', () => {
       userGestureSeen = true;
@@ -836,13 +833,6 @@
       speakScheduleLine(voiceLine);
     }
 
-    if (isActionable && document.hidden) {
-      const targetUrl = route === 'chapter' && routeParams.chapterId
-        ? `./?openChapter=${encodeURIComponent(routeParams.chapterId)}&tab=${encodeURIComponent(routeParams.tab || 'notes')}`
-        : (route ? `./?openRoute=${encodeURIComponent(route)}` : './');
-      maybeShowLocalNotification(title, voiceLine, targetUrl);
-    }
-
     document.getElementById('schedule-speak-btn')?.addEventListener('click', () => {
       userGestureSeen = true;
       if (voiceLine) speakScheduleLine(voiceLine);
@@ -855,23 +845,60 @@
     body.querySelector('#schedule-view-timetable')?.addEventListener('click', openTimetable);
   }
 
-  function isActivelyInIncompleteChapter(chapterStats) {
+  const ACTIVE_STUDY_ROUTES = new Set([
+    'chapter', 'exam', 'practice', 'daily', 'mistakes', 'vocab',
+    'dictionary', 'vault', 'sprint', 'results', 'tests'
+  ]);
+  const HEARTBEAT_THROTTLE_MS = 4 * 60 * 1000;
+  let lastHeartbeatSentAt = 0;
+
+  function getActiveRouteAndParams() {
+    if (global.ARApp && typeof global.ARApp.getCurrentRouteState === 'function') {
+      const cur = global.ARApp.getCurrentRouteState();
+      if (cur && cur.route) return cur;
+    }
     const state = history.state;
-    if (!state || !state.appRoute || state.route !== 'chapter') return false;
-    const chId = state.params && state.params.chapterId;
-    if (!chId) return false;
-    const stat = chapterStats && chapterStats[chId];
-    return !Boolean(stat && stat.isCompleted);
+    if (state && state.appRoute) {
+      return { route: state.route, params: state.params || {} };
+    }
+    return { route: 'dashboard', params: {} };
+  }
+
+  function recordStudyActivity(route = null, params = null) {
+    if (!global.ARAuth || !global.ARAuth.isStudent()) return;
+    const active = route ? { route, params: params || {} } : getActiveRouteAndParams();
+    if (!ACTIVE_STUDY_ROUTES.has(active.route)) return;
+    const nowMs = Date.now();
+    if (nowMs - lastHeartbeatSentAt < HEARTBEAT_THROTTLE_MS) return;
+    if (!navigator.onLine || !global.ARApi?.sendStudyHeartbeat) return;
+    lastHeartbeatSentAt = nowMs;
+    const chId = active.route === 'chapter' && active.params ? active.params.chapterId : null;
+    global.ARApi.sendStudyHeartbeat(chId).catch(() => {});
+  }
+
+  function isActivelyStudying(chapterStats) {
+    const active = getActiveRouteAndParams();
+    if (!ACTIVE_STUDY_ROUTES.has(active.route)) return false;
+    if (active.route === 'chapter') {
+      const chId = active.params && active.params.chapterId;
+      if (!chId) return true;
+      const stat = chapterStats && chapterStats[chId];
+      // Stay quiet while inside an incomplete chapter; only allow next prompt once current chapter is 5/5 complete
+      return !Boolean(stat && stat.isCompleted);
+    }
+    return true;
   }
 
   async function checkNow() {
-    if (checking || !global.ARAuth || !global.ARAuth.isStudent()) return;
+    if (checking || document.hidden || !global.ARAuth || !global.ARAuth.isStudent()) return;
     checking = true;
     try {
       const dialog = document.getElementById('app-dialog');
       if (dialog && dialog.open) return;
       const activeExam = await global.ARStorage.getActiveExam();
       if (activeExam && activeExam.questions && activeExam.questions.length > 0) return;
+
+      recordStudyActivity();
 
       const now = new Date();
       const dateKey = global.ARStorage.todayKey(now);
@@ -921,8 +948,8 @@
         getChapterStats()
       ]);
 
-      // NEVER interrupt Ali while he is actively inside ANY incomplete chapter!
-      if (isActivelyInIncompleteChapter(chapterStats)) return;
+      // NEVER interrupt Ali while he is actively studying (chapter, exam, practice, vocab, mistakes, etc.)!
+      if (isActivelyStudying(chapterStats)) return;
 
       const plan = await getTodayPlan(subjects, now, chapterStats);
       const mission = plan.mission;
@@ -991,6 +1018,7 @@
     enablePushAlerts,
     disablePushAlerts,
     speakScheduleLine,
-    triggerTestWakeupAlert
+    triggerTestWakeupAlert,
+    recordStudyActivity
   };
 })(window);

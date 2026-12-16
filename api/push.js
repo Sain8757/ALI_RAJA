@@ -158,20 +158,35 @@ async function runTimetablePushCheck(db, now = new Date()) {
   const mission = block.kind === 'wakeup' ? {} : await resolveTodayLockedMission(db, student.userId, ist);
   const slotStartMs = ist.slotStartUtcMs(block.start);
 
-  // Respect active work: if Ali visited ANY incomplete chapter in the last 12 minutes, do not interrupt mid-study!
-  const ACTIVE_GRACE_MS = 12 * 60 * 1000;
-  const activeIncompleteEntry = Object.values(mission).find((entry) => (
-    !entry.progress.isCompleted &&
-    (Number(entry.state?.lastVisitedAt) || 0) >= (now.getTime() - ACTIVE_GRACE_MS) &&
-    (!block.chapterGroup || entry.track.key !== block.chapterGroup)
-  ));
-  if (activeIncompleteEntry) {
-    return {
-      ok: true,
-      skipped: 'student_actively_studying_another_chapter',
-      slot: block.id,
-      activeChapterId: activeIncompleteEntry.chapter.id
-    };
+  // Respect active study: if Ali is actively studying (heartbeat or any chapter visit in last 35 min), stay silent!
+  if (block.kind !== 'wakeup') {
+    const ACTIVE_GRACE_MS = 35 * 60 * 1000;
+    const heartbeatDoc = await db.collection('studentProgress').findOne({
+      userId: student.userId,
+      recordKey: 'studyHeartbeat'
+    });
+    const lastHeartbeatMs = Number(heartbeatDoc?.value?.activeAt) || 0;
+    if (lastHeartbeatMs >= (now.getTime() - ACTIVE_GRACE_MS)) {
+      return {
+        ok: true,
+        skipped: 'student_actively_studying',
+        slot: block.id,
+        chapterId: heartbeatDoc?.value?.chapterId || null
+      };
+    }
+
+    const activeIncompleteEntry = Object.values(mission).find((entry) => (
+      !entry.progress.isCompleted &&
+      (Number(entry.state?.lastVisitedAt) || 0) >= (now.getTime() - ACTIVE_GRACE_MS)
+    ));
+    if (activeIncompleteEntry) {
+      return {
+        ok: true,
+        skipped: 'student_actively_studying_chapter',
+        slot: block.id,
+        activeChapterId: activeIncompleteEntry.chapter.id
+      };
+    }
   }
 
   let targetChapter = null;
@@ -369,6 +384,27 @@ module.exports = async function handler(req, res) {
         ok: true,
         subscribedDevices: Array.isArray(refreshed?.pushSubscriptions) ? refreshed.pushSubscriptions.length : 0
       });
+    }
+
+    if (action === 'heartbeat') {
+      const student = await resolveStudentUser(db);
+      if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
+      const chapterId = body && body.chapterId ? String(body.chapterId).trim().slice(0, 80) : null;
+      const activeAt = Date.now();
+      await db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: 'studyHeartbeat' },
+        {
+          $set: {
+            userId: student.userId,
+            recordKey: 'studyHeartbeat',
+            recordType: 'study_heartbeat',
+            value: { activeAt, chapterId },
+            updatedAt: new Date()
+          }
+        },
+        { upsert: true }
+      );
+      return sendJson(res, 200, { ok: true, activeAt });
     }
 
     if (action === 'wakeupAck') {

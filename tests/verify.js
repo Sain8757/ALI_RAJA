@@ -515,6 +515,38 @@ async function run() {
   assert.strictEqual(tickRes.ok, true);
   assert.strictEqual(tickRes.skipped, 'no_subscriptions');
 
+  const mockActiveStudyDb = {
+    collection: (name) => {
+      if (name === 'users') {
+        return {
+          findOne: async () => ({
+            userId: 'stu1',
+            role: 'student',
+            pushSubscriptions: [{ endpoint: 'https://example.com/push', keys: { p256dh: 'x', auth: 'y' } }]
+          })
+        };
+      }
+      if (name === 'subjects') return { find: () => ({ toArray: async () => subjectsData.subjects }) };
+      if (name === 'chapters') return { find: () => ({ toArray: async () => flatChapters }) };
+      if (name === 'studentProgress') {
+        return {
+          find: () => ({ toArray: async () => [] }),
+          findOne: async (q) => {
+            if (q && q.recordKey === 'studyHeartbeat') {
+              return { value: { activeAt: new Date('2026-12-16T07:50:00Z').getTime() - 60000, chapterId: 'math-old-01' } };
+            }
+            return null;
+          },
+          updateOne: async () => {}
+        };
+      }
+      return { findOne: async () => null };
+    }
+  };
+  const quietRes = await pushHandler._internals.runTimetablePushCheck(mockActiveStudyDb, new Date('2026-12-16T07:50:00Z'));
+  assert.strictEqual(quietRes.ok, true);
+  assert.strictEqual(quietRes.skipped, 'student_actively_studying');
+
   const rawPcm = Buffer.from([1, 2, 3, 4]);
   const wav = pcmToWavBuffer(rawPcm, 24000);
   assert.strictEqual(wav.subarray(0, 4).toString('ascii'), 'RIFF');
