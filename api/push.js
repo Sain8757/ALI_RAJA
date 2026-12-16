@@ -1,9 +1,9 @@
 'use strict';
 
 const { getDb } = require('../lib/db');
-const { requireAuth, verifyCsrf } = require('../lib/security');
+const { verifyCsrf, buildClearSessionCookie } = require('../lib/security');
 const { getOptionalEnv } = require('../lib/env');
-const { parseJsonBody, sendJson, sendError } = require('../lib/http');
+const { readJsonBody, resolveAuthSession, sendJson, sendError } = require('../lib/http');
 const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
 const {
   getIstDateParts,
@@ -158,111 +158,136 @@ async function runTimetablePushCheck(db, now = new Date()) {
   return { ok: true, slot: block.id, stage, chapterId: targetChapter ? targetChapter.id : null, ...delivery };
 }
 
+async function requireSession(req, res, db, requiredRole = null) {
+  const auth = await resolveAuthSession(req, db);
+  if (!auth) {
+    res.setHeader('Set-Cookie', buildClearSessionCookie(req));
+    sendError(res, 401, 'Authentication required. Please sign in.', 'UNAUTHORIZED');
+    return null;
+  }
+  if (requiredRole && auth.user.role !== requiredRole) {
+    sendError(res, 403, 'You do not have permission for this action.', 'FORBIDDEN');
+    return null;
+  }
+  return auth;
+}
+
 module.exports = async function handler(req, res) {
-  const db = await getDb();
-  const action = String((req.query && req.query.action) || '').trim();
+  try {
+    const db = await getDb();
+    const action = String((req.query && req.query.action) || '').trim();
 
-  if (req.method === 'GET' && action === 'vapidPublicKey') {
-    const auth = await requireAuth(req, res, db);
-    if (!auth) return;
-    const vapid = await getOrCreateVapidKeys(db);
-    return sendJson(res, 200, { ok: true, publicKey: vapid.publicKey });
-  }
-
-  if (action === 'tick') {
-    if (!hasValidCronSecret(req)) {
-      const auth = await requireAuth(req, res, db, { role: 'parent' });
+    if (req.method === 'GET' && action === 'vapidPublicKey') {
+      const auth = await requireSession(req, res, db);
       if (!auth) return;
-      if (req.method !== 'GET' && !verifyCsrf(req, auth.session)) {
-        return sendError(res, 403, 'Invalid CSRF token.', 'CSRF_ERROR');
+      const vapid = await getOrCreateVapidKeys(db);
+      return sendJson(res, 200, { ok: true, publicKey: vapid.publicKey });
+    }
+
+    if (action === 'tick') {
+      if (!hasValidCronSecret(req)) {
+        const auth = await requireSession(req, res, db, 'parent');
+        if (!auth) return;
+        if (req.method !== 'GET' && !verifyCsrf(req, auth.session)) {
+          return sendError(res, 403, 'Invalid CSRF token.', 'CSRF_FAILED');
+        }
       }
+      const result = await runTimetablePushCheck(db, new Date());
+      return sendJson(res, 200, result);
     }
-    const result = await runTimetablePushCheck(db, new Date());
-    return sendJson(res, 200, result);
-  }
 
-  const auth = await requireAuth(req, res, db);
-  if (!auth) return;
+    const auth = await requireSession(req, res, db);
+    if (!auth) return;
 
-  if (req.method === 'GET' && action === 'status') {
-    const student = await resolveStudentUser(db);
-    const subs = Array.isArray(student?.pushSubscriptions) ? student.pushSubscriptions : [];
-    return sendJson(res, 200, {
-      ok: true,
-      subscribedDevices: subs.length
-    });
-  }
-
-  if (req.method !== 'POST') {
-    return sendError(res, 405, 'Method not allowed.', 'METHOD_NOT_ALLOWED');
-  }
-  if (!verifyCsrf(req, auth.session)) {
-    return sendError(res, 403, 'Invalid CSRF token.', 'CSRF_ERROR');
-  }
-
-  const body = await parseJsonBody(req);
-
-  if (action === 'subscribe') {
-    const sub = body && body.subscription;
-    const endpoint = String(sub?.endpoint || '').trim();
-    const p256dh = String(sub?.keys?.p256dh || '').trim();
-    const authKey = String(sub?.keys?.auth || '').trim();
-    if (!endpoint || !p256dh || !authKey) {
-      return sendError(res, 400, 'Valid push subscription object is required.', 'BAD_REQUEST');
+    if (req.method === 'GET' && action === 'status') {
+      const student = await resolveStudentUser(db);
+      const subs = Array.isArray(student?.pushSubscriptions) ? student.pushSubscriptions : [];
+      return sendJson(res, 200, {
+        ok: true,
+        subscribedDevices: subs.length
+      });
     }
-    const student = await resolveStudentUser(db);
-    if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
 
-    const existing = (Array.isArray(student.pushSubscriptions) ? student.pushSubscriptions : [])
-      .filter((s) => s && s.endpoint && s.endpoint !== endpoint)
-      .slice(-9);
-    existing.push({
-      endpoint,
-      keys: { p256dh, auth: authKey },
-      userAgent: String(req.headers['user-agent'] || '').slice(0, 160),
-      addedAt: new Date()
-    });
+    if (req.method !== 'POST') {
+      return sendError(res, 405, 'Method not allowed.', 'METHOD_NOT_ALLOWED');
+    }
+    if (!verifyCsrf(req, auth.session)) {
+      return sendError(res, 403, 'Invalid CSRF token.', 'CSRF_FAILED');
+    }
 
-    await db.collection('users').updateOne(
-      { userId: student.userId },
-      { $set: { pushSubscriptions: existing, updatedAt: new Date() } }
-    );
-    return sendJson(res, 200, { ok: true, subscribedDevices: existing.length });
-  }
+    const body = await readJsonBody(req);
 
-  if (action === 'unsubscribe') {
-    const endpoint = String(body?.endpoint || '').trim();
-    const student = await resolveStudentUser(db);
-    if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
-    if (endpoint) {
+    if (action === 'subscribe') {
+      const sub = body && body.subscription;
+      const endpoint = String(sub?.endpoint || '').trim();
+      const p256dh = String(sub?.keys?.p256dh || '').trim();
+      const authKey = String(sub?.keys?.auth || '').trim();
+      if (!endpoint || !p256dh || !authKey) {
+        return sendError(res, 400, 'Valid push subscription object is required.', 'BAD_REQUEST');
+      }
+      const student = await resolveStudentUser(db);
+      if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
+
+      const existing = (Array.isArray(student.pushSubscriptions) ? student.pushSubscriptions : [])
+        .filter((s) => s && s.endpoint && s.endpoint !== endpoint)
+        .slice(-9);
+      existing.push({
+        endpoint,
+        keys: { p256dh, auth: authKey },
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 160),
+        addedAt: new Date()
+      });
+
       await db.collection('users').updateOne(
         { userId: student.userId },
-        { $pull: { pushSubscriptions: { endpoint } } }
+        { $set: { pushSubscriptions: existing, updatedAt: new Date() } }
       );
+      return sendJson(res, 200, { ok: true, subscribedDevices: existing.length });
     }
-    const refreshed = await resolveStudentUser(db);
-    return sendJson(res, 200, {
-      ok: true,
-      subscribedDevices: Array.isArray(refreshed?.pushSubscriptions) ? refreshed.pushSubscriptions.length : 0
-    });
-  }
 
-  if (action === 'test') {
-    const student = await resolveStudentUser(db);
-    const subs = Array.isArray(student?.pushSubscriptions) ? student.pushSubscriptions : [];
-    if (subs.length === 0) {
-      return sendError(res, 400, 'No iPad/browser is subscribed yet. Enable Study Alerts on Ali\'s iPad first.', 'NO_SUBSCRIPTIONS');
+    if (action === 'unsubscribe') {
+      const endpoint = String(body?.endpoint || '').trim();
+      const student = await resolveStudentUser(db);
+      if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
+      if (endpoint) {
+        await db.collection('users').updateOne(
+          { userId: student.userId },
+          { $pull: { pushSubscriptions: { endpoint } } }
+        );
+      }
+      const refreshed = await resolveStudentUser(db);
+      return sendJson(res, 200, {
+        ok: true,
+        subscribedDevices: Array.isArray(refreshed?.pushSubscriptions) ? refreshed.pushSubscriptions.length : 0
+      });
     }
-    const vapid = await getOrCreateVapidKeys(db);
-    const delivery = await dispatchToSubscriptions(db, student.userId, subs, {
-      title: 'ALI RAJA • Test Study Alert ✓',
-      body: 'Ali, background study reminders iPad par kaam kar rahe hain! Tap karke app open karo.',
-      tag: 'aliraja-test',
-      renotify: true,
-      url: './'
-    }, vapid);
-    return sendJson(res, 200, { ok: true, ...delivery });
-  }
 
-  return sendError(res, 400, 'Unsupported push action.', 'BAD_ACTION');
+    if (action === 'test') {
+      const student = await resolveStudentUser(db);
+      const subs = Array.isArray(student?.pushSubscriptions) ? student.pushSubscriptions : [];
+      if (subs.length === 0) {
+        return sendError(res, 400, 'No iPad/browser is subscribed yet. Enable Study Alerts on Ali\'s iPad first.', 'NO_SUBSCRIPTIONS');
+      }
+      const vapid = await getOrCreateVapidKeys(db);
+      const delivery = await dispatchToSubscriptions(db, student.userId, subs, {
+        title: 'ALI RAJA • Test Study Alert ✓',
+        body: 'Ali, background study reminders iPad par kaam kar rahe hain! Tap karke app open karo.',
+        tag: 'aliraja-test',
+        renotify: true,
+        url: './'
+      }, vapid);
+      return sendJson(res, 200, { ok: true, ...delivery });
+    }
+
+    return sendError(res, 400, 'Unsupported push action.', 'BAD_ACTION');
+  } catch (err) {
+    console.error('[Push API Error]', err);
+    const safeMsg = err && err.message ? String(err.message).slice(0, 220) : 'Push API failed.';
+    return sendError(res, 500, safeMsg, (err && err.code) || 'INTERNAL_ERROR');
+  }
+};
+
+module.exports._internals = {
+  requireSession,
+  runTimetablePushCheck
 };

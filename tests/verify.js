@@ -70,6 +70,7 @@ const {
   getAlertStage,
   buildReminderMessage
 } = require('../lib/timetable');
+const pushHandler = require('../api/push');
 
 async function run() {
   console.log('1. Verifying Master Syllabus (10 sections, 110 learning units) & Question Bank...');
@@ -451,6 +452,31 @@ async function run() {
   const stage1Msg = buildReminderMessage(mathBlock, mathCh, 1);
   assert(stage0Msg.body.includes('open kar lo'));
   assert(stage1Msg.title.includes('Kar lo bhai!'));
+
+  assert.strictEqual(typeof pushHandler, 'function');
+  assert.strictEqual(typeof pushHandler._internals.runTimetablePushCheck, 'function');
+  const mockRes = {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(k, v) { this.headers[k] = v; },
+    end(txt) { this.body = JSON.parse(txt); }
+  };
+  const unauthRes = await pushHandler._internals.requireSession({ headers: {} }, mockRes, {});
+  assert.strictEqual(unauthRes, null);
+  assert.strictEqual(mockRes.statusCode, 401);
+
+  const mockPushDb = {
+    collection: (name) => {
+      if (name === 'users') {
+        return { findOne: async () => ({ userId: 'stu1', role: 'student', pushSubscriptions: [] }) };
+      }
+      return { findOne: async () => null };
+    }
+  };
+  const tickRes = await pushHandler._internals.runTimetablePushCheck(mockPushDb, new Date('2026-12-16T07:35:00Z'));
+  assert.strictEqual(tickRes.ok, true);
+  assert.strictEqual(tickRes.skipped, 'no_subscriptions');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {
