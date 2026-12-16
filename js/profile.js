@@ -111,6 +111,7 @@
         <div class="row-wrap" style="gap:8px;">
           <button type="button" class="btn btn-secondary btn-sm" id="prof-voice-toggle">🔊 Voice Alerts: ON</button>
           <button type="button" class="btn btn-primary btn-sm" id="prof-push-toggle">Enable iPad Background Alerts</button>
+          <button type="button" class="btn btn-sky btn-sm" id="prof-wakeup-test">⏰ Test 8 AM Wake-Up</button>
           <button type="button" class="btn btn-sky btn-sm" id="prof-alert-test" ${!navigator.onLine ? 'disabled' : ''}>Test Voice &amp; Alert</button>
         </div>
       </div>
@@ -211,6 +212,10 @@
           pushBtn.disabled = false;
           await refreshPushUI();
         }
+      });
+
+      container.querySelector('#prof-wakeup-test')?.addEventListener('click', () => {
+        global.ARSchedule.triggerTestWakeupAlert();
       });
 
       testBtn?.addEventListener('click', async () => {

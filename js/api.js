@@ -96,6 +96,7 @@
     subscribePush: (subscription) => request('/api/push?action=subscribe', { method: 'POST', body: { subscription } }),
     unsubscribePush: (endpoint) => request('/api/push?action=unsubscribe', { method: 'POST', body: { endpoint } }),
     sendTestPush: () => request('/api/push?action=test', { method: 'POST', body: {} }),
+    acknowledgeWakeup: () => request('/api/push?action=wakeupAck', { method: 'POST', body: {} }),
     triggerPushTick: () => request('/api/push?action=tick', { method: 'POST', body: {} })
   };
 })(window);

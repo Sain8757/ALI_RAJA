@@ -478,6 +478,15 @@ async function run() {
   const gateMsg = buildReminderMessage(gateBlock, null, 0, { dailyDoneCount: 2, pendingLabels: ['Science', 'SST'] });
   assert(gateMsg.body.includes('2/4') && gateMsg.body.includes('Science, SST'));
 
+  const istWakeup = getIstDateParts(new Date('2026-12-16T02:35:00Z')); // 08:05 IST (Daily Wake-Up)
+  const wakeupBlock = getCurrentScheduleBlock(istWakeup);
+  assert.strictEqual(wakeupBlock && wakeupBlock.id, 'wakeup');
+  assert.strictEqual(getAlertStage(wakeupBlock, istWakeup.minuteOfDay, 5), 1);
+  const wakeMsg0 = buildReminderMessage(wakeupBlock, null, 0);
+  const wakeMsg1 = buildReminderMessage(wakeupBlock, null, 1);
+  assert(wakeMsg0.title.includes('Uth Jaao'));
+  assert(wakeMsg1.body.includes('Uth Gaya'));
+
   assert.strictEqual(typeof pushHandler, 'function');
   assert.strictEqual(typeof pushHandler._internals.runTimetablePushCheck, 'function');
   const mockRes = {

@@ -133,7 +133,7 @@ async function runTimetablePushCheck(db, now = new Date()) {
     return { ok: true, skipped: 'non_study_slot', slot: block ? block.id : null, istTime: `${ist.hour}:${ist.minute}` };
   }
 
-  const stage = getAlertStage(block, ist.minuteOfDay, 10);
+  const stage = getAlertStage(block, ist.minuteOfDay, block.kind === 'wakeup' ? 5 : 10);
   if (stage < 0) {
     return { ok: true, skipped: 'before_slot', slot: block.id };
   }
@@ -145,7 +145,17 @@ async function runTimetablePushCheck(db, now = new Date()) {
     return { ok: true, skipped: 'no_subscriptions', slot: block.id };
   }
 
-  const mission = await resolveTodayLockedMission(db, student.userId, ist);
+  if (block.kind === 'wakeup') {
+    const ackDoc = await db.collection('studentProgress').findOne({
+      userId: student.userId,
+      recordKey: `wakeupAck:${ist.dateKey}`
+    });
+    if (ackDoc && ackDoc.value && ackDoc.value.acknowledgedAt) {
+      return { ok: true, skipped: 'already_woke_up', slot: block.id };
+    }
+  }
+
+  const mission = block.kind === 'wakeup' ? {} : await resolveTodayLockedMission(db, student.userId, ist);
   const slotStartMs = ist.slotStartUtcMs(block.start);
 
   // Respect active work: if Ali visited ANY incomplete chapter in the last 12 minutes, do not interrupt mid-study!
@@ -169,7 +179,9 @@ async function runTimetablePushCheck(db, now = new Date()) {
   let dailyDoneCount = 0;
   let pendingLabels = [];
 
-  if (block.kind === 'chapter' && block.chapterGroup) {
+  if (block.kind === 'wakeup') {
+    targetChapter = null;
+  } else if (block.kind === 'chapter' && block.chapterGroup) {
     const entry = mission[block.chapterGroup];
     if (entry) {
       targetChapter = entry.chapter;
@@ -357,6 +369,28 @@ module.exports = async function handler(req, res) {
         ok: true,
         subscribedDevices: Array.isArray(refreshed?.pushSubscriptions) ? refreshed.pushSubscriptions.length : 0
       });
+    }
+
+    if (action === 'wakeupAck') {
+      const student = await resolveStudentUser(db);
+      if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
+      const ist = getIstDateParts(new Date());
+      const ackKey = `wakeupAck:${ist.dateKey}`;
+      const acknowledgedAt = Date.now();
+      await db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: ackKey },
+        {
+          $set: {
+            userId: student.userId,
+            recordKey: ackKey,
+            recordType: 'wakeup_ack',
+            value: { acknowledgedAt, dateKey: ist.dateKey },
+            updatedAt: new Date()
+          }
+        },
+        { upsert: true }
+      );
+      return sendJson(res, 200, { ok: true, dateKey: ist.dateKey, acknowledgedAt });
     }
 
     if (action === 'test') {

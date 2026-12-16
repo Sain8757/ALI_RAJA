@@ -7,10 +7,14 @@
 
   const SEEN_KEY = 'dailyTimetableSeen';
   const NAG_KEY = 'dailyTimetableNag';
+  const WAKEUP_ACK_KEY = 'dailyWakeupAck';
+  const TEMP_TEST_SEEN_KEY = 'tempAlertVerified_2026_12_16';
   const MISSION_LOCK_KEY = 'dailyMissionLock';
   const ALERT_PREFS_KEY = 'studentAlertPrefs';
   const REPEAT_NAG_MS = 5 * 60 * 1000;
+  const REPEAT_WAKEUP_MS = 2 * 60 * 1000;
   const MAX_NAG_STAGE = 5;
+  const MAX_WAKEUP_STAGE = 30;
   let userGestureSeen = false;
 
   const SYLLABUS_TRACKS = [
@@ -20,7 +24,17 @@
     { key: 'english', label: 'English', subjectIds: ['english-grammar', 'supplementary'] }
   ];
 
+  const WAKEUP_BLOCK = {
+    id: 'wakeup',
+    start: '08:00',
+    end: '09:30',
+    title: 'Morning Wake-Up & Class Prep',
+    kind: 'wakeup',
+    detail: 'Subah 8:00 baj gaye — class time ho gaya hai! Uth jaao Ali!'
+  };
+
   const WEEKDAY_BLOCKS = [
+    WAKEUP_BLOCK,
     { id: 'class', start: '09:30', end: '12:30', title: 'Class', kind: 'class', detail: 'Your morning class is scheduled now.' },
     { id: 'lunch', start: '12:30', end: '13:15', title: 'Lunch, rest & freshen up', kind: 'break' },
     { id: 'math', start: '13:15', end: '14:45', title: 'Maths (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Notes (15m) + Daily MCQ (40m) + Chapter Test (15m) + Revision & Vocab (20m).' },
@@ -34,6 +48,7 @@
   ];
 
   const SUNDAY_BLOCKS = [
+    WAKEUP_BLOCK,
     { id: 'weekly-test', start: '13:00', end: '15:00', title: 'Weekly test', kind: 'route', route: 'tests', detail: 'Start your weekly practice test.' },
     { id: 'answer-check', start: '15:00', end: '16:00', title: 'Check answers', kind: 'route', route: 'performance', detail: 'Review your latest answers and scores.' },
     { id: 'weak-revision', start: '16:00', end: '18:00', title: 'Weak-topic & backlog catch-up', kind: 'route', route: 'mistakes', detail: 'Review mistakes and complete any pending chapters.' },
@@ -409,10 +424,11 @@
     const esc = global.ARAnalytics.escapeHtml;
     return blocks.map((b) => {
       const isNow = b.id === currentBlockId;
-      const isBreak = b.kind === 'break' || b.kind === 'class';
-      let badgeText = b.kind === 'break' ? 'Break' : (b.kind === 'class' ? 'School / Class' : 'Study');
+      const isBreak = b.kind === 'break' || b.kind === 'class' || b.kind === 'wakeup';
+      let badgeText = b.kind === 'break' ? 'Break' : (b.kind === 'class' ? 'School / Class' : (b.kind === 'wakeup' ? 'Wake-Up Alarm' : 'Study'));
       if (b.kind === 'mcq') badgeText = 'Timed MCQ';
       if (b.kind === 'revision') badgeText = 'Revision';
+      if (b.kind === 'day-review') badgeText = '4/4 Gate';
       if (b.kind === 'route') badgeText = 'Weekly Task';
       return `
         <div class="tt-row ${isNow ? 'is-now' : ''} ${b.kind === 'break' ? 'is-break' : ''}">
@@ -457,6 +473,7 @@
             Checking Voice &amp; iPad alert status...
           </div>
           <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-sky btn-sm" id="tt-wakeup-test">⏰ Test Wake-Up</button>
             <button type="button" class="btn btn-secondary btn-sm" id="tt-voice-toggle">Voice: ON</button>
             <button type="button" class="btn btn-primary btn-sm" id="tt-push-btn">Enable iPad Alerts</button>
           </div>
@@ -516,6 +533,11 @@
       const statusEl = body.querySelector('#tt-alert-status');
       const voiceBtn = body.querySelector('#tt-voice-toggle');
       const pushBtn = body.querySelector('#tt-push-btn');
+      const wakeupTestBtn = body.querySelector('#tt-wakeup-test');
+      wakeupTestBtn?.addEventListener('click', () => {
+        global.ARApp.closeDialog();
+        triggerTestWakeupAlert();
+      });
       const prefs = await getAlertPrefs();
       if (voiceBtn) {
         voiceBtn.textContent = prefs.voiceEnabled ? '🔊 Voice: ON' : '🔇 Voice: OFF';
@@ -611,6 +633,99 @@
         });
       });
     }).catch(() => {});
+  }
+
+  function playWakeupChime() {
+    try {
+      const Ctx = global.AudioContext || global.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const startAt = ctx.currentTime + idx * 0.16;
+        gain.gain.setValueAtTime(0.001, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.18, startAt + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(startAt);
+        osc.stop(startAt + 0.36);
+      });
+    } catch (_err) {}
+  }
+
+  async function showWakeupModal({ stage = 0, isTempDemo = false, dateKey = '' } = {}) {
+    const title = isTempDemo
+      ? '🔔 Temporary Test Alert — System Working ✓'
+      : (stage > 0 ? `⏰ Ali Uth Jaao! (Reminder #${stage + 1})` : '⏰ Good Morning Ali! Uth Jaao!');
+    const voiceLine = isTempDemo
+      ? 'Assalamu Alaikum Ali! Ye temporary test alert hai. Aapka subah 8 baje wala wake-up alarm aur timetable reminder bilkul sahi kaam kar raha hai!'
+      : (stage <= 0
+        ? 'Good morning Ali! Subah ke 8 baj gaye hain, class ka time ho gaya hai. Ali uth jaao, jaldi taiyar ho jaao!'
+        : 'Ali uth jaao bhai! Class ka time ho gaya hai, jab tak uthoge nahi main yaad dilata rahunga. Uth jaao!');
+
+    const bodyHtml = isTempDemo
+      ? `
+        <div class="notice-banner is-success" style="margin-bottom:10px;">
+          <div><strong>Live Verification Alert:</strong> Aapki AR app par Wake-Up Alarm + Hindi Voice + Timetable Alerts active hain!</div>
+        </div>
+        <p>Roj subah <strong>8:00 AM</strong> par app isi tarah bolkar uthayegi jab tak Ali <strong>&ldquo;Haan, Main Uth Gaya ✓&rdquo;</strong> na dabaye.</p>
+      `
+      : `
+        <div class="notice-banner is-warning" style="margin-bottom:10px;">
+          <div><strong>Class Time Ho Gaya Hai!</strong> Jab tak aap <strong>&ldquo;Haan, Main Uth Gaya ✓&rdquo;</strong> nahi dabayenge, har 2 minute mein alarm dobara bajega.</div>
+        </div>
+        <p class="schedule-slot-time">08:00 AM &ndash; 09:30 AM &bull; Morning Wake-Up &amp; Class Prep</p>
+        <p>Good morning Ali! Jaldi uth jaao, fresh ho jaao aur 9:30 AM class ke liye ready ho jaao.</p>
+      `;
+
+    const ackLabel = isTempDemo ? 'Test OK / Samajh Gaya ✓' : 'Haan, Main Uth Gaya ✓';
+    const buttons = [];
+    if (!isTempDemo) {
+      buttons.push({ label: '2 min baad dobara bolna', className: 'btn btn-secondary', close: true });
+    }
+    buttons.push({ label: '🔊 Bol ke Sunao', className: 'btn btn-sky', id: 'wakeup-speak-btn' });
+    buttons.push({ label: ackLabel, className: 'btn btn-primary', id: 'wakeup-ack-btn' });
+
+    global.ARApp.openCustomDialog(title, bodyHtml, buttons);
+
+    playWakeupChime();
+    const prefs = await getAlertPrefs();
+    if (prefs.voiceEnabled) {
+      speakScheduleLine(voiceLine);
+    }
+    if (document.hidden) {
+      maybeShowLocalNotification(title, voiceLine, './');
+    }
+
+    document.getElementById('wakeup-speak-btn')?.addEventListener('click', () => {
+      userGestureSeen = true;
+      playWakeupChime();
+      speakScheduleLine(voiceLine);
+    });
+    document.getElementById('wakeup-ack-btn')?.addEventListener('click', async () => {
+      userGestureSeen = true;
+      if (global.ARSpeech) global.ARSpeech.stop();
+      global.ARApp.closeDialog();
+      if (!isTempDemo && dateKey) {
+        await global.ARStorage.setKV(WAKEUP_ACK_KEY, { dateKey, acknowledgedAt: Date.now() });
+        if (navigator.onLine && global.ARApi?.acknowledgeWakeup) {
+          global.ARApi.acknowledgeWakeup().catch(() => {});
+        }
+        global.ARApp.showToast('Good morning Ali! Have a great study day!', 'success');
+      } else {
+        global.ARApp.showToast('Temporary alert test verified ✓', 'success');
+      }
+    });
+  }
+
+  async function triggerTestWakeupAlert() {
+    userGestureSeen = true;
+    await showWakeupModal({ stage: 0, isTempDemo: false, dateKey: '' });
   }
 
   async function showSlot(block, subjects, now, opts = {}) {
@@ -759,9 +874,38 @@
       if (activeExam && activeExam.questions && activeExam.questions.length > 0) return;
 
       const now = new Date();
+      const dateKey = global.ARStorage.todayKey(now);
+
+      // One-time temporary live test popup on 2026-12-16 before 07:55 AM so user can verify alerts immediately
+      if (dateKey === '2026-12-16' && now.getHours() < 8) {
+        const tempSeen = await global.ARStorage.getKV(TEMP_TEST_SEEN_KEY, false);
+        if (!tempSeen) {
+          await global.ARStorage.setKV(TEMP_TEST_SEEN_KEY, true);
+          await showWakeupModal({ stage: 0, isTempDemo: true, dateKey });
+          return;
+        }
+      }
+
       const block = getCurrentBlock(now);
       if (!block) return;
-      const dateKey = global.ARStorage.todayKey(now);
+
+      if (block.kind === 'wakeup') {
+        const ack = await global.ARStorage.getKV(WAKEUP_ACK_KEY, {});
+        if (ack && ack.dateKey === dateKey && ack.acknowledgedAt) return;
+        const nagState = await getNagState(dateKey);
+        const entry = nagState.slots[block.id] || null;
+        if (!entry) {
+          await recordSlotNag(dateKey, block.id, 0);
+          await showWakeupModal({ stage: 0, isTempDemo: false, dateKey });
+          return;
+        }
+        const nextStage = (Number(entry.stage) || 0) + 1;
+        if (nextStage <= MAX_WAKEUP_STAGE && (Date.now() - (Number(entry.lastAlertAt) || 0)) >= REPEAT_WAKEUP_MS) {
+          await recordSlotNag(dateKey, block.id, nextStage);
+          await showWakeupModal({ stage: nextStage, isTempDemo: false, dateKey });
+        }
+        return;
+      }
 
       if (block.kind === 'break' || block.kind === 'class') {
         const seen = await global.ARStorage.getKV(SEEN_KEY, {});
@@ -846,6 +990,7 @@
     getPushAlertState,
     enablePushAlerts,
     disablePushAlerts,
-    speakScheduleLine
+    speakScheduleLine,
+    triggerTestWakeupAlert
   };
 })(window);
