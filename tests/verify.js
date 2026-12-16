@@ -55,7 +55,8 @@ const {
   generatePyqPaperMcqs,
   pcmToWavBuffer,
   getGeminiTtsModelChain,
-  buildTtsCacheId
+  buildTtsCacheId,
+  explainPdfPage
 } = require('../lib/gemini');
 const {
   parseCompactViews,
@@ -164,9 +165,24 @@ async function run() {
     assert(check.valid, `Invalid seed question ${q.id}: ${check.errors.join(', ')}`);
   }
 
-  const flags = sanitizeSectionFlags({ aiNotesDone: true, vocabDone: false, unknownField: 'hack' });
+  const flags = sanitizeSectionFlags({
+    aiNotesDone: true,
+    vocabDone: false,
+    watchedVideos: { dQw4w9WgXcQ: true, bad: 'yes' },
+    videoNotes: { dQw4w9WgXcQ: [{ time: '02:15', note: 'Key point', createdAt: 1700000000 }] },
+    revisionCount: 2,
+    lastRevisedAt: 1700000000000,
+    nextRevisionAt: 1700259200000,
+    unknownField: 'hack'
+  });
   assert.strictEqual(flags.aiNotesDone, true);
   assert.strictEqual(flags.vocabDone, false);
+  assert.deepStrictEqual(flags.watchedVideos, { dQw4w9WgXcQ: true });
+  assert.strictEqual(flags.videoNotes.dQw4w9WgXcQ.length, 1);
+  assert.strictEqual(flags.videoNotes.dQw4w9WgXcQ[0].time, '02:15');
+  assert.strictEqual(flags.revisionCount, 2);
+  assert.strictEqual(flags.lastRevisedAt, 1700000000000);
+  assert.strictEqual(flags.nextRevisionAt, 1700259200000);
   assert.strictEqual(flags.unknownField, undefined);
 
   console.log('5. Verifying exam distribution, frozen grading, and negative marking...');
@@ -589,6 +605,15 @@ async function run() {
   for (const q of autoQs) {
     assert.strictEqual(validateQuestionInput(q, validSubs, validChs).valid, true);
   }
+
+  assert.strictEqual(typeof explainPdfPage, 'function');
+  let emptyPageRejected = false;
+  try {
+    await explainPdfPage({ db: {}, userId: 'u1', chapter: { title: 'Test' }, pageNumber: 1, pageText: 'hi' });
+  } catch (err) {
+    emptyPageRejected = Boolean(err && /text/i.test(err.message));
+  }
+  assert.strictEqual(emptyPageRejected, true, 'Expected explainPdfPage to reject short/empty page text');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

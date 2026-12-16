@@ -12,6 +12,7 @@ const {
   lookupDictionaryWord,
   generateMistakeRemediation,
   askStudyBuddy,
+  explainPdfPage,
   buildTtsCacheId,
   generateTtsAudio
 } = require('../lib/gemini');
@@ -236,6 +237,19 @@ module.exports = withAuth(async function handler(req, res) {
       mistakeContext: body.mistakeContext || null
     });
     return sendJson(res, 200, { ok: true, reply: reply.text, model: reply.model });
+  }
+
+  if (action === 'explain_pdf_page') {
+    const explanation = await explainPdfPage({
+      db,
+      userId: user.userId,
+      role: user.role,
+      section,
+      chapter,
+      pageNumber: Number(body.pageNumber) || 1,
+      pageText: String(body.pageText || '')
+    });
+    return sendJson(res, 200, { ok: true, explanation });
   }
 
   if (action === 'tts') {

@@ -356,13 +356,13 @@
     });
 
     if (activeTab === 'video') {
-      renderChapterVideoTab(panel, container, section, chapter);
+      renderChapterVideoTab(panel, container, section, chapter, chState);
     } else if (activeTab === 'notes') {
       renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions());
     } else if (activeTab === 'daily_mcq') {
       renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation);
     } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory);
+      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes);
     } else if (activeTab === 'revision') {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
     } else if (activeTab === 'ncert') {
@@ -619,7 +619,7 @@
     }
   }
 
-  function renderChapterVideoTab(panel, rootContainer, section, chapter) {
+  function renderChapterVideoTab(panel, rootContainer, section, chapter, chState = {}) {
     const esc = global.ARAnalytics.escapeHtml;
     const videos = Array.isArray(chapter.youtubeVideos)
       ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3)
@@ -643,10 +643,15 @@
     }
 
     let selectedIdx = 0;
+    const watchedMap = { ...(chState.watchedVideos || {}) };
+    const videoNotesMap = { ...(chState.videoNotes || {}) };
 
     function drawPlayer(autoplay = false) {
       const current = videos[selectedIdx] || videos[0];
       const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(current.videoId)}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${autoplay ? '&autoplay=1' : ''}`;
+      const isWatched = Boolean(watchedMap[current.videoId]);
+      const curNotes = Array.isArray(videoNotesMap[current.videoId]) ? videoNotesMap[current.videoId] : [];
+      const watchedTotal = videos.filter((v) => watchedMap[v.videoId]).length;
 
       panel.innerHTML = `
         <div class="stack">
@@ -683,29 +688,57 @@
                       <span class="yt-channel-avatar">AR</span>
                       <div>
                         <div class="yt-channel-name">${esc(section.shortName || section.name)} • ${esc(chapter.title)}</div>
-                        <div class="small-note">Video ${selectedIdx + 1} of ${videos.length} • Plays inside ALI RAJA (YouTube locked)</div>
+                        <div class="small-note">Video ${selectedIdx + 1} of ${videos.length} (${watchedTotal}/${videos.length} Watched) • Plays inside ALI RAJA</div>
                       </div>
                     </div>
                   </div>
-                  <span class="badge badge-sky">In-App Player</span>
+                  <div class="row-wrap" style="gap:6px;">
+                    <button type="button" class="btn ${isWatched ? 'btn-success' : 'btn-primary'} btn-sm" id="cv-mark-watched">
+                      ${isWatched ? '✓ Watched' : 'Mark Watched ✓'}
+                    </button>
+                    ${videos.length > 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="cv-next-vid">Next Video &rarr;</button>` : ''}
+                    <button type="button" class="btn btn-sky btn-sm" id="cv-ask-ai" ${!navigator.onLine ? 'disabled' : ''}>Ask AI Doubt</button>
+                  </div>
                 </div>
+              </div>
+
+              <div class="card card-compact card-sky">
+                <strong style="color:var(--navy-900);display:block;margin-bottom:6px;">Timestamp Video Notes</strong>
+                <form id="cv-note-form" class="row-wrap" style="gap:8px;margin-bottom:${curNotes.length > 0 ? '10px' : '0'};">
+                  <input id="cv-note-time" type="text" class="input" style="max-width:105px;" maxlength="15" placeholder="12:30">
+                  <input id="cv-note-text" type="text" class="input" style="flex:1;min-width:180px;" maxlength="280" placeholder="Write key formula or point from this timestamp..." required>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Note</button>
+                </form>
+                ${curNotes.length > 0 ? `
+                  <div class="stack" style="gap:6px;">
+                    ${curNotes.map((n, nIdx) => `
+                      <div class="row-wrap" style="justify-content:space-between;gap:8px;padding:6px 8px;background:var(--white);border-radius:6px;border:1px solid var(--border-light);">
+                        <div class="small-note" style="margin:0;">
+                          ${n.time ? `<span class="badge badge-navy" style="margin-right:6px;">${esc(n.time)}</span>` : ''}
+                          <span>${esc(n.note)}</span>
+                        </div>
+                        <button type="button" class="btn btn-ghost btn-sm" data-cv-del-note="${nIdx}" aria-label="Delete video note">&times;</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
               </div>
             </div>
 
             <aside class="yt-playlist-panel card card-compact" aria-label="Chapter Video Playlist">
               <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
                 <strong style="color:var(--navy-900);">Chapter Videos</strong>
-                <span class="badge badge-navy">${videos.length} / 3</span>
+                <span class="badge badge-navy">${watchedTotal}/${videos.length} Watched</span>
               </div>
               <div class="yt-playlist-list">
                 ${videos.map((vid, idx) => `
                   <button type="button" class="yt-playlist-item ${idx === selectedIdx ? 'is-active' : ''}" data-yt-idx="${idx}">
                     <div class="yt-thumb-wrap">
                       <img src="https://i.ytimg.com/vi/${encodeURIComponent(vid.videoId)}/hqdefault.jpg" alt="" loading="lazy">
-                      <span class="yt-thumb-badge">${idx === selectedIdx ? 'Playing' : `#${idx + 1}`}</span>
+                      <span class="yt-thumb-badge">${idx === selectedIdx ? 'Playing' : (watchedMap[vid.videoId] ? '✓' : `#${idx + 1}`)}</span>
                     </div>
                     <div class="yt-item-info">
-                      <div class="yt-item-title">${esc(vid.title || `Chapter Video ${idx + 1}`)}</div>
+                      <div class="yt-item-title">${watchedMap[vid.videoId] ? '✓ ' : ''}${esc(vid.title || `Chapter Video ${idx + 1}`)}</div>
                       <div class="yt-item-sub">${esc(chapter.title)}</div>
                     </div>
                   </button>
@@ -723,6 +756,50 @@
             selectedIdx = nextIdx;
             drawPlayer(true);
           }
+        });
+      });
+
+      panel.querySelector('#cv-mark-watched')?.addEventListener('click', async () => {
+        watchedMap[current.videoId] = !watchedMap[current.videoId];
+        chState.watchedVideos = watchedMap;
+        await global.ARStorage.saveChapterState(chapter.id, { watchedVideos: watchedMap });
+        global.ARApp.showToast(watchedMap[current.videoId] ? 'Video marked as watched ✓' : 'Unmarked watched.', 'success');
+        drawPlayer(false);
+      });
+
+      panel.querySelector('#cv-next-vid')?.addEventListener('click', () => {
+        selectedIdx = (selectedIdx + 1) % videos.length;
+        drawPlayer(true);
+      });
+
+      panel.querySelector('#cv-ask-ai')?.addEventListener('click', () => {
+        global.ARStudyBuddy?.openStudyBuddy({
+          chapter,
+          initialPrompt: `Explain the key concepts of "${current.title || chapter.title}" in simple Hindi with 1 example.`
+        });
+      });
+
+      panel.querySelector('#cv-note-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const tVal = panel.querySelector('#cv-note-time')?.value.trim() || '';
+        const nVal = panel.querySelector('#cv-note-text')?.value.trim() || '';
+        if (!nVal) return;
+        const nextList = [...(videoNotesMap[current.videoId] || []), { time: tVal, note: nVal, createdAt: Date.now() }];
+        videoNotesMap[current.videoId] = nextList.slice(-30);
+        chState.videoNotes = videoNotesMap;
+        await global.ARStorage.saveChapterState(chapter.id, { videoNotes: videoNotesMap });
+        global.ARApp.showToast('Video timestamp note saved!', 'success');
+        drawPlayer(false);
+      });
+
+      panel.querySelectorAll('[data-cv-del-note]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const idx = Number(btn.getAttribute('data-cv-del-note'));
+          const nextList = (videoNotesMap[current.videoId] || []).filter((_, i) => i !== idx);
+          videoNotesMap[current.videoId] = nextList;
+          chState.videoNotes = videoNotesMap;
+          await global.ARStorage.saveChapterState(chapter.id, { videoNotes: videoNotesMap });
+          drawPlayer(false);
         });
       });
     }
@@ -894,6 +971,9 @@
               <button type="button" class="btn btn-sky btn-sm" id="cp-flashcards-btn">
                 🃏 Flashcards
               </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="cp-print-notes" title="Print Cheat Sheet">
+                🖨 Cheat Sheet
+              </button>
               <button type="button" class="btn btn-subtle btn-sm" id="cp-listen-en" title="Listen English notes">
                 🔊 Listen English
               </button>
@@ -962,7 +1042,10 @@
               <h3 style="margin:0 0 8px;color:var(--navy-900);">Important Definitions</h3>
               <div class="stack" style="gap:8px;">
                 ${c.importantDefinitions.map((d) => `
-                  <div class="card card-compact"><strong>${esc(d.term)}:</strong> ${linkify(d.definition)}</div>
+                  <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div><strong>${esc(d.term)}:</strong> ${linkify(d.definition)}</div>
+                    <button type="button" class="btn btn-subtle btn-sm" data-ask-concept="${esc(`Explain "${d.term}" (${d.definition}) simply in Hindi with 1 Class 8 example.`)}" ${!navigator.onLine ? 'disabled' : ''}>Ask AI</button>
+                  </div>
                 `).join('')}
               </div>
             </div>
@@ -973,9 +1056,12 @@
               <h3 style="margin:0 0 8px;color:var(--navy-900);">Formulas &amp; Rules</h3>
               <div class="stack" style="gap:8px;">
                 ${c.formulas.map((f) => `
-                  <div class="card card-compact">
-                    <strong>${esc(f.name)}:</strong> <code>${esc(f.formula)}</code>
-                    <div class="small-note" style="margin-top:4px;">${esc(f.explanation)}</div>
+                  <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div>
+                      <strong>${esc(f.name)}:</strong> <code>${esc(f.formula)}</code>
+                      <div class="small-note" style="margin-top:4px;">${esc(f.explanation)}</div>
+                    </div>
+                    <button type="button" class="btn btn-subtle btn-sm" data-ask-concept="${esc(`Explain formula "${f.name}: ${f.formula}" in easy Hindi with 1 solved Class 8 example.`)}" ${!navigator.onLine ? 'disabled' : ''}>Ask AI</button>
                   </div>
                 `).join('')}
               </div>
@@ -1048,6 +1134,40 @@
 
     panel.querySelector('#cp-flashcards-btn')?.addEventListener('click', () => {
       openChapterFlashcardsModal(chapter, c, glossaryWords);
+    });
+
+    panel.querySelectorAll('[data-ask-concept]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARStudyBuddy?.openStudyBuddy({
+          chapter,
+          initialPrompt: btn.getAttribute('data-ask-concept')
+        });
+      });
+    });
+
+    panel.querySelector('#cp-print-notes')?.addEventListener('click', () => {
+      const defs = (c && Array.isArray(c.importantDefinitions) ? c.importantDefinitions : []);
+      const frms = (c && Array.isArray(c.formulas) ? c.formulas : []);
+      const rev = (c && Array.isArray(c.lastMinuteRevision) ? c.lastMinuteRevision : (chapter.importantConcepts || []));
+      const cheatHtml = `
+        <div class="stack" style="gap:10px;">
+          <p class="small-note" style="margin:0;"><strong>${esc(section.name)}</strong> &bull; ${esc(chapter.title)}</p>
+          ${c && c.shortNotes ? `<div class="card card-compact"><strong>Quick Summary</strong><div class="small-note" style="margin-top:4px;">${esc(c.shortNotes)}</div></div>` : ''}
+          ${frms.length > 0 ? `<div class="card card-compact"><strong>Formulas &amp; Rules</strong><ul class="concept-list" style="margin:6px 0 0;">${frms.map((f) => `<li><strong>${esc(f.name)}:</strong> <code>${esc(f.formula)}</code></li>`).join('')}</ul></div>` : ''}
+          ${defs.length > 0 ? `<div class="card card-compact"><strong>Key Definitions</strong><ul class="concept-list" style="margin:6px 0 0;">${defs.map((d) => `<li><strong>${esc(d.term)}:</strong> ${esc(d.definition)}</li>`).join('')}</ul></div>` : ''}
+          ${rev.length > 0 ? `<div class="card card-compact"><strong>Last-Minute Revision</strong><ul class="concept-list" style="margin:6px 0 0;">${rev.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
+        </div>
+      `;
+      global.ARApp.openCustomDialog(
+        `Cheat Sheet • ${chapter.title}`,
+        cheatHtml,
+        [
+          { label: 'Close', className: 'btn btn-secondary', close: true },
+          { label: '🖨 Print / Save PDF', className: 'btn btn-primary', id: 'cp-print-trigger' }
+        ],
+        { wide: true }
+      );
+      document.getElementById('cp-print-trigger')?.addEventListener('click', () => global.print());
     });
 
     panel.querySelector('#cp-toggle-notes').addEventListener('click', async () => {
@@ -1324,10 +1444,12 @@
     });
   }
 
-  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory) {
+  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = []) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const sizeLabels = { 25: '25 Questions (29m 10s)', 50: '50 Questions (58m 20s)', 100: '100 Questions (116m 40s)' };
+    const weakTopics = [...new Set(chMistakes.map((m) => String(m.topic || '').trim()).filter(Boolean))];
+    const weakPoolCount = chQuestions.length + chMistakes.length;
 
     panel.innerHTML = `
       <div class="stack">
@@ -1343,6 +1465,11 @@
           <p class="small-note" style="margin-top:0;">
             Every question is generated from your uploaded <strong>NCERT Book PDF</strong> (Easy + Moderate + Hard mixed, Class 8 standard). 70 seconds per question; option locks once selected.
           </p>
+          ${weakTopics.length > 0 ? `
+            <p class="small-note" style="margin-top:0;color:var(--warning-text);">
+              <strong>Weak Topics Detected (${weakTopics.length}):</strong> ${esc(weakTopics.slice(0, 4).join(', '))}${weakTopics.length > 4 ? '...' : ''}
+            </p>
+          ` : ''}
           ${navigator.onLine ? `
             <label class="row-wrap" style="margin-bottom:12px;font-size:0.86rem;font-weight:600;">
               <input type="checkbox" id="ct-use-gemini" checked>
@@ -1353,6 +1480,9 @@
             <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[25]}</button>
             <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[50]}</button>
             <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[100]}</button>
+            <button type="button" class="btn btn-sky" id="ct-weak-btn" ${weakPoolCount === 0 ? 'disabled' : ''}>
+              ${weakTopics.length > 0 ? 'Practice Weak Topics (15 Qs)' : 'Quick Untimed Drill (15 Qs)'}
+            </button>
           </div>
         </div>
 
@@ -1380,6 +1510,44 @@
         </div>
       </div>
     `;
+
+    panel.querySelector('#ct-weak-btn')?.addEventListener('click', () => {
+      const weakTopicSet = new Set(weakTopics.map((t) => t.toLowerCase()));
+      const targeted = weakTopicSet.size > 0
+        ? chQuestions.filter((q) => weakTopicSet.has(String(q.topic || '').trim().toLowerCase()))
+        : [];
+      const mistakeQs = chMistakes.map((m) => ({
+        id: m.questionId || m.id,
+        subject: m.subject || section.id,
+        chapter: m.chapter || chapter.id,
+        topic: m.topic || chapter.title,
+        difficulty: m.difficulty || 'Moderate',
+        question: m.question,
+        options: m.options || [],
+        correctIndex: Number(m.correctIndex || 0),
+        explanation: m.explanation || '',
+        concept: m.concept || ''
+      })).filter((q) => q.question && q.options.length >= 2);
+      const seen = new Set();
+      const drillPool = [];
+      for (const item of [...targeted, ...mistakeQs, ...chQuestions]) {
+        if (!item || !item.id || seen.has(item.id)) continue;
+        seen.add(item.id);
+        drillPool.push(item);
+        if (drillPool.length >= 15) break;
+      }
+      if (drillPool.length === 0) {
+        global.ARApp.showToast('No saved questions in this chapter yet. Start a 25-Q Test first.', 'warning');
+        return;
+      }
+      startChapterPractice(
+        rootContainer,
+        chapter.id,
+        'Mixed',
+        drillPool,
+        `${chapter.title} — ${weakTopics.length > 0 ? 'Weak Topics Drill' : 'Quick Drill'}`
+      );
+    });
 
     panel.querySelectorAll('[data-ct-report]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1426,12 +1594,24 @@
   function renderRevisionTab(panel, rootContainer, chapter, chStat, chState, chMistakes) {
     const esc = global.ARAnalytics.escapeHtml;
     const pendingMistakes = chMistakes.filter((m) => !m.revised);
+    const revCount = Number(chState?.revisionCount || (chStat.revisionDone ? 1 : 0));
+    const lastRev = Number(chState?.lastRevisedAt || 0);
+    const nextRev = Number(chState?.nextRevisionAt || 0);
+    const isDueNow = nextRev > 0 && Date.now() >= nextRev;
+    const revCycleLabel = revCount >= 3 ? 'Cycle 3+ (7-Day)' : revCount === 2 ? 'Cycle 2 (3-Day)' : revCount === 1 ? 'Cycle 1 (1-Day)' : 'Not Started (1-3-7d)';
 
     panel.innerHTML = `
       <div class="stack">
         <div class="card card-sky">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
-            <h2 class="section-heading" style="margin:0;">5-Section Chapter Completion</h2>
+            <div>
+              <h2 class="section-heading" style="margin:0;">5-Section Chapter Completion</h2>
+              <div class="row-wrap" style="gap:6px;margin-top:6px;">
+                <span class="badge ${isDueNow ? 'badge-warning' : 'badge-navy'}">Spaced Revision: ${esc(revCycleLabel)}</span>
+                ${lastRev > 0 ? `<span class="small-note">Last: ${new Date(lastRev).toLocaleDateString()}</span>` : ''}
+                ${nextRev > 0 ? `<span class="small-note" style="${isDueNow ? 'color:var(--warning-text);font-weight:700;' : ''}">${isDueNow ? 'Due Today!' : `Next: ${new Date(nextRev).toLocaleDateString()}`}</span>` : ''}
+              </div>
+            </div>
             <button type="button" class="btn ${chStat.revisionDone ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-rev">
               ${chStat.revisionDone ? '✓ Revision Complete' : 'Mark Revision Complete'}
             </button>
@@ -1449,7 +1629,10 @@
         <div class="card">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
             <h2 class="section-heading" style="margin:0;">Chapter Mistakes (${pendingMistakes.length} Pending)</h2>
-            <button type="button" class="btn btn-secondary btn-sm" id="cp-open-mistakes">Full Mistake Notebook</button>
+            <div class="row-wrap" style="gap:8px;">
+              ${pendingMistakes.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="cp-retry-ch-mistakes">Retry ${pendingMistakes.length} Wrong Qs</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" id="cp-open-mistakes">Full Mistake Notebook</button>
+            </div>
           </div>
           ${pendingMistakes.length > 0 ? `
             <div class="stack" style="gap:10px;">
@@ -1468,9 +1651,52 @@
 
     panel.querySelector('#cp-toggle-rev').addEventListener('click', async () => {
       const next = !chStat.revisionDone;
-      await global.ARStorage.saveChapterState(chapter.id, { revisionDone: next, revisionMarked: next });
-      global.ARApp.showToast(next ? 'Revision marked complete!' : 'Unmarked.', 'success');
+      const now = Date.now();
+      const nextCount = next ? (revCount + 1) : Math.max(0, revCount - 1);
+      const intervalDays = nextCount <= 1 ? 1 : nextCount === 2 ? 3 : 7;
+      await global.ARStorage.saveChapterState(chapter.id, {
+        revisionDone: next,
+        revisionMarked: next,
+        revisionCount: nextCount,
+        lastRevisedAt: next ? now : lastRev,
+        nextRevisionAt: next ? (now + intervalDays * 86400000) : 0
+      });
+      global.ARApp.showToast(
+        next ? `Revision complete! Next 1-3-7d review in ${intervalDays} day${intervalDays > 1 ? 's' : ''}.` : 'Unmarked.',
+        'success'
+      );
       renderChapterPage(rootContainer, chapter.id, 'revision', { skipRemoteSync: true, forceFullRender: true });
+    });
+
+    panel.querySelector('#cp-retry-ch-mistakes')?.addEventListener('click', () => {
+      const retryQs = pendingMistakes.map((m) => ({
+        id: m.questionId || m.id,
+        subject: m.subject,
+        chapter: m.chapter || chapter.id,
+        topic: m.topic || chapter.title,
+        difficulty: m.difficulty || 'Moderate',
+        question: m.question,
+        options: m.options || [],
+        correctIndex: Number(m.correctIndex || 0),
+        explanation: m.explanation || '',
+        concept: m.concept || ''
+      })).filter((q) => q.question && q.options.length >= 2);
+      if (retryQs.length === 0) return;
+      startChapterPractice(
+        rootContainer,
+        chapter.id,
+        'Mixed',
+        retryQs,
+        `${chapter.title} — Wrong Qs Retry`,
+        async (passed) => {
+          if (passed) {
+            for (const m of pendingMistakes) {
+              await global.ARStorage.updateMistake(m.questionId || m.id, { revised: true });
+            }
+            global.ARApp.showToast('70%+ scored! Chapter mistakes marked revised.', 'success');
+          }
+        }
+      );
     });
 
     panel.querySelector('#cp-open-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
@@ -1868,11 +2094,15 @@
             <div class="row-wrap" style="gap:6px;">
               ${difficultyBadge(q.difficulty)}
               <span class="badge badge-neutral">${esc(q.topic)}</span>
+              <button type="button" class="btn btn-sm btn-sky" id="prac-hint-btn">&#128161; Concept Hint</button>
               <button type="button" class="btn btn-sm btn-secondary" id="prac-roughpad-btn">&#9999;&#65039; Rough Pad</button>
               <button type="button" class="btn btn-sm ${s.bookmarkedIds?.has(q.id) ? 'btn-warning' : 'btn-subtle'}" id="prac-bookmark-btn">
                 ${s.bookmarkedIds?.has(q.id) ? '★ Starred' : '☆ Star'}
               </button>
             </div>
+          </div>
+          <div id="prac-hint-box" class="notice-banner is-info hidden" style="margin-bottom:14px;">
+            <div><strong>Concept Hint:</strong> ${esc(q.concept || `Focus on the core Class 8 NCERT concept behind "${q.topic || 'this topic'}".`)}</div>
           </div>
           <div id="prac-roughpad-wrap" class="hidden" style="margin-bottom:14px;"></div>
 
@@ -1923,6 +2153,10 @@
     const finishFn = () => { s.submitted = true; renderPracticeQuestion(container); };
     container.querySelector('#prac-submit-btn').addEventListener('click', finishFn);
     container.querySelector('#prac-finish-btn')?.addEventListener('click', finishFn);
+
+    container.querySelector('#prac-hint-btn')?.addEventListener('click', () => {
+      container.querySelector('#prac-hint-box')?.classList.toggle('hidden');
+    });
 
     let pracPadInstance = null;
     container.querySelector('#prac-roughpad-btn')?.addEventListener('click', () => {

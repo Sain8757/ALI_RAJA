@@ -105,6 +105,10 @@
       inputEl.value = '';
       sendPrompt('custom', txt);
     });
+
+    if (options.initialPrompt && navigator.onLine) {
+      sendPrompt('custom', String(options.initialPrompt).trim());
+    }
   }
 
   function formatBuddyText(raw) {

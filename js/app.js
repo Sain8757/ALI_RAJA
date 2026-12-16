@@ -867,9 +867,16 @@
             <span class="small-note" style="color:#fff;font-weight:700;min-width:44px;text-align:center;" data-pdf-zoom-lbl>100%</span>
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom="0.2" aria-label="Zoom in">+</button>
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-bm-toggle title="Bookmark current page">☆ Bookmark</button>
+            <button type="button" class="btn btn-primary btn-sm" data-pdf-explain title="Explain current page with AI">&#10024; Explain Page</button>
             <button type="button" class="btn btn-sky btn-sm" data-pdf-full>Fullscreen</button>
             ${blobUrl ? `<button type="button" class="btn btn-ghost btn-sm" style="color:#e2e8f0;border-color:rgba(255,255,255,0.28);" data-pdf-tab>New Tab</button>` : ''}
           </div>
+        </div>
+        <div class="row-wrap" style="gap:6px;align-items:center;padding:6px 10px;background:#1e293b;border-bottom:1px solid rgba(255,255,255,0.12);" data-pdf-search-bar>
+          <input type="search" class="input" data-pdf-search-input placeholder="Search inside PDF pages..." style="flex:1;min-width:140px;height:32px;font-size:0.84rem;background:#0f172a;color:#fff;border-color:rgba(255,255,255,0.22);">
+          <button type="button" class="btn btn-secondary btn-sm" data-pdf-search-btn>Search</button>
+          <button type="button" class="btn btn-subtle btn-sm hidden" data-pdf-search-next>Next Match &rarr;</button>
+          <span class="small-note" style="color:#cbd5e1;" data-pdf-search-status></span>
         </div>
         <div class="pdf-bookmark-bar hidden" data-pdf-bm-bar></div>
         <div class="pdf-scroll-stage" data-pdf-stage>
@@ -885,6 +892,11 @@
     const nextBtn = shell.querySelector('[data-pdf-next]');
     const zoomLbl = shell.querySelector('[data-pdf-zoom-lbl]');
     const bmToggleBtn = shell.querySelector('[data-pdf-bm-toggle]');
+    const explainBtn = shell.querySelector('[data-pdf-explain]');
+    const searchInput = shell.querySelector('[data-pdf-search-input]');
+    const searchBtn = shell.querySelector('[data-pdf-search-btn]');
+    const searchNextBtn = shell.querySelector('[data-pdf-search-next]');
+    const searchStatus = shell.querySelector('[data-pdf-search-status]');
     const bmBar = shell.querySelector('[data-pdf-bm-bar]');
     const fullBtn = shell.querySelector('[data-pdf-full]');
     const tabBtn = shell.querySelector('[data-pdf-tab]');
@@ -1123,6 +1135,132 @@
           if (zoomLbl) zoomLbl.textContent = `${Math.round(zoomFactor * 100)}%`;
           queueAllVisibleRenders(true);
         });
+      });
+
+      const pageTextCache = new Map();
+      const explainCache = new Map();
+      async function getPagePlainText(pNum) {
+        if (pageTextCache.has(pNum)) return pageTextCache.get(pNum);
+        const page = await pdfDoc.getPage(pNum);
+        const tc = await page.getTextContent();
+        const text = (tc.items || []).map((it) => String(it.str || '')).join(' ').replace(/\s+/g, ' ').trim();
+        pageTextCache.set(pNum, text);
+        return text;
+      }
+
+      let searchMatches = [];
+      let searchIdx = 0;
+      async function runPdfSearch() {
+        const q = String(searchInput?.value || '').trim().toLowerCase();
+        if (!q) {
+          searchMatches = [];
+          searchNextBtn?.classList.add('hidden');
+          if (searchStatus) searchStatus.textContent = '';
+          return;
+        }
+        if (searchBtn) searchBtn.disabled = true;
+        if (searchStatus) searchStatus.textContent = 'Searching...';
+        try {
+          searchMatches = [];
+          for (let p = 1; p <= totalPages; p++) {
+            const txt = await getPagePlainText(p);
+            if (txt.toLowerCase().includes(q)) searchMatches.push(p);
+          }
+          if (searchMatches.length === 0) {
+            searchNextBtn?.classList.add('hidden');
+            if (searchStatus) searchStatus.textContent = 'No match found';
+          } else {
+            searchIdx = 0;
+            searchNextBtn?.classList.toggle('hidden', searchMatches.length <= 1);
+            if (searchStatus) searchStatus.textContent = `1/${searchMatches.length} (Page ${searchMatches[0]})`;
+            jumpToPage(searchMatches[0]);
+          }
+        } catch (_sErr) {
+          if (searchStatus) searchStatus.textContent = 'Search failed';
+        } finally {
+          if (searchBtn) searchBtn.disabled = false;
+        }
+      }
+
+      searchBtn?.addEventListener('click', runPdfSearch);
+      searchInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runPdfSearch();
+        }
+      });
+      searchNextBtn?.addEventListener('click', () => {
+        if (searchMatches.length === 0) return;
+        searchIdx = (searchIdx + 1) % searchMatches.length;
+        const pageNum = searchMatches[searchIdx];
+        if (searchStatus) searchStatus.textContent = `${searchIdx + 1}/${searchMatches.length} (Page ${pageNum})`;
+        jumpToPage(pageNum);
+      });
+
+      explainBtn?.addEventListener('click', async () => {
+        const targetPage = currentPage;
+        const chapterId = (docKey && docKey.startsWith('chapter:')) ? docKey.slice('chapter:'.length) : '';
+        if (!explainCache.has(targetPage) && !navigator.onLine) {
+          showToast('Connect to internet to get AI explanation of this page.', 'warning');
+          return;
+        }
+        const showExplanation = (exp) => {
+          const dlg = openCustomDialog(
+            `Page ${targetPage} — ${esc(exp.pageTitle || 'AI Summary')}`,
+            `
+              <div class="stack" style="gap:10px;">
+                <div class="row-wrap" style="justify-content:space-between;">
+                  <span class="badge badge-navy">${esc(exp.model || 'Gemini AI')}</span>
+                  ${exp.simpleHindi ? `<button type="button" class="btn btn-sky btn-sm" id="pdf-exp-speak">&#128266; Listen Hindi</button>` : ''}
+                </div>
+                ${exp.simpleEnglish ? `<div><strong>Simple English:</strong><p style="margin:4px 0 0;">${esc(exp.simpleEnglish)}</p></div>` : ''}
+                ${exp.simpleHindi ? `<div class="card card-compact" style="background:var(--sky-50);"><strong>आसान हिन्दी में:</strong><p style="margin:4px 0 0;">${esc(exp.simpleHindi)}</p></div>` : ''}
+                ${Array.isArray(exp.keyPoints) && exp.keyPoints.length > 0 ? `
+                  <div>
+                    <strong>Key Points:</strong>
+                    <ul class="clean-list" style="margin-top:4px;">
+                      ${exp.keyPoints.map((pt) => `<li>${esc(pt)}</li>`).join('')}
+                    </ul>
+                  </div>
+                ` : ''}
+                ${exp.examTip ? `<div class="notice-banner is-info"><div><strong>JMI Exam Tip:</strong> ${esc(exp.examTip)}</div></div>` : ''}
+              </div>
+            `,
+            [{ label: 'Close', className: 'btn btn-secondary', close: true }]
+          );
+          dlg?.querySelector('#pdf-exp-speak')?.addEventListener('click', () => {
+            global.ARSpeech?.speak(exp.simpleHindi, 'hi-IN');
+          });
+        };
+
+        if (explainCache.has(targetPage)) {
+          showExplanation(explainCache.get(targetPage));
+          return;
+        }
+
+        explainBtn.disabled = true;
+        explainBtn.textContent = 'Explaining...';
+        try {
+          const pageText = await getPagePlainText(targetPage);
+          if (pageText.length < 20) {
+            showToast('This page has too little selectable text (likely an image or diagram).', 'warning');
+            return;
+          }
+          const res = await global.ARApi.aiRequest({
+            action: 'explain_pdf_page',
+            chapterId,
+            pageNumber: targetPage,
+            pageText
+          });
+          if (!res || !res.explanation) throw new Error('Empty AI explanation');
+          explainCache.set(targetPage, res.explanation);
+          showExplanation(res.explanation);
+        } catch (err) {
+          showToast(err.message || 'Could not explain this PDF page right now.', 'danger');
+        } finally {
+          explainBtn.disabled = false;
+          explainBtn.innerHTML = '&#10024; Explain Page';
+        }
       });
 
       queueAllVisibleRenders(true);

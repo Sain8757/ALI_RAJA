@@ -19,6 +19,26 @@
   let sectionNameLookup = {};
   let submittingLock = false;
   let questionAdvanceLock = false;
+  let examBookmarkedSet = new Set();
+  let examBookmarkLoaded = false;
+
+  async function hydrateExamBookmarks(container) {
+    if (examBookmarkLoaded || !global.ARStorage?.getBookmarkedQuestionIds) return;
+    try {
+      const ids = await global.ARStorage.getBookmarkedQuestionIds();
+      examBookmarkedSet = new Set(Array.isArray(ids) ? ids : []);
+      examBookmarkLoaded = true;
+      const btn = container?.querySelector('#exam-bookmark-btn');
+      if (btn && activeExam) {
+        const q = activeExam.questions?.[activeExam.currentIndex];
+        if (q) {
+          const isStarred = examBookmarkedSet.has(q.id);
+          btn.className = `btn ${isStarred ? 'btn-warning' : 'btn-subtle'} btn-sm`;
+          btn.textContent = isStarred ? '★ Starred' : '☆ Star';
+        }
+      }
+    } catch (_) { /* keep empty set */ }
+  }
 
   function stopExamTimer() {
     if (examTimer) {
@@ -712,6 +732,7 @@
     ensureCurrentQuestionDeadline();
     global.document.body.classList.add('exam-mode-active');
     renderExamWorkspace(container);
+    hydrateExamBookmarks(container);
 
     if (examTimer) examTimer.stop();
     examTimer = new global.ARTimer.DeadlineTimer({
@@ -755,6 +776,7 @@
     const q = activeExam.questions[idx];
     const selected = activeExam.answers[q.id];
     const isMarked = Boolean(activeExam.markedReview[q.id]);
+    const isStarred = examBookmarkedSet.has(q.id);
 
     const answeredCount = Object.keys(activeExam.answers).length;
     const markedCount = Object.keys(activeExam.markedReview).filter((k) => activeExam.markedReview[k]).length;
@@ -825,6 +847,9 @@
           <div class="question-nav-footer">
             <div class="row-wrap" style="gap:8px;">
               <button type="button" class="btn btn-secondary btn-sm" id="exam-roughpad-toggle">&#9999;&#65039; Rough Pad</button>
+              <button type="button" class="btn ${isStarred ? 'btn-warning' : 'btn-subtle'} btn-sm" id="exam-bookmark-btn">
+                ${isStarred ? '★ Starred' : '☆ Star'}
+              </button>
               <button type="button" class="btn btn-secondary btn-sm" id="exam-mark-btn">
                 ${isMarked ? 'Unmark Review' : 'Mark for Review'}
               </button>
@@ -902,6 +927,16 @@
       recordCurrentQuestionTime();
       await persistExam();
       renderExamWorkspace(container);
+    });
+
+    container.querySelector('#exam-bookmark-btn')?.addEventListener('click', async (e) => {
+      if (!global.ARStorage?.toggleBookmarkedQuestion) return;
+      const nowStarred = await global.ARStorage.toggleBookmarkedQuestion(q.id);
+      if (nowStarred) examBookmarkedSet.add(q.id);
+      else examBookmarkedSet.delete(q.id);
+      examBookmarkLoaded = true;
+      e.currentTarget.className = `btn ${nowStarred ? 'btn-warning' : 'btn-subtle'} btn-sm`;
+      e.currentTarget.textContent = nowStarred ? '★ Starred' : '☆ Star';
     });
 
     container.querySelector('#exam-clear-btn')?.addEventListener('click', async () => {

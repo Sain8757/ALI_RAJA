@@ -286,6 +286,12 @@
                 <button type="button" class="btn btn-sky btn-sm" id="vb-syn-match-btn" ${words.filter((w) => (w.synonyms || []).length > 0 || (w.antonyms || []).length > 0).length < 4 ? 'disabled' : ''}>
                   Synonym / Antonym Game
                 </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="vb-blank-btn" ${words.length < 4 ? 'disabled' : ''}>
+                  Fill in Blank
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="vb-spell-btn" ${words.length === 0 ? 'disabled' : ''}>
+                  Spelling Dictation
+                </button>
               </div>
             </div>
           </div>
@@ -369,6 +375,14 @@
 
       panel.querySelector('#vb-syn-match-btn')?.addEventListener('click', () => {
         openSynonymAntonymGame(words, chapter.id, onRefresh);
+      });
+
+      panel.querySelector('#vb-blank-btn')?.addEventListener('click', () => {
+        openVocabBlankModal(words, chapter.id, onRefresh);
+      });
+
+      panel.querySelector('#vb-spell-btn')?.addEventListener('click', () => {
+        openVocabSpellingModal(words, chapter.id, onRefresh);
       });
 
       panel.querySelectorAll('[data-vocab-speak]').forEach((btn) => {
@@ -557,6 +571,186 @@
       { label: 'Close', className: 'btn btn-secondary', close: true }
     ]);
     renderRound(dlgBody);
+  }
+
+  function openVocabBlankModal(words, chapterId = null, onComplete = null) {
+    if (words.length < 4) {
+      global.ARApp.showToast('Need at least 4 vocabulary words for Fill in the Blank.', 'warning');
+      return;
+    }
+    const esc = global.ARAnalytics.escapeHtml;
+    const escapeRegExp = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pool = [...words].sort(() => Math.random() - 0.5).slice(0, Math.min(10, words.length));
+    let idx = 0;
+    let score = 0;
+
+    function buildPrompt(w) {
+      const sentence = String(w.ncertExample || '').trim();
+      const target = String(w.word || '').trim();
+      if (sentence && target) {
+        const re = new RegExp(`\\b${escapeRegExp(target)}\\b`, 'i');
+        if (re.test(sentence)) return sentence.replace(re, '______');
+      }
+      return `Meaning: "${w.englishMeaning || ''}" (${w.hindiMeaning || ''}) -> ______`;
+    }
+
+    function renderBlankStep(bodyEl) {
+      if (idx >= pool.length) {
+        const pct = Math.round((score / pool.length) * 100);
+        bodyEl.innerHTML = `
+          <div style="text-align:center;padding:12px 0;">
+            <div class="badge badge-success">Fill-in-the-Blank Complete</div>
+            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
+            <p class="small-note">NCERT sentence usage practice finished!</p>
+          </div>
+        `;
+        if (chapterId && pct >= 60) {
+          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+            if (onComplete) onComplete();
+          });
+        }
+        return;
+      }
+
+      const w = pool[idx];
+      const distractors = words.filter((x) => x.wordId !== w.wordId).sort(() => Math.random() - 0.5).slice(0, 3);
+      const options = [w, ...distractors].sort(() => Math.random() - 0.5);
+
+      bodyEl.innerHTML = `
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+          <span class="small-note">Blank ${idx + 1} of ${pool.length}</span>
+          <span class="badge badge-sky">NCERT Context</span>
+        </div>
+        <div class="card card-compact" style="margin-bottom:12px;background:var(--sky-50);">
+          <p style="margin:0;font-weight:700;color:var(--navy-900);font-size:1rem;">${esc(buildPrompt(w))}</p>
+          <p class="small-note" style="margin:6px 0 0;">Hint: ${esc(w.hindiMeaning || w.englishMeaning || '')}</p>
+        </div>
+        <div class="options-list">
+          ${options.map((opt, i) => `
+            <button type="button" class="option-btn" data-vbk-opt="${i}">
+              <span class="option-key">${['A', 'B', 'C', 'D'][i]}</span>
+              <span class="option-label">${esc(opt.word)}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div id="vbk-fb" class="small-note" style="margin-top:10px;"></div>
+      `;
+
+      bodyEl.querySelectorAll('[data-vbk-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = options[Number(btn.getAttribute('data-vbk-opt'))];
+          const ok = picked.wordId === w.wordId;
+          if (ok) score++;
+          bodyEl.querySelectorAll('[data-vbk-opt]').forEach((b, i) => {
+            b.disabled = true;
+            if (options[i].wordId === w.wordId) b.classList.add('is-correct');
+            else if (b === btn) b.classList.add('is-wrong');
+          });
+          bodyEl.querySelector('#vbk-fb').innerHTML = ok
+            ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
+            : `<span style="color:var(--danger-text);font-weight:700;">Correct word: ${esc(w.word)}</span>`;
+          setTimeout(() => {
+            idx++;
+            renderBlankStep(bodyEl);
+          }, 900);
+        });
+      });
+    }
+
+    const dlgBody = global.ARApp.openCustomDialog('NCERT Fill-in-the-Blank Quiz', '<div></div>', [
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+    renderBlankStep(dlgBody);
+  }
+
+  function openVocabSpellingModal(words, chapterId = null, onComplete = null) {
+    if (words.length === 0) return;
+    const esc = global.ARAnalytics.escapeHtml;
+    const pool = [...words].sort(() => Math.random() - 0.5).slice(0, Math.min(8, words.length));
+    let idx = 0;
+    let score = 0;
+
+    function speakTarget(w) {
+      global.ARSpeech?.speak(`Spell the word: ${w.word}`, 'en-IN');
+    }
+
+    function renderSpellStep(bodyEl) {
+      if (idx >= pool.length) {
+        const pct = Math.round((score / pool.length) * 100);
+        bodyEl.innerHTML = `
+          <div style="text-align:center;padding:12px 0;">
+            <div class="badge badge-success">Spelling Dictation Complete</div>
+            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
+            <p class="small-note">Great listening and spelling practice!</p>
+          </div>
+        `;
+        if (chapterId && pct >= 60) {
+          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+            if (onComplete) onComplete();
+          });
+        }
+        return;
+      }
+
+      const w = pool[idx];
+      const targetWord = String(w.word || '').trim();
+      const firstLetter = targetWord.charAt(0).toUpperCase();
+
+      bodyEl.innerHTML = `
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+          <span class="small-note">Word ${idx + 1} of ${pool.length}</span>
+          <button type="button" class="btn btn-sky btn-sm" id="vsp-hear-btn">&#128266; Hear Word</button>
+        </div>
+        <div class="card card-compact" style="margin-bottom:12px;background:var(--sky-50);">
+          <div class="small-note"><strong>Meaning:</strong> ${esc(w.englishMeaning || '')}</div>
+          <div class="small-note" style="margin-top:4px;"><strong>Hindi:</strong> ${esc(w.hindiMeaning || '')}</div>
+          <div class="small-note" style="margin-top:4px;"><strong>Clue:</strong> Starts with <strong>${esc(firstLetter)}</strong> • ${targetWord.length} letters</div>
+        </div>
+        <div class="row-wrap" style="gap:8px;align-items:center;">
+          <input type="text" class="input" id="vsp-input" placeholder="Type exact spelling..." autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:180px;">
+          <button type="button" class="btn btn-primary" id="vsp-check-btn">Check</button>
+        </div>
+        <div id="vsp-fb" class="small-note" style="margin-top:10px;"></div>
+      `;
+
+      speakTarget(w);
+      bodyEl.querySelector('#vsp-hear-btn').addEventListener('click', () => speakTarget(w));
+
+      const submitSpelling = () => {
+        const inputEl = bodyEl.querySelector('#vsp-input');
+        const checkBtn = bodyEl.querySelector('#vsp-check-btn');
+        if (!inputEl || checkBtn.disabled) return;
+        const typed = String(inputEl.value || '').trim();
+        if (!typed) {
+          global.ARApp.showToast('Type the spelling first.', 'warning');
+          return;
+        }
+        checkBtn.disabled = true;
+        inputEl.disabled = true;
+        const ok = typed.toLowerCase() === targetWord.toLowerCase();
+        if (ok) score++;
+        bodyEl.querySelector('#vsp-fb').innerHTML = ok
+          ? `<span style="color:var(--success-text);font-weight:700;">✓ Correct! (${esc(targetWord)})</span>`
+          : `<span style="color:var(--danger-text);font-weight:700;">Correct spelling: ${esc(targetWord)}</span>`;
+        setTimeout(() => {
+          idx++;
+          renderSpellStep(bodyEl);
+        }, 1200);
+      };
+
+      bodyEl.querySelector('#vsp-check-btn').addEventListener('click', submitSpelling);
+      bodyEl.querySelector('#vsp-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitSpelling();
+        }
+      });
+    }
+
+    const dlgBody = global.ARApp.openCustomDialog('Audio Spelling & Dictation', '<div></div>', [
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+    renderSpellStep(dlgBody);
   }
 
   async function renderVocabularyHub(container) {
