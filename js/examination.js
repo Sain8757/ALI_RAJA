@@ -189,6 +189,7 @@
     questionCount,
     durationMinutes,
     useGemini,
+    useLockedPaper = false,
     fallbackPool,
     onProgress = () => {}
   }) {
@@ -196,11 +197,16 @@
       throw createNcertRequiredError(chapter);
     }
 
-    const [settings, subjects] = await Promise.all([
+    const [settings, subjects, activeLock] = await Promise.all([
       global.ARStorage.getSettings(),
-      global.ARStorage.getSubjects()
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getGeminiLock ? global.ARStorage.getGeminiLock(examType, chapter.id) : null
     ]);
     sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
+
+    const lockEnforced = Boolean(activeLock?.locked && Array.isArray(activeLock.questionIds) && activeLock.questionIds.length > 0);
+    const effectiveUseLocked = Boolean(useLockedPaper || lockEnforced);
+    const effectiveUseGemini = effectiveUseLocked ? false : Boolean(useGemini);
 
     let prepared = null;
     if (navigator.onLine && global.ARApi?.getCsrfToken()) {
@@ -209,7 +215,7 @@
       const generatedIds = [];
       let geminiStoppedEarly = false;
 
-      if (useGemini) {
+      if (effectiveUseGemini) {
         const existingLocalCount = Array.isArray(fallbackPool)
           ? fallbackPool.filter((q) => (q.chapter || q.chapterId) === chapter.id && !String(q.id || '').startsWith('gen_')).length
           : 0;
@@ -231,11 +237,12 @@
               chapterId: chapter.id,
               count: batchCount,
               distribution,
-              preferNotesText: batchIndex > 0
+              preferNotesText: batchIndex > 0,
+              lockScope: `${examType}:${chapter.id}`
             });
             batch = Array.isArray(res.questions) ? res.questions : [];
           } catch (batchErr) {
-            if (batchErr && batchErr.code === 'NCERT_PDF_REQUIRED') {
+            if (batchErr && (batchErr.code === 'NCERT_PDF_REQUIRED' || batchErr.code === 'MASTERY_LOCK_ACTIVE')) {
               throw batchErr;
             }
             geminiStoppedEarly = true;
@@ -258,7 +265,6 @@
               generatedIds.push(q.id);
               quotas[diff]--;
             } else if (generatedQuestions.length < freshTarget && !generatedIds.includes(q.id)) {
-              // Accept valid extra NCERT question if difficulty drifted slightly
               const fallbackDiff = Object.keys(quotas).find((k) => quotas[k] > 0);
               if (fallbackDiff) {
                 generatedQuestions.push(q);
@@ -283,8 +289,10 @@
         examType,
         chapterId: chapter.id,
         questionCount: targetCount,
-        questionIds: generatedIds.length > 0 ? generatedIds : undefined,
-        useGemini: Boolean(useGemini) && !geminiStoppedEarly && generatedIds.length === 0
+        questionIds: generatedIds.length > 0 ? generatedIds : (effectiveUseLocked ? activeLock.questionIds : undefined),
+        useGemini: effectiveUseGemini && !geminiStoppedEarly && generatedIds.length === 0,
+        usedGemini: effectiveUseGemini || generatedIds.length > 0,
+        useLockedPaper: effectiveUseLocked
       });
       if (res && res.exam) {
         prepared = res.exam;
@@ -297,8 +305,16 @@
         ? fallbackPool
         : (await global.ARStorage.getQuestions()).filter((q) => (q.chapter || q.chapterId) === chapter.id);
 
-      const dist = examType === 'daily_chapter' ? { Easy: 40, Moderate: 40, Hard: 20 } : null;
-      const selected = selectLocalBalancedQuestions(pool, subjects, Math.min(questionCount, pool.length), dist);
+      let selected = [];
+      if (effectiveUseLocked && Array.isArray(activeLock?.questionIds) && activeLock.questionIds.length > 0) {
+        const allMap = new Map((await global.ARStorage.getQuestions()).map((q) => [q.id, q]));
+        for (const q of pool) allMap.set(q.id, q);
+        selected = activeLock.questionIds.map((id) => allMap.get(id)).filter(Boolean);
+      }
+      if (selected.length === 0) {
+        const dist = examType === 'daily_chapter' ? { Easy: 40, Moderate: 40, Hard: 20 } : null;
+        selected = selectLocalBalancedQuestions(pool, subjects, Math.min(questionCount, pool.length), dist);
+      }
       if (selected.length === 0) throw new Error('No offline questions available for this chapter.');
 
       const now = Date.now();
@@ -309,19 +325,33 @@
         chapterId: chapter.id,
         subjectId: section.id,
         title: examType === 'daily_chapter'
-          ? `Daily Chapter Exam — ${chapter.title}`
-          : `Chapter Test (${selected.length} Qs) — ${chapter.title}`,
+          ? `Daily Chapter Exam — ${chapter.title}${effectiveUseLocked ? ' (Retake)' : ''}`
+          : `Chapter Test (${selected.length} Qs) — ${chapter.title}${effectiveUseLocked ? ' (Retake)' : ''}`,
         marksPerQuestion: 1,
         negativeMarking: false,
         negativeMarkValue: 0,
         durationSec,
         questionLimitSec: 70,
         lockAnswerOnSelect: true,
+        usedGemini: effectiveUseGemini || effectiveUseLocked,
         startedAtMs: now,
         deadlineMs: now + durationSec * 1000,
         questions: selected,
         offlinePrepared: true
       };
+    }
+
+    if ((effectiveUseGemini || prepared.usedGemini) && !effectiveUseLocked && global.ARStorage.updateGeminiLock) {
+      await global.ARStorage.updateGeminiLock({
+        examType,
+        chapterId: chapter.id,
+        attemptId: prepared.attemptId,
+        title: prepared.title,
+        questionIds: (prepared.questions || []).map((q) => q.id),
+        totalQuestions: (prepared.questions || []).length,
+        usedGemini: true,
+        isSubmission: false
+      });
     }
 
     activeExam = {
@@ -340,6 +370,7 @@
       negativeMarkValue: Number(prepared.negativeMarkValue || 0),
       questionLimitSec: Number(prepared.questionLimitSec) || 70,
       lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
+      usedGemini: Boolean(prepared.usedGemini || effectiveUseGemini || effectiveUseLocked),
       questionDeadlines: prepared.questionDeadlines || {},
       timedOutQuestions: {},
       questions: prepared.questions,
@@ -528,13 +559,115 @@
     }
   }
 
+  async function launchRetakeExam(container, sourceReport) {
+    if (!sourceReport) throw new Error('Saved test record not found.');
+    stopExamTimer();
+    const subjects = await global.ARStorage.getSubjects();
+    sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
+
+    const sourceAttemptId = sourceReport.attemptId || sourceReport.id;
+    let prepared = null;
+
+    if (navigator.onLine && global.ARApi?.getCsrfToken() && sourceAttemptId && !String(sourceAttemptId).startsWith('local_')) {
+      try {
+        const res = await global.ARApi.prepareExam({
+          examType: sourceReport.examType || 'mock_exam',
+          chapterId: sourceReport.chapterId || undefined,
+          chapterIds: sourceReport.chapterIds || undefined,
+          retakeFromAttemptId: sourceAttemptId,
+          useGemini: false
+        });
+        if (res && res.exam) {
+          prepared = res.exam;
+          await global.ARStorage.mergeQuestions(res.exam.questions || []);
+        }
+      } catch (_err) {
+        prepared = null;
+      }
+    }
+
+    if (!prepared) {
+      let extracted = Array.isArray(sourceReport.items)
+        ? sourceReport.items.map((it) => it.questionSnapshot).filter(Boolean)
+        : [];
+      if (extracted.length === 0 && Array.isArray(sourceReport.questionsSnapshot)) {
+        extracted = sourceReport.questionsSnapshot.filter(Boolean);
+      }
+      if (extracted.length === 0 && Array.isArray(sourceReport.questionIds)) {
+        const qMap = new Map((await global.ARStorage.getQuestions()).map((q) => [q.id, q]));
+        extracted = sourceReport.questionIds.map((id) => qMap.get(id)).filter(Boolean);
+      }
+      if (extracted.length === 0) {
+        throw new Error('Is test ke saved questions offline available nahi hain. Internet se connect karke try karein.');
+      }
+
+      const now = Date.now();
+      const qLimit = Number(sourceReport.questionLimitSec) || 70;
+      const durationSec = extracted.length * qLimit;
+      const baseTitle = String(sourceReport.title || 'Saved Exam').replace(/\s*\(Retake\)\s*$/i, '').trim();
+      prepared = {
+        attemptId: `local_retake_${now}`,
+        examType: sourceReport.examType || 'mock_exam',
+        chapterId: sourceReport.chapterId || null,
+        chapterIds: sourceReport.chapterIds || [],
+        subjectId: sourceReport.subjectId || null,
+        title: `${baseTitle} (Retake)`,
+        marksPerQuestion: sourceReport.marksPerQuestion || 1,
+        negativeMarking: Boolean(sourceReport.negativeMarkingApplied),
+        negativeMarkValue: Number(sourceReport.negativeMarkValue || 0),
+        durationSec,
+        questionLimitSec: qLimit,
+        lockAnswerOnSelect: true,
+        usedGemini: Boolean(sourceReport.usedGemini),
+        startedAtMs: now,
+        deadlineMs: now + durationSec * 1000,
+        questions: extracted,
+        offlinePrepared: true
+      };
+    }
+
+    activeExam = {
+      id: prepared.attemptId,
+      attemptId: prepared.attemptId,
+      clientAttemptId: prepared.attemptId,
+      examType: prepared.examType,
+      chapterId: prepared.chapterId || null,
+      chapterIds: prepared.chapterIds || [],
+      subjectId: prepared.subjectId || null,
+      title: prepared.title,
+      startedAtMs: prepared.startedAtMs,
+      deadlineMs: prepared.deadlineMs,
+      durationSec: prepared.durationSec,
+      questionLimitSec: Number(prepared.questionLimitSec) || 70,
+      lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
+      usedGemini: Boolean(prepared.usedGemini || sourceReport.usedGemini),
+      questionDeadlines: {},
+      timedOutQuestions: {},
+      marksPerQuestion: prepared.marksPerQuestion || 1,
+      negativeMarking: Boolean(prepared.negativeMarking),
+      negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+      questions: prepared.questions,
+      answers: {},
+      markedReview: {},
+      questionTimes: {},
+      currentIndex: 0,
+      lastSwitchMs: Date.now(),
+      offlinePrepared: Boolean(prepared.offlinePrepared)
+    };
+
+    ensureCurrentQuestionDeadline();
+    await persistExam();
+    enterExamSimulator(container);
+  }
+
   async function renderExamView(container, options = {}) {
     stopExamTimer();
-    const [settings, subjects, questions, savedExam] = await Promise.all([
+    const [settings, subjects, questions, savedExam, mockHistory] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
-      global.ARStorage.getActiveExam()
+      global.ARStorage.getActiveExam(),
+      global.ARStorage.getAllMockResults()
     ]);
 
     sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
@@ -625,7 +758,58 @@
           </ul>
         </div>
       </div>
+
+      <div class="card" style="margin-top:20px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+          <h2 class="section-heading" style="margin:0;">Mock Test History (${mockHistory.length})</h2>
+          <span class="small-note">Purana koi bhi Mock Test dekh kar dubara de sakte hain</span>
+        </div>
+        ${mockHistory.length > 0 ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Date</th><th>Title</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${mockHistory.slice(0, 15).map((m) => `
+                  <tr>
+                    <td>${new Date(m.submittedAt).toLocaleDateString()}</td>
+                    <td><strong>${esc(m.title)}</strong></td>
+                    <td><strong>${m.correctCount ?? m.score}/${m.totalQuestions ?? m.maxScore} (${m.percentage}%)</strong></td>
+                    <td>${m.accuracy}%</td>
+                    <td>${global.ARTimer.formatHumanDuration(m.timeUsedSec || 0)}</td>
+                    <td>
+                      <div class="row-wrap" style="gap:6px;">
+                        <button type="button" class="btn btn-subtle btn-sm" data-mh-rep="${esc(m.id || m.attemptId)}">Report</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-mh-retake="${esc(m.id || m.attemptId)}">Retake</button>
+                      </div>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<p class="small-note" style="margin:0;">No mock tests completed yet.</p>'}
+      </div>
     `;
+
+    container.querySelectorAll('[data-mh-rep]').forEach((btn) => {
+      btn.addEventListener('click', () => global.ARApp.navigate('results', { reportId: btn.getAttribute('data-mh-rep') }));
+    });
+    container.querySelectorAll('[data-mh-retake]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-mh-retake');
+        const target = mockHistory.find((m) => (m.id === id || m.attemptId === id));
+        if (!target) return;
+        btn.disabled = true;
+        btn.textContent = 'Starting...';
+        try {
+          await launchRetakeExam(container, target);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not retake this mock test.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Retake';
+        }
+      });
+    });
 
     container.querySelector('#exam-home-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
     container.querySelector('#exam-resume-btn')?.addEventListener('click', () => {
@@ -1073,6 +1257,7 @@
       chapterIds: exam.chapterIds || [],
       subjectId: exam.subjectId || null,
       title: exam.title,
+      usedGemini: Boolean(exam.usedGemini),
       startedAt: exam.startedAtMs,
       deadlineAt: exam.deadlineMs,
       submittedAt,
@@ -1228,6 +1413,7 @@
     launchPreparedChapterExam,
     launchSelectedChaptersExam,
     launchPyqPaperExam,
+    launchRetakeExam,
     stopExamTimer
   };
 })(window);

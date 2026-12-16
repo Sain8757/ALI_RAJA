@@ -118,33 +118,81 @@
         </div>
 
         <div class="card">
-          <h2 class="section-heading">Recent Examinations</h2>
-          ${allExams.length > 0 ? `
-            <div class="stack" style="gap:10px;margin-bottom:14px;">
-              ${allExams.slice(0, 8).map((m) => `
-                <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                  <div>
-                    <strong style="color:var(--navy-900);">${esc(m.title)} — ${m.percentage}%</strong>
-                    <div class="small-note">
-                      ${new Date(m.submittedAt).toLocaleDateString()} • ${m.score}/${m.maxScore} •
-                      <span style="color:${m.syncStatus === 'synced' ? 'var(--success-text)' : 'var(--warning-text)'};font-weight:700;">
-                        ${m.syncStatus === 'synced' ? 'Synced' : 'Local Pending'}
-                      </span>
-                    </div>
-                  </div>
-                  <button type="button" class="btn btn-secondary btn-sm" data-open-report="${esc(m.id || m.attemptId)}">Report</button>
-                </div>
-              `).join('')}
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
+            <h2 class="section-heading" style="margin:0;">All Examination History (${allExams.length})</h2>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="filter-chip active" data-perf-hf="all">All</button>
+              <button type="button" class="filter-chip" data-perf-hf="mock_exam">Mocks (${mockExams.length})</button>
+              <button type="button" class="filter-chip" data-perf-hf="daily_chapter">Daily 100Q (${dailyChapterExams.length})</button>
+              <button type="button" class="filter-chip" data-perf-hf="chapter_test">Chapter Tests (${chapterTests.length})</button>
             </div>
-          ` : '<p class="small-note">No exams completed yet.</p>'}
+          </div>
+          <div id="perf-history-list"></div>
         </div>
       </div>
     `;
 
-    container.querySelector('#perf-back-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
-    container.querySelectorAll('[data-open-report]').forEach((btn) => {
-      btn.addEventListener('click', () => global.ARApp.navigate('results', { reportId: btn.getAttribute('data-open-report') }));
+    let perfHistoryFilter = 'all';
+    function drawPerfHistory() {
+      const host = container.querySelector('#perf-history-list');
+      if (!host) return;
+      const list = allExams.filter((m) => perfHistoryFilter === 'all' || (m.examType || 'chapter_test') === perfHistoryFilter);
+      if (list.length === 0) {
+        host.innerHTML = '<p class="small-note" style="margin:0;">No exams completed in this category yet.</p>';
+        return;
+      }
+      host.innerHTML = `
+        <div class="stack" style="gap:10px;">
+          ${list.slice(0, 20).map((m) => `
+            <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong style="color:var(--navy-900);">${esc(m.title)} — ${m.percentage}%</strong>
+                <div class="small-note">
+                  ${new Date(m.submittedAt).toLocaleString()} • ${m.correctCount ?? m.score}/${m.totalQuestions ?? m.maxScore} • ${global.ARTimer.formatHumanDuration(m.timeUsedSec || 0)} •
+                  <span style="color:${m.syncStatus === 'synced' ? 'var(--success-text)' : 'var(--warning-text)'};font-weight:700;">
+                    ${m.syncStatus === 'synced' ? 'Synced' : 'Local Pending'}
+                  </span>
+                </div>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" data-open-report="${esc(m.id || m.attemptId)}">Report</button>
+                <button type="button" class="btn btn-primary btn-sm" data-retake-report="${esc(m.id || m.attemptId)}">Retake</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      host.querySelectorAll('[data-open-report]').forEach((btn) => {
+        btn.addEventListener('click', () => global.ARApp.navigate('results', { reportId: btn.getAttribute('data-open-report') }));
+      });
+      host.querySelectorAll('[data-retake-report]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const eid = btn.getAttribute('data-retake-report');
+          const target = allExams.find((x) => (x.id === eid || x.attemptId === eid));
+          if (!target) return;
+          btn.disabled = true;
+          btn.textContent = 'Starting...';
+          try {
+            await global.ARExamination.launchRetakeExam(container, target);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not retake this test.', 'danger');
+            btn.disabled = false;
+            btn.textContent = 'Retake';
+          }
+        });
+      });
+    }
+    drawPerfHistory();
+
+    container.querySelectorAll('[data-perf-hf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        perfHistoryFilter = btn.getAttribute('data-perf-hf') || 'all';
+        container.querySelectorAll('[data-perf-hf]').forEach((b) => b.classList.toggle('active', b === btn));
+        drawPerfHistory();
+      });
     });
+
+    container.querySelector('#perf-back-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
     container.querySelectorAll('[data-revise-ch]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-revise-ch'), tab: 'revision' }));
     });
@@ -244,6 +292,7 @@
         </div>
         <div class="row-wrap">
           <button type="button" class="btn btn-secondary btn-sm" id="rep-all-perf">&larr; All Performance</button>
+          <button type="button" class="btn btn-sky btn-sm" id="rep-retake-btn">Retake This Exam</button>
           <button type="button" class="btn btn-primary btn-sm" id="rep-mistakes-btn">Mistake Notebook</button>
         </div>
       </div>
@@ -319,6 +368,18 @@
 
     container.querySelector('#rep-all-perf').addEventListener('click', () => global.ARApp.navigate('performance'));
     container.querySelector('#rep-mistakes-btn').addEventListener('click', () => global.ARApp.navigate('mistakes'));
+    container.querySelector('#rep-retake-btn')?.addEventListener('click', async () => {
+      const btn = container.querySelector('#rep-retake-btn');
+      btn.disabled = true;
+      btn.textContent = 'Starting Retake...';
+      try {
+        await global.ARExamination.launchRetakeExam(container, report);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not retake this exam.', 'danger');
+        btn.disabled = false;
+        btn.textContent = 'Retake This Exam';
+      }
+    });
     const listEl = container.querySelector('#rep-review-list');
     container.querySelectorAll('[data-rev-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {

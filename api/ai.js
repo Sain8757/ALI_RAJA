@@ -124,6 +124,22 @@ module.exports = withAuth(async function handler(req, res) {
     if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
       return sendError(res, 400, `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle Parent Portal se NCERT Book PDF upload karein.`, 'NCERT_PDF_REQUIRED');
     }
+    const lockScope = body.lockScope ? String(body.lockScope).trim() : null;
+    if (lockScope && user.role === 'student') {
+      const existingLockDoc = await db.collection('studentProgress').findOne({
+        userId: user.userId,
+        recordKey: `gemini_lock:${lockScope}`
+      });
+      if (existingLockDoc?.value?.locked) {
+        const lk = existingLockDoc.value;
+        return sendError(
+          res,
+          409,
+          `Mastery Lock Active: Pehle current ${lk.totalQuestions} questions ko 100% (${lk.totalQuestions}/${lk.totalQuestions}) sahi karein (Last: ${lk.lastCorrectCount}/${lk.totalQuestions}).`,
+          'MASTERY_LOCK_ACTIVE'
+        );
+      }
+    }
     const existingQs = await db.collection('questions')
       .find({ chapterId: chapter.id }, { projection: { question: 1 } })
       .sort({ createdAt: -1 })

@@ -8,7 +8,9 @@ const {
   allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
   gradeFrozenExam,
-  newAttemptId
+  newAttemptId,
+  buildGeminiLockScope,
+  computeNextGeminiLock
 } = require('../lib/examEngine');
 const { generateChapterMcqs, hasAvailableGeminiKey } = require('../lib/gemini');
 
@@ -131,6 +133,41 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
     );
   }
 
+  // 3b. Update Gemini 100%-mastery lock state for daily_chapter / chapter_test
+  const lockScope = buildGeminiLockScope(examRecord.examType, examRecord.chapterId);
+  if (lockScope) {
+    const lockRecKey = `gemini_lock:${lockScope}`;
+    const existingLockDoc = await db.collection('studentProgress').findOne({ userId, recordKey: lockRecKey });
+    const nextLock = computeNextGeminiLock({
+      prevLock: existingLockDoc?.value || null,
+      examType: examRecord.examType,
+      chapterId: examRecord.chapterId,
+      attemptId: examRecord.attemptId,
+      title: examRecord.title,
+      questionIds: examRecord.questionIds || (graded.items || []).map((i) => i.questionId),
+      correctCount: graded.correctCount,
+      totalQuestions: graded.totalQuestions,
+      usedGemini: Boolean(examRecord.usedGemini),
+      isSubmission: true
+    });
+    if (nextLock) {
+      await db.collection('studentProgress').updateOne(
+        { userId, recordKey: lockRecKey },
+        {
+          $set: {
+            userId,
+            recordKey: lockRecKey,
+            recordType: 'gemini_lock',
+            chapterId: examRecord.chapterId,
+            value: nextLock,
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+    }
+  }
+
   // 4. Award milestone achievements safely
   const totalSubmitted = await db.collection('examAttempts').countDocuments({ userId, status: 'submitted' });
   const unlock = async (key, title, description) => {
@@ -200,8 +237,33 @@ module.exports = withAuth(async function handler(req, res) {
     let chapterIds = [];
     let questionLimitSec = null;
     let lockAnswerOnSelect = false;
+    let usedGeminiPaper = Boolean(useGemini || body.usedGemini);
+    const retakeFromAttemptId = body.retakeFromAttemptId ? String(body.retakeFromAttemptId).trim() : null;
 
-    if (examType === 'selected_chapters') {
+    if (retakeFromAttemptId) {
+      const sourceExam = await db.collection('examAttempts').findOne({
+        userId: user.userId,
+        $or: [{ attemptId: retakeFromAttemptId }, { clientAttemptId: retakeFromAttemptId }]
+      });
+      let snap = Array.isArray(sourceExam?.questionsSnapshot) && sourceExam.questionsSnapshot.length > 0
+        ? sourceExam.questionsSnapshot
+        : (Array.isArray(sourceExam?.items) ? sourceExam.items.map((it) => it.questionSnapshot).filter(Boolean) : []);
+      if (snap.length === 0 && Array.isArray(sourceExam?.questionIds) && sourceExam.questionIds.length > 0) {
+        snap = await db.collection('questions').find({ id: { $in: sourceExam.questionIds } }).toArray();
+      }
+      if (snap.length === 0) {
+        return sendError(res, 404, 'Original test questions could not be found for retake.', 'RETAKE_NOT_FOUND');
+      }
+      selectedQuestions = snap;
+      subjectId = sourceExam.subjectId || null;
+      chapterIds = sourceExam.chapterIds || (sourceExam.chapterId ? [sourceExam.chapterId] : []);
+      questionLimitSec = Number(sourceExam.questionLimitSec) || 70;
+      durationSec = selectedQuestions.length * questionLimitSec;
+      lockAnswerOnSelect = sourceExam.lockAnswerOnSelect !== false;
+      const baseTitle = String(sourceExam.title || 'Saved Examination').replace(/\s*\(Retake\)\s*$/i, '').trim();
+      title = `${baseTitle} (Retake)`;
+      usedGeminiPaper = Boolean(sourceExam.usedGemini);
+    } else if (examType === 'selected_chapters') {
       chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
         .map((id) => String(id || '').trim())
         .filter(Boolean))];
@@ -290,106 +352,140 @@ module.exports = withAuth(async function handler(req, res) {
         ? 100
         : ([25, 50, 100].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25);
 
-      // Adaptive distribution for chapter_test based on student history in this chapter
-      let distribution = {
-        Easy: Math.round(targetCount * 0.4),
-        Moderate: Math.round(targetCount * 0.4),
-        Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
-      };
-      if (examType === 'chapter_test') {
-        const prevChapterTests = recentAttempts.filter((a) => a.chapterId === chapterId);
-        const avgPct = prevChapterTests.length > 0
-          ? prevChapterTests.reduce((sum, a) => sum + (a.percentage || 0), 0) / prevChapterTests.length
-          : 60;
-        if (avgPct >= 80) {
-          distribution = {
-            Easy: Math.round(targetCount * 0.2),
-            Moderate: Math.round(targetCount * 0.45),
-            Hard: targetCount - Math.round(targetCount * 0.2) - Math.round(targetCount * 0.45)
-          };
-        } else if (avgPct < 55) {
-          distribution = {
-            Easy: Math.round(targetCount * 0.5),
-            Moderate: Math.round(targetCount * 0.35),
-            Hard: targetCount - Math.round(targetCount * 0.5) - Math.round(targetCount * 0.35)
-          };
+      const scopeKey = buildGeminiLockScope(examType, chapterId);
+      const existingLockDoc = scopeKey
+        ? await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: `gemini_lock:${scopeKey}` })
+        : null;
+      const activeLock = existingLockDoc?.value?.locked ? existingLockDoc.value : null;
+      const lockedIds = Array.isArray(activeLock?.questionIds) ? activeLock.questionIds : [];
+
+      if (activeLock && lockedIds.length > 0) {
+        if (usedGeminiPaper && !body.useLockedPaper) {
+          return sendError(
+            res,
+            409,
+            `Mastery Lock Active: Pehle current ${activeLock.totalQuestions} questions ko 100% (${activeLock.totalQuestions}/${activeLock.totalQuestions}) sahi karein (Last score: ${activeLock.lastCorrectCount}/${activeLock.totalQuestions}). Tabhi naye Gemini questions generate honge!`,
+            'MASTERY_LOCK_ACTIVE'
+          );
+        }
+        const lockedQuestions = await db.collection('questions').find({ id: { $in: lockedIds } }).toArray();
+        const qMap = new Map(lockedQuestions.map((q) => [q.id, q]));
+        const orderedLocked = lockedIds.map((id) => qMap.get(id)).filter(Boolean);
+        if (orderedLocked.length > 0) {
+          selectedQuestions = orderedLocked;
+          questionLimitSec = 70;
+          durationSec = selectedQuestions.length * 70;
+          lockAnswerOnSelect = true;
+          title = examType === 'daily_chapter'
+            ? `Daily Chapter Exam — ${chapter.title} (Retake)`
+            : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title} (Retake)`;
+          usedGeminiPaper = true;
         }
       }
 
-      const providedIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
-        .map((id) => String(id || '').trim())
-        .filter(Boolean))];
-      let providedQuestions = [];
-      if (providedIds.length > 0) {
-        providedQuestions = await db.collection('questions').find({
-          id: { $in: providedIds },
-          chapterId
-        }).toArray();
-      }
-
-      if (providedQuestions.length >= targetCount) {
-        selectedQuestions = shuffleArray(providedQuestions).slice(0, targetCount);
-      } else {
-        let pool = await db.collection('questions').find({ chapterId }).toArray();
-        if (providedQuestions.length > 0) {
-          const provSet = new Set(providedQuestions.map((q) => q.id));
-          pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
-        }
-
-        let geminiErr = null;
-        if (useGemini) {
-          try {
-            const chapterMistakes = await db.collection('studentProgress')
-              .find({ userId: user.userId, recordType: 'mistake', chapterId })
-              .toArray();
-            const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
-            const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
-            const fresh = await generateChapterMcqs({
-              db,
-              userId: user.userId,
-              role: user.role,
-              section,
-              chapter,
-              count: freshNeeded,
-              distribution: targetCount <= 25 ? distribution : null,
-              avoidQuestions: pool.slice(0, 50).map((q) => q.question),
-              targetTopics: weakTopics
-            });
-            pool = [...fresh, ...pool];
-          } catch (err) {
-            geminiErr = err;
+      if (selectedQuestions.length === 0) {
+        // Adaptive distribution for chapter_test based on student history in this chapter
+        let distribution = {
+          Easy: Math.round(targetCount * 0.4),
+          Moderate: Math.round(targetCount * 0.4),
+          Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
+        };
+        if (examType === 'chapter_test') {
+          const prevChapterTests = recentAttempts.filter((a) => a.chapterId === chapterId);
+          const avgPct = prevChapterTests.length > 0
+            ? prevChapterTests.reduce((sum, a) => sum + (a.percentage || 0), 0) / prevChapterTests.length
+            : 60;
+          if (avgPct >= 80) {
+            distribution = {
+              Easy: Math.round(targetCount * 0.2),
+              Moderate: Math.round(targetCount * 0.45),
+              Hard: targetCount - Math.round(targetCount * 0.2) - Math.round(targetCount * 0.45)
+            };
+          } else if (avgPct < 55) {
+            distribution = {
+              Easy: Math.round(targetCount * 0.5),
+              Moderate: Math.round(targetCount * 0.35),
+              Hard: targetCount - Math.round(targetCount * 0.5) - Math.round(targetCount * 0.35)
+            };
           }
         }
 
-        if (pool.length < targetCount) {
-          const [aiNotesDoc, glossaryDocs] = await Promise.all([
-            db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
-            db.collection('vocabulary').find({ chapterId }).toArray()
-          ]);
-          const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
-          const autoFilled = buildChapterAutoFillQuestions({
-            chapter,
-            aiNotes: aiNotesDoc,
-            glossary: glossaryDocs,
-            countNeeded: targetCount - pool.length,
-            existingNorms
-          });
-          pool = [...pool, ...autoFilled];
+        const providedIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
+          .map((id) => String(id || '').trim())
+          .filter(Boolean))];
+        let providedQuestions = [];
+        if (providedIds.length > 0) {
+          providedQuestions = await db.collection('questions').find({
+            id: { $in: providedIds },
+            chapterId
+          }).toArray();
         }
 
-        if (pool.length === 0 && geminiErr) {
-          throw geminiErr;
+        if (providedQuestions.length >= targetCount) {
+          selectedQuestions = shuffleArray(providedQuestions).slice(0, targetCount);
+        } else {
+          let pool = await db.collection('questions').find({ chapterId }).toArray();
+          if (providedQuestions.length > 0) {
+            const provSet = new Set(providedQuestions.map((q) => q.id));
+            pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
+          }
+
+          let geminiErr = null;
+          if (useGemini) {
+            try {
+              const chapterMistakes = await db.collection('studentProgress')
+                .find({ userId: user.userId, recordType: 'mistake', chapterId })
+                .toArray();
+              const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
+              const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
+              const fresh = await generateChapterMcqs({
+                db,
+                userId: user.userId,
+                role: user.role,
+                section,
+                chapter,
+                count: freshNeeded,
+                distribution: targetCount <= 25 ? distribution : null,
+                avoidQuestions: pool.slice(0, 50).map((q) => q.question),
+                targetTopics: weakTopics
+              });
+              pool = [...fresh, ...pool];
+              usedGeminiPaper = true;
+            } catch (err) {
+              geminiErr = err;
+            }
+          }
+
+          if (pool.length < targetCount) {
+            const [aiNotesDoc, glossaryDocs] = await Promise.all([
+              db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
+              db.collection('vocabulary').find({ chapterId }).toArray()
+            ]);
+            const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
+            const autoFilled = buildChapterAutoFillQuestions({
+              chapter,
+              aiNotes: aiNotesDoc,
+              glossary: glossaryDocs,
+              countNeeded: targetCount - pool.length,
+              existingNorms
+            });
+            pool = [...pool, ...autoFilled];
+          }
+
+          if (pool.length === 0 && geminiErr) {
+            throw geminiErr;
+          }
+
+          selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);
         }
 
-        selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);
+        questionLimitSec = 70;
+        durationSec = selectedQuestions.length * 70;
+        lockAnswerOnSelect = true;
+        title = examType === 'daily_chapter'
+          ? `Daily Chapter Exam — ${chapter.title}`
+          : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
       }
-
-      questionLimitSec = 70;
-      durationSec = selectedQuestions.length * 70;
-      lockAnswerOnSelect = true;
-      title = examType === 'daily_chapter'
-        ? `Daily Chapter Exam — ${chapter.title}`
-        : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
     } else if (examType === 'pyq_paper') {
       const pyqYear = Number(body.pyqYear || body.year);
       if (!Number.isInteger(pyqYear) || pyqYear < 2016 || pyqYear > 2026) {
@@ -492,12 +588,47 @@ module.exports = withAuth(async function handler(req, res) {
       durationSec,
       questionLimitSec,
       lockAnswerOnSelect,
+      usedGemini: Boolean(usedGeminiPaper),
+      retakeOfAttemptId: retakeFromAttemptId || null,
       startedAt: now,
       deadlineAt,
       createdAt: now
     };
 
     await db.collection('examAttempts').insertOne(frozenExam);
+
+    const prepScope = buildGeminiLockScope(frozenExam.examType, frozenExam.chapterId);
+    if (prepScope && usedGeminiPaper && !retakeFromAttemptId) {
+      const lockRecKey = `gemini_lock:${prepScope}`;
+      const existingLockDoc = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: lockRecKey });
+      const nextLock = computeNextGeminiLock({
+        prevLock: existingLockDoc?.value || null,
+        examType: frozenExam.examType,
+        chapterId: frozenExam.chapterId,
+        attemptId: frozenExam.attemptId,
+        title: frozenExam.title,
+        questionIds: frozenExam.questionIds,
+        totalQuestions: selectedQuestions.length,
+        usedGemini: true,
+        isSubmission: false
+      });
+      if (nextLock) {
+        await db.collection('studentProgress').updateOne(
+          { userId: user.userId, recordKey: lockRecKey },
+          {
+            $set: {
+              userId: user.userId,
+              recordKey: lockRecKey,
+              recordType: 'gemini_lock',
+              chapterId: frozenExam.chapterId,
+              value: nextLock,
+              updatedAt: now
+            }
+          },
+          { upsert: true }
+        );
+      }
+    }
 
     return sendJson(res, 201, {
       ok: true,

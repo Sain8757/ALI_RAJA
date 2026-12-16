@@ -36,7 +36,9 @@ const {
   buildDifficultyQuotas,
   allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
-  gradeFrozenExam
+  gradeFrozenExam,
+  buildGeminiLockScope,
+  computeNextGeminiLock
 } = require('../lib/examEngine');
 const {
   maskApiKey,
@@ -614,6 +616,50 @@ async function run() {
     emptyPageRejected = Boolean(err && /text/i.test(err.message));
   }
   assert.strictEqual(emptyPageRejected, true, 'Expected explainPdfPage to reject short/empty page text');
+
+  // Verify 100% Gemini mastery lock state transitions
+  assert.strictEqual(buildGeminiLockScope('daily_chapter', 'math-old-01'), 'daily_chapter:math-old-01');
+  assert.strictEqual(buildGeminiLockScope('chapter_test', 'sci-old-01'), 'chapter_test:sci-old-01');
+  assert.strictEqual(buildGeminiLockScope('mock_exam', 'math-old-01'), null);
+
+  const lockInit = computeNextGeminiLock({
+    prevLock: null,
+    examType: 'daily_chapter',
+    chapterId: 'math-old-01',
+    attemptId: 'att_1',
+    title: 'Daily Chapter Exam',
+    questionIds: ['q1', 'q2', 'q3', 'q4'],
+    totalQuestions: 4,
+    usedGemini: true,
+    isSubmission: false
+  });
+  assert.strictEqual(lockInit.locked, true);
+  assert.strictEqual(lockInit.questionIds.length, 4);
+
+  const lockFailed = computeNextGeminiLock({
+    prevLock: lockInit,
+    examType: 'daily_chapter',
+    chapterId: 'math-old-01',
+    correctCount: 3,
+    totalQuestions: 4,
+    isSubmission: true
+  });
+  assert.strictEqual(lockFailed.locked, true);
+  assert.strictEqual(lockFailed.lastCorrectCount, 3);
+  assert.strictEqual(lockFailed.bestCorrectCount, 3);
+  assert.strictEqual(lockFailed.attemptsOnPaper, 1);
+
+  const lockCleared = computeNextGeminiLock({
+    prevLock: lockFailed,
+    examType: 'daily_chapter',
+    chapterId: 'math-old-01',
+    correctCount: 4,
+    totalQuestions: 4,
+    isSubmission: true
+  });
+  assert.strictEqual(lockCleared.locked, false);
+  assert.strictEqual(lockCleared.bestCorrectCount, 4);
+  assert(lockCleared.unlockedAt > 0);
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

@@ -360,9 +360,9 @@
     } else if (activeTab === 'notes') {
       renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions());
     } else if (activeTab === 'daily_mcq') {
-      renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation);
+      renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {});
     } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes);
+      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes, ctx.geminiLocks || {});
     } else if (activeTab === 'revision') {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
     } else if (activeTab === 'ncert') {
@@ -459,7 +459,8 @@
       dailyChapterExams,
       aiNotesDoc,
       glossaryWords,
-      practiceRotation
+      practiceRotation,
+      geminiLocks
     ] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
@@ -471,7 +472,8 @@
       global.ARStorage.getDailyChapterExamResults(chapterId),
       global.ARStorage.getDownloadedAiNotes(chapterId),
       global.ARStorage.getAllVocabulary(chapterId),
-      global.ARStorage.getChapterPracticeRotation(chapterId)
+      global.ARStorage.getChapterPracticeRotation(chapterId),
+      global.ARStorage.getGeminiLocks ? global.ARStorage.getGeminiLocks() : {}
     ]);
 
     if (!chapter || !section) {
@@ -602,6 +604,7 @@
       glossaryWords,
       dailyChapterExams,
       practiceRotation,
+      geminiLocks,
       chMistakes,
       activeTab
     };
@@ -1299,14 +1302,29 @@
     drawCard(bodyEl);
   }
 
-  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation) {
+  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}) {
+    const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
+    const dailyLock = geminiLocks[`daily_chapter:${chapter.id}`];
+    const isDailyLocked = Boolean(dailyLock?.locked && Array.isArray(dailyLock.questionIds) && dailyLock.questionIds.length > 0);
+    const practiceLock = geminiLocks[`chapter_practice:${chapter.id}`];
+    const isPracticeLocked = Boolean(practiceLock?.locked && Array.isArray(practiceLock.questionIds) && practiceLock.questionIds.length > 0);
+
     panel.innerHTML = `
       <div class="stack">
         ${!hasNcertPdf ? `
           <div class="notice-banner is-warning">
             <div>
               <strong>NCERT Book PDF Upload Nahi Hai:</strong> Is chapter ke Daily MCQ Exam ya AI Questions generate karne ke liye pehle Parent Portal se NCERT Book PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
+        ${isDailyLocked ? `
+          <div class="notice-banner is-warning">
+            <div>
+              <strong>&#128274; 100% Mastery Lock Active (Daily 100-Q):</strong>
+              Last score: <strong>${dailyLock.lastCorrectCount}/${dailyLock.totalQuestions}</strong> (Best: ${dailyLock.bestCorrectCount}/${dailyLock.totalQuestions}).
+              Jab tak is 100-question set mein <strong>100% (${dailyLock.totalQuestions}/${dailyLock.totalQuestions})</strong> sahi nahi kar lete, naya 100-Q Gemini set generate nahi hoga — niche se wahi paper dubara dein!
             </div>
           </div>
         ` : ''}
@@ -1321,17 +1339,21 @@
             </div>
             <div class="row-wrap" style="gap:8px;">
               <button type="button" class="btn btn-sky" id="dc-start-btn" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>
-                Start 100-Q Daily Exam
+                ${isDailyLocked ? `Retake Locked ${dailyLock.totalQuestions}-Q Paper &rarr;` : 'Start 100-Q Daily Exam'}
               </button>
             </div>
           </div>
-          ${navigator.onLine ? `
+          ${!isDailyLocked && navigator.onLine ? `
             <label class="row-wrap" style="margin-top:12px;font-size:0.86rem;color:var(--sky-100);">
               <input type="checkbox" id="dc-use-gemini" checked>
               Generate fresh Class 8 questions from NCERT PDF with Gemini AI (when online)
             </label>
           ` : `
-            <p class="small-note" style="margin:10px 0 0;color:var(--sky-200);">Offline Mode: Uses locally cached questions &amp; procedural variants without requiring internet.</p>
+            <p class="small-note" style="margin:10px 0 0;color:var(--sky-200);">
+              ${isDailyLocked
+                ? 'Locked Paper Mode: Reuses your exact generated questions with 0 extra Gemini calls until 100% is achieved.'
+                : 'Offline Mode: Uses locally cached questions &amp; procedural variants without requiring internet.'}
+            </p>
           `}
         </div>
 
@@ -1340,13 +1362,20 @@
           <p class="small-note" style="margin-top:0;">
             Relaxed Class 8 practice with instant explanations. Pool: <strong>${chQuestions.length}</strong> • Round #${Math.max(1, Number(practiceRotation.cycleNumber) || 1)}.
           </p>
+          ${isPracticeLocked ? `
+            <div class="notice-banner is-warning" style="margin-bottom:10px;">
+              <div><strong>AI Practice Locked (${practiceLock.lastCorrectCount}/${practiceLock.totalQuestions}):</strong> Pehle current ${practiceLock.totalQuestions} AI questions ko 100% sahi karein, tabhi naye 20 AI questions generate honge.</div>
+            </div>
+          ` : ''}
           <div class="row-wrap" style="gap:8px;">
             <button type="button" class="btn btn-primary btn-sm" data-cp-diff="All" ${chQuestions.length === 0 ? 'disabled' : ''}>Practice 20 Qs</button>
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Easy">Easy</button>
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Moderate">Moderate</button>
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Hard">Hard</button>
-            <button type="button" class="btn btn-sky btn-sm" id="cp-gen-ai-mcqs" ${!navigator.onLine ? 'disabled' : ''}>
-              ${navigator.onLine ? 'AI Generate 20 Fresh Class 8 Qs' : 'Offline'}
+            <button type="button" class="btn ${isPracticeLocked ? 'btn-warning' : 'btn-sky'} btn-sm" id="cp-gen-ai-mcqs" ${!isPracticeLocked && !navigator.onLine ? 'disabled' : ''}>
+              ${isPracticeLocked
+                ? `Retry Locked ${practiceLock.totalQuestions} AI Qs (${practiceLock.lastCorrectCount}/${practiceLock.totalQuestions})`
+                : (navigator.onLine ? 'AI Generate 20 Fresh Class 8 Qs' : 'Offline')}
             </button>
           </div>
         </div>
@@ -1356,14 +1385,21 @@
             <h3 class="section-heading">Daily Chapter Exam History</h3>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Sync</th></tr></thead>
+                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th><th>Actions</th></tr></thead>
                 <tbody>
-                  ${dailyHistory.slice(0, 8).map((d) => `
+                  ${dailyHistory.slice(0, 12).map((d) => `
                     <tr>
-                      <td>${new Date(d.submittedAt).toLocaleDateString()}</td>
+                      <td>${new Date(d.submittedAt).toLocaleString()}</td>
                       <td><strong>${d.correctCount}/${d.totalQuestions} (${d.percentage}%)</strong></td>
                       <td>${d.accuracy}%</td>
+                      <td>${global.ARTimer.formatHumanDuration(d.timeUsedSec || 0)}</td>
                       <td><span class="badge ${d.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${d.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
+                      <td>
+                        <div class="row-wrap" style="gap:6px;">
+                          <button type="button" class="btn btn-subtle btn-sm" data-dc-report="${esc(d.id || d.attemptId)}">Report</button>
+                          <button type="button" class="btn btn-primary btn-sm" data-dc-retake="${esc(d.id || d.attemptId)}">Retake</button>
+                        </div>
+                      </td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -1374,23 +1410,47 @@
       </div>
     `;
 
+    panel.querySelectorAll('[data-dc-report]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARApp.navigate('results', { reportId: btn.getAttribute('data-dc-report') });
+      });
+    });
+
+    panel.querySelectorAll('[data-dc-retake]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eid = btn.getAttribute('data-dc-retake');
+        const target = dailyHistory.find((d) => (d.id === eid || d.attemptId === eid));
+        if (!target) return;
+        btn.disabled = true;
+        btn.textContent = 'Starting...';
+        try {
+          await global.ARExamination.launchRetakeExam(rootContainer, target);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not retake this exam.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Retake';
+        }
+      });
+    });
+
     panel.querySelector('#dc-start-btn')?.addEventListener('click', async () => {
       if (!hasNcertPdf) {
         global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
         return;
       }
-      const useGemini = Boolean(panel.querySelector('#dc-use-gemini')?.checked) && navigator.onLine;
+      const useGemini = !isDailyLocked && Boolean(panel.querySelector('#dc-use-gemini')?.checked) && navigator.onLine;
       const btn = panel.querySelector('#dc-start-btn');
       btn.disabled = true;
-      btn.textContent = 'Preparing 100-Q Exam (AI + Bank)...';
+      btn.textContent = isDailyLocked ? 'Loading Locked 100-Q Paper...' : 'Preparing 100-Q Exam (AI + Bank)...';
       try {
         await global.ARExamination.launchPreparedChapterExam(rootContainer, {
           examType: 'daily_chapter',
           section,
           chapter,
-          questionCount: 100,
-          durationMinutes: Math.round((100 * 70) / 60),
+          questionCount: isDailyLocked ? dailyLock.totalQuestions : 100,
+          durationMinutes: Math.round(((isDailyLocked ? dailyLock.totalQuestions : 100) * 70) / 60),
           useGemini,
+          useLockedPaper: isDailyLocked,
           fallbackPool: chQuestions,
           onProgress: (p) => {
             btn.textContent = `AI Generated ${p.generated}/${p.total} Qs...`;
@@ -1403,7 +1463,7 @@
           global.ARApp.showToast(err.message || 'Could not start exam.', 'danger');
         }
         btn.disabled = false;
-        btn.textContent = 'Start 100-Q Daily Exam';
+        btn.textContent = isDailyLocked ? `Retake Locked ${dailyLock.totalQuestions}-Q Paper →` : 'Start 100-Q Daily Exam';
       }
     });
 
@@ -1412,6 +1472,34 @@
     });
 
     panel.querySelector('#cp-gen-ai-mcqs')?.addEventListener('click', async () => {
+      if (isPracticeLocked) {
+        const qMap = new Map(chQuestions.map((q) => [q.id, q]));
+        const lockedSet = practiceLock.questionIds.map((id) => qMap.get(id)).filter(Boolean);
+        if (lockedSet.length > 0) {
+          await startChapterPractice(
+            rootContainer,
+            chapter.id,
+            'All',
+            lockedSet,
+            `${chapter.title} — Locked AI Set (Score 100% to Unlock)`,
+            async (_passed, stats) => {
+              await global.ARStorage.updateGeminiLock({
+                examType: 'chapter_practice',
+                chapterId: chapter.id,
+                questionIds: lockedSet.map((q) => q.id),
+                correctCount: stats.correctCount,
+                totalQuestions: stats.totalQuestions,
+                isSubmission: true
+              });
+              if (stats.correctCount >= stats.totalQuestions) {
+                global.ARApp.showToast('100% Mastery Unlocked! Ab naye 20 AI Qs generate kar sakte hain!', 'success');
+              }
+            }
+          );
+          return;
+        }
+      }
+
       if (!hasNcertPdf) {
         global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
         return;
@@ -1423,15 +1511,44 @@
         const res = await global.ARApi.aiRequest({
           action: 'generate_mcqs',
           chapterId: chapter.id,
-          count: 20
+          count: 20,
+          lockScope: `chapter_practice:${chapter.id}`
         });
         const generated = Array.isArray(res.questions) ? res.questions : [];
         if (generated.length === 0) {
           throw new Error('Gemini did not return new questions. Please try again.');
         }
         await global.ARStorage.mergeQuestions(generated);
+        await global.ARStorage.updateGeminiLock({
+          examType: 'chapter_practice',
+          chapterId: chapter.id,
+          questionIds: generated.map((q) => q.id),
+          totalQuestions: generated.length,
+          usedGemini: true,
+          isSubmission: false
+        });
         global.ARApp.showToast(`Generated ${generated.length} fresh Class 8 questions!`, 'success');
-        await startChapterPractice(rootContainer, chapter.id, 'All', generated, `${chapter.title} — Fresh AI Practice`);
+        await startChapterPractice(
+          rootContainer,
+          chapter.id,
+          'All',
+          generated,
+          `${chapter.title} — Fresh AI Practice`,
+          async (_passed, stats) => {
+            await global.ARStorage.updateGeminiLock({
+              examType: 'chapter_practice',
+              chapterId: chapter.id,
+              questionIds: generated.map((q) => q.id),
+              correctCount: stats.correctCount,
+              totalQuestions: stats.totalQuestions,
+              usedGemini: true,
+              isSubmission: true
+            });
+            if (stats.correctCount >= stats.totalQuestions) {
+              global.ARApp.showToast('100% Mastery Unlocked! Naya AI practice set available hai.', 'success');
+            }
+          }
+        );
       } catch (err) {
         if (err && err.code === 'NCERT_PDF_REQUIRED') {
           global.ARApp.showNcertRequiredPopup([chapter], { chapterId: chapter.id });
@@ -1444,12 +1561,14 @@
     });
   }
 
-  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = []) {
+  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = [], geminiLocks = {}) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const sizeLabels = { 25: '25 Questions (29m 10s)', 50: '50 Questions (58m 20s)', 100: '100 Questions (116m 40s)' };
     const weakTopics = [...new Set(chMistakes.map((m) => String(m.topic || '').trim()).filter(Boolean))];
     const weakPoolCount = chQuestions.length + chMistakes.length;
+    const ctLock = geminiLocks[`chapter_test:${chapter.id}`];
+    const isCtLocked = Boolean(ctLock?.locked && Array.isArray(ctLock.questionIds) && ctLock.questionIds.length > 0);
 
     panel.innerHTML = `
       <div class="stack">
@@ -1457,6 +1576,15 @@
           <div class="notice-banner is-warning">
             <div>
               <strong>NCERT Book PDF Upload Nahi Hai:</strong> Chapter Test sirf uploaded NCERT Book PDF se hi banega. Pehle Parent Portal se is chapter ka NCERT PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
+        ${isCtLocked ? `
+          <div class="notice-banner is-warning">
+            <div>
+              <strong>&#128274; 100% Mastery Lock Active (Chapter Test):</strong>
+              Last score: <strong>${ctLock.lastCorrectCount}/${ctLock.totalQuestions}</strong> (Best: ${ctLock.bestCorrectCount}/${ctLock.totalQuestions}).
+              Pehle is locked ${ctLock.totalQuestions}-question test ko <strong>100% (${ctLock.totalQuestions}/${ctLock.totalQuestions})</strong> sahi karein — tabhi naye Gemini questions (25/50/100 Qs) unlock honge!
             </div>
           </div>
         ` : ''}
@@ -1470,16 +1598,22 @@
               <strong>Weak Topics Detected (${weakTopics.length}):</strong> ${esc(weakTopics.slice(0, 4).join(', '))}${weakTopics.length > 4 ? '...' : ''}
             </p>
           ` : ''}
-          ${navigator.onLine ? `
+          ${!isCtLocked && navigator.onLine ? `
             <label class="row-wrap" style="margin-bottom:12px;font-size:0.86rem;font-weight:600;">
               <input type="checkbox" id="ct-use-gemini" checked>
               Generate fresh NCERT PDF questions with Gemini AI (online)
             </label>
           ` : ''}
           <div class="row-wrap" style="gap:10px;">
-            <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[25]}</button>
-            <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[50]}</button>
-            <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[100]}</button>
+            ${isCtLocked ? `
+              <button type="button" class="btn btn-primary" id="ct-retake-locked">
+                Retake Locked ${ctLock.totalQuestions}-Q Paper (Score ${ctLock.totalQuestions}/${ctLock.totalQuestions} to Unlock) &rarr;
+              </button>
+            ` : `
+              <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[25]}</button>
+              <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[50]}</button>
+              <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[100]}</button>
+            `}
             <button type="button" class="btn btn-sky" id="ct-weak-btn" ${weakPoolCount === 0 ? 'disabled' : ''}>
               ${weakTopics.length > 0 ? 'Practice Weak Topics (15 Qs)' : 'Quick Untimed Drill (15 Qs)'}
             </button>
@@ -1491,7 +1625,7 @@
           ${testHistory.length > 0 ? `
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th><th>Report</th></tr></thead>
+                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th><th>Actions</th></tr></thead>
                 <tbody>
                   ${testHistory.map((t) => `
                     <tr>
@@ -1500,7 +1634,12 @@
                       <td>${t.accuracy}%</td>
                       <td>${global.ARTimer.formatHumanDuration(t.timeUsedSec)}</td>
                       <td><span class="badge ${t.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${t.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
-                      <td><button type="button" class="btn btn-subtle btn-sm" data-ct-report="${esc(t.id || t.attemptId)}">View</button></td>
+                      <td>
+                        <div class="row-wrap" style="gap:6px;">
+                          <button type="button" class="btn btn-subtle btn-sm" data-ct-report="${esc(t.id || t.attemptId)}">Report</button>
+                          <button type="button" class="btn btn-primary btn-sm" data-ct-retake="${esc(t.id || t.attemptId)}">Retake</button>
+                        </div>
+                      </td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -1510,6 +1649,28 @@
         </div>
       </div>
     `;
+
+    panel.querySelector('#ct-retake-locked')?.addEventListener('click', async () => {
+      const btn = panel.querySelector('#ct-retake-locked');
+      btn.disabled = true;
+      btn.textContent = 'Loading Locked Paper...';
+      try {
+        await global.ARExamination.launchPreparedChapterExam(rootContainer, {
+          examType: 'chapter_test',
+          section,
+          chapter,
+          questionCount: ctLock.totalQuestions || 25,
+          durationMinutes: Math.round(((ctLock.totalQuestions || 25) * 70) / 60),
+          useGemini: false,
+          useLockedPaper: true,
+          fallbackPool: chQuestions
+        });
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not launch locked paper.', 'danger');
+        btn.disabled = false;
+        btn.textContent = `Retake Locked ${ctLock.totalQuestions}-Q Paper (Score ${ctLock.totalQuestions}/${ctLock.totalQuestions} to Unlock) →`;
+      }
+    });
 
     panel.querySelector('#ct-weak-btn')?.addEventListener('click', () => {
       const weakTopicSet = new Set(weakTopics.map((t) => t.toLowerCase()));
@@ -1552,6 +1713,23 @@
     panel.querySelectorAll('[data-ct-report]').forEach((btn) => {
       btn.addEventListener('click', () => {
         global.ARApp.navigate('results', { reportId: btn.getAttribute('data-ct-report') });
+      });
+    });
+
+    panel.querySelectorAll('[data-ct-retake]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eid = btn.getAttribute('data-ct-retake');
+        const target = testHistory.find((t) => (t.id === eid || t.attemptId === eid));
+        if (!target) return;
+        btn.disabled = true;
+        btn.textContent = 'Starting...';
+        try {
+          await global.ARExamination.launchRetakeExam(rootContainer, target);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not retake this test.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Retake';
+        }
       });
     });
 
@@ -2221,7 +2399,11 @@
     const accuracy = attempted.length > 0 ? Math.round((correct.length / attempted.length) * 100) : 0;
 
     if (typeof s.onReassessComplete === 'function') {
-      s.onReassessComplete(accuracy >= 70);
+      s.onReassessComplete(accuracy >= 70, {
+        correctCount: correct.length,
+        totalQuestions: s.questions.length,
+        accuracy
+      });
     }
 
     container.innerHTML = `

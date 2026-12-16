@@ -358,9 +358,18 @@
         const localStates = await getAllChapterStates();
         await setKV('chapterStates', { ...localStates, ...data.chapterStates });
       }
+      if (data.geminiLocks && typeof data.geminiLocks === 'object') {
+        const localLocks = (await getKV('geminiLocks', {})) || {};
+        await setKV('geminiLocks', { ...localLocks, ...data.geminiLocks });
+      }
       if (Array.isArray(data.mistakes)) {
         for (const m of data.mistakes) {
           if (m && m.questionId) await idbPut('mistakes', m);
+        }
+      }
+      if (Array.isArray(data.practiceAttempts)) {
+        for (const pa of data.practiceAttempts) {
+          if (pa && pa.id) await idbPut('attempts', pa);
         }
       }
       if (Array.isArray(data.studyLogs)) {
@@ -372,8 +381,11 @@
         const mocks = [];
         const ctests = [];
         const dailyMcqs = [];
+        const seenIds = new Set();
         for (const att of data.examAttempts) {
-          const normalized = { ...att, id: att.attemptId || att.id, syncStatus: 'synced' };
+          const id = att.attemptId || att.id;
+          if (id) seenIds.add(id);
+          const normalized = { ...att, id, syncStatus: 'synced' };
           if (att.examType === 'mock_exam') {
             mocks.push(normalized);
             await idbPut('mockExams', normalized);
@@ -383,8 +395,16 @@
             ctests.push(normalized);
           }
         }
-        if (ctests.length > 0) await setKV('chapterTests', ctests);
-        if (dailyMcqs.length > 0) await setKV('dailyChapterExams', dailyMcqs);
+        const localCtests = (await getKV('chapterTests', [])) || [];
+        const pendingCtests = localCtests.filter((x) => x.syncStatus !== 'synced' && !seenIds.has(x.id));
+        if (ctests.length > 0 || pendingCtests.length > 0) {
+          await setKV('chapterTests', [...ctests, ...pendingCtests]);
+        }
+        const localDaily = (await getKV('dailyChapterExams', [])) || [];
+        const pendingDaily = localDaily.filter((x) => x.syncStatus !== 'synced' && !seenIds.has(x.id));
+        if (dailyMcqs.length > 0 || pendingDaily.length > 0) {
+          await setKV('dailyChapterExams', [...dailyMcqs, ...pendingDaily]);
+        }
       }
       if (Array.isArray(data.aiNotes)) {
         for (const note of data.aiNotes) {
@@ -795,6 +815,20 @@
 
     if (rec.chapterId) {
       await saveChapterState(rec.chapterId, isDailyChapter ? { dailyMcqDone: true } : { chapterTestDone: true });
+      if (rec.examType === 'daily_chapter' || rec.examType === 'chapter_test') {
+        await updateGeminiLock({
+          examType: rec.examType,
+          chapterId: rec.chapterId,
+          attemptId: rec.id,
+          title: rec.title,
+          questionIds: (rec.items || []).map((it) => it.questionId).filter(Boolean),
+          correctCount: rec.correctCount || 0,
+          totalQuestions: rec.totalQuestions || (rec.items || []).length,
+          usedGemini: Boolean(rec.usedGemini),
+          isSubmission: true,
+          skipRemote: alreadySynced
+        });
+      }
     }
 
     if (!alreadySynced) {
@@ -952,6 +986,98 @@
     return getKV('studyPlan', null);
   }
 
+  async function getGeminiLocks() {
+    return (await getKV('geminiLocks', {})) || {};
+  }
+
+  async function getGeminiLock(examType, chapterId) {
+    if (!examType || !chapterId) return null;
+    const all = await getGeminiLocks();
+    return all[`${examType}:${chapterId}`] || null;
+  }
+
+  async function updateGeminiLock({
+    examType,
+    chapterId,
+    attemptId = null,
+    title = '',
+    questionIds = [],
+    correctCount = 0,
+    totalQuestions = 0,
+    usedGemini = false,
+    isSubmission = false,
+    skipRemote = false
+  }) {
+    if (!examType || !chapterId) return null;
+    if (!['daily_chapter', 'chapter_test', 'chapter_practice'].includes(examType)) return null;
+    const scope = `${examType}:${chapterId}`;
+    const all = await getGeminiLocks();
+    const prev = all[scope] || null;
+    const cleanIds = Array.isArray(questionIds) && questionIds.length > 0
+      ? questionIds
+      : (Array.isArray(prev?.questionIds) ? prev.questionIds : []);
+    const total = Math.max(0, Number(totalQuestions || prev?.totalQuestions || cleanIds.length));
+    const correct = Math.max(0, Number(correctCount || 0));
+
+    let next = prev;
+    if (!isSubmission) {
+      if (prev && prev.locked) next = prev;
+      else if (usedGemini && cleanIds.length > 0) {
+        next = {
+          scope,
+          examType,
+          chapterId,
+          locked: true,
+          attemptId: attemptId || prev?.attemptId || null,
+          title: String(title || prev?.title || '').trim(),
+          questionIds: cleanIds,
+          totalQuestions: total,
+          lastCorrectCount: 0,
+          bestCorrectCount: 0,
+          attemptsOnPaper: 0,
+          lockedAt: Date.now(),
+          unlockedAt: null
+        };
+      }
+    } else if ((prev?.locked || usedGemini) && total > 0) {
+      const isMastered = correct >= total;
+      next = {
+        scope,
+        examType,
+        chapterId,
+        locked: !isMastered,
+        attemptId: prev?.attemptId || attemptId || null,
+        title: String(prev?.title || title || '').trim(),
+        questionIds: cleanIds,
+        totalQuestions: total,
+        lastCorrectCount: correct,
+        bestCorrectCount: Math.max(Number(prev?.bestCorrectCount || 0), correct),
+        attemptsOnPaper: Number(prev?.attemptsOnPaper || 0) + 1,
+        lockedAt: prev?.lockedAt || Date.now(),
+        unlockedAt: isMastered ? Date.now() : null
+      };
+    }
+
+    if (next) {
+      all[scope] = next;
+      await setKV('geminiLocks', all);
+      if (!skipRemote && navigator.onLine && global.ARApi?.getCsrfToken() && global.ARAuth?.isStudent()) {
+        global.ARApi.saveGeminiLock({
+          examType,
+          chapterId,
+          attemptId,
+          title,
+          questionIds: cleanIds,
+          correctCount: correct,
+          totalQuestions: total,
+          usedGemini,
+          isSubmission
+        }).catch(() => {});
+      }
+    }
+    return next;
+  }
+
   async function getAchievements() {
     return getKV('achievements', []);
   }
@@ -1080,6 +1206,9 @@
     getBookmarkedQuestionIds,
     toggleBookmarkedQuestion,
     getStudyPlan,
+    getGeminiLocks,
+    getGeminiLock,
+    updateGeminiLock,
     getAchievements,
     flushSyncQueue,
     getSyncStatus,

@@ -3,6 +3,7 @@
 const { seedSyllabusAndQuestionsIfNeeded } = require('../lib/db');
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
+const { computeNextGeminiLock } = require('../lib/examEngine');
 
 function todayKey(date = new Date()) {
   const d = new Date(date);
@@ -23,7 +24,7 @@ async function handleGetBootstrap(db, studentUserId) {
     db.collection('chapters').find({}).sort({ order: 1 }).toArray(),
     db.collection('questions').find({}).toArray(),
     db.collection('studentProgress').find({ userId: studentUserId }).toArray(),
-    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }).sort({ submittedAt: -1 }).limit(200).toArray(),
+    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(80).toArray(),
     db.collection('vocabulary').find({}).toArray(),
     db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }),
     db.collection('achievements').find({ userId: studentUserId }).sort({ unlockedAt: -1 }).toArray(),
@@ -41,6 +42,7 @@ async function handleGetBootstrap(db, studentUserId) {
   }));
 
   const chapterStates = {};
+  const geminiLocks = {};
   const mistakes = [];
   const studyLogs = [];
   const attempts = [];
@@ -52,6 +54,8 @@ async function handleGetBootstrap(db, studentUserId) {
       settings = doc.value;
     } else if (doc.recordType === 'chapter_state' && doc.chapterId) {
       chapterStates[doc.chapterId] = doc.value;
+    } else if (doc.recordType === 'gemini_lock' && doc.value && doc.value.scope) {
+      geminiLocks[doc.value.scope] = doc.value;
     } else if (doc.recordType === 'mistake') {
       mistakes.push(doc.value);
     } else if (doc.recordType === 'study_log') {
@@ -68,10 +72,11 @@ async function handleGetBootstrap(db, studentUserId) {
     questions,
     settings,
     chapterStates,
+    geminiLocks,
     mistakes: mistakes.sort((a, b) => (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0)),
     examAttempts,
     studyLogs: studyLogs.sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey))),
-    practiceAttempts: attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)),
+    practiceAttempts: attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).slice(-300),
     pyqPapers: pyqPapers.sort((a, b) => Number(a.year) - Number(b.year)),
     vocabulary: vocabDocs,
     studyPlan,
@@ -100,7 +105,7 @@ module.exports = withAuth(async function handler(req, res) {
         db.collection('vocabulary').find({ chapterId }).toArray(),
         db.collection('questions').find({ chapterId }).toArray(),
         db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `chapter:${chapterId}` }),
-        db.collection('examAttempts').find({ userId: studentUserId, chapterId, status: 'submitted' }).sort({ submittedAt: -1 }).toArray()
+        db.collection('examAttempts').find({ userId: studentUserId, chapterId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).toArray()
       ]);
       if (!chapter) return sendError(res, 404, 'Chapter not found', 'NOT_FOUND');
       return sendJson(res, 200, {
@@ -327,6 +332,48 @@ module.exports = withAuth(async function handler(req, res) {
       saved.push(doc);
     }
     return sendJson(res, 200, { ok: true, savedCount: saved.length, questions: saved });
+  }
+
+  if (resource === 'geminiLock') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only student can update Gemini mastery locks.', 'FORBIDDEN');
+    }
+    const examType = String(body.examType || 'chapter_practice').trim();
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required', 'BAD_REQUEST');
+    const lockScope = `${examType}:${chapterId}`;
+    const lockRecKey = `gemini_lock:${lockScope}`;
+    const existingDoc = await db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: lockRecKey });
+    const nextLock = computeNextGeminiLock({
+      prevLock: existingDoc?.value || null,
+      examType,
+      chapterId,
+      attemptId: body.attemptId || null,
+      title: body.title || '',
+      questionIds: Array.isArray(body.questionIds) ? body.questionIds : [],
+      correctCount: Number(body.correctCount || 0),
+      totalQuestions: Number(body.totalQuestions || 0),
+      usedGemini: Boolean(body.usedGemini),
+      isSubmission: Boolean(body.isSubmission)
+    });
+    if (!nextLock) {
+      return sendError(res, 400, 'Invalid examType or chapterId for Gemini lock.', 'BAD_REQUEST');
+    }
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: lockRecKey },
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: lockRecKey,
+          recordType: 'gemini_lock',
+          chapterId,
+          value: nextLock,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, lock: nextLock });
   }
 
   return sendError(res, 400, 'Unknown POST resource.', 'BAD_RESOURCE');

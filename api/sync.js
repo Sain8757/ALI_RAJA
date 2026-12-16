@@ -1,7 +1,7 @@
 'use strict';
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
-const { gradeFrozenExam, newAttemptId } = require('../lib/examEngine');
+const { gradeFrozenExam, newAttemptId, buildGeminiLockScope, computeNextGeminiLock } = require('../lib/examEngine');
 const { sanitizeSectionFlags } = require('../lib/validation');
 
 function todayKey(date = new Date()) {
@@ -63,6 +63,30 @@ module.exports = withAuth(async function handler(req, res) {
             }
           }
         );
+        const dupScope = buildGeminiLockScope(dup.examType, dup.chapterId);
+        if (dupScope) {
+          const lockKey = `gemini_lock:${dupScope}`;
+          const prevLockDoc = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: lockKey });
+          const nextLock = computeNextGeminiLock({
+            prevLock: prevLockDoc?.value || null,
+            examType: dup.examType,
+            chapterId: dup.chapterId,
+            attemptId: dup.attemptId,
+            title: dup.title,
+            questionIds: dup.questionIds || [],
+            correctCount: graded.correctCount,
+            totalQuestions: graded.totalQuestions,
+            usedGemini: Boolean(dup.usedGemini),
+            isSubmission: true
+          });
+          if (nextLock) {
+            await db.collection('studentProgress').updateOne(
+              { userId: user.userId, recordKey: lockKey },
+              { $set: { userId: user.userId, recordKey: lockKey, recordType: 'gemini_lock', chapterId: dup.chapterId, value: nextLock, updatedAt: now } },
+              { upsert: true }
+            );
+          }
+        }
         syncedIds.push(evt.id);
         continue;
       }
