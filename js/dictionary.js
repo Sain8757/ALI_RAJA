@@ -26,6 +26,37 @@
     await global.ARStorage.setKV(RECENT_KV_KEY, next);
   }
 
+  function buildAutoDictionarySpeech(entry) {
+    if (!entry) return '';
+    const w = String(entry.word || '').trim();
+    const hindi = [];
+    if (Array.isArray(entry.hindiMeanings)) {
+      for (const m of entry.hindiMeanings) {
+        const clean = String(m || '').replace(/^\d+[.)]\s*/, '').trim();
+        if (clean && !hindi.includes(clean)) hindi.push(clean);
+      }
+    }
+    if (hindi.length < 2 && entry.hindiMeaning) {
+      const hm = String(entry.hindiMeaning).trim();
+      if (hm && !hindi.includes(hm)) hindi.push(hm);
+    }
+    if (hindi.length < 2 && entry.hindiDefinition) {
+      const hd = String(entry.hindiDefinition).trim();
+      if (hd && !hindi.includes(hd)) hindi.push(hd);
+    }
+    const topTwo = hindi.slice(0, 2);
+    const meaningPart = topTwo.length > 0 ? `अर्थ: ${topTwo.join(', या ')}।` : '';
+    const ex = String(entry.hindiExample || entry.exampleSentence || entry.ncertLine || '').trim();
+    const exPart = ex ? `उदाहरण: ${ex}` : '';
+    return [w ? `${w}.` : '', meaningPart, exPart].filter(Boolean).join(' ').slice(0, 420);
+  }
+
+  function speakDictionaryAuto(entry) {
+    const line = buildAutoDictionarySpeech(entry);
+    if (!line || !global.ARSpeech || !global.ARSpeech.isSupported()) return;
+    global.ARSpeech.speak(line, 'hi-IN', 1.0, { voiceName: 'Aoede' });
+  }
+
   function renderEntryCard(entry, esc, options = {}) {
     const speechReady = global.ARSpeech && global.ARSpeech.isSupported();
     const meanings = Array.isArray(entry.meanings) && entry.meanings.length > 0
@@ -192,41 +223,52 @@
       });
     }
 
-    async function performSearch(rawWord) {
+    async function performSearch(rawWord, opts = {}) {
       const term = String(rawWord || '').trim();
       if (!term) return;
+      const shouldSpeak = opts.autoSpeak !== false;
+      if (shouldSpeak) global.ARSpeech?.primeForGesture?.();
       query = term;
       errorMsg = '';
 
       // 1. Check recent offline dictionary cache & chapter vocabulary first
       const lower = term.toLowerCase();
       const recentHit = (await getRecentEntries()).find((e) => String(e.word || '').toLowerCase() === lower);
-      if (recentHit) {
+      if (recentHit && (!navigator.onLine || (Array.isArray(recentHit.hindiMeanings) && recentHit.hindiMeanings.length >= 3 && recentHit.hindiExample))) {
         liveResult = recentHit;
         draw();
+        if (shouldSpeak) speakDictionaryAuto(liveResult);
         return;
       }
 
       const localVocabHit = vocabWords.find((w) => String(w.word || '').toLowerCase() === lower);
-      if (localVocabHit) {
+      if (localVocabHit && !navigator.onLine) {
         liveResult = localVocabHit;
         draw();
+        if (shouldSpeak) speakDictionaryAuto(liveResult);
         return;
       }
 
       if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
-        errorMsg = 'Offline Mode: Exact word not in local bank yet. Connect online to look up new words.';
-        draw();
+        if (recentHit || localVocabHit) {
+          liveResult = recentHit || localVocabHit;
+          draw();
+          if (shouldSpeak) speakDictionaryAuto(liveResult);
+        } else {
+          errorMsg = 'Offline Mode: Exact word not in local bank yet. Connect online to look up new words.';
+          draw();
+        }
         return;
       }
 
       searching = true;
       draw();
       try {
-        const res = await global.ARApi.aiRequest({ action: 'dictionary', word: term });
+        const res = await global.ARApi.aiRequest({ action: 'dictionary', word: term, requireHindiMeanings: true });
         if (res && res.entry) {
           liveResult = res.entry;
           await saveRecentEntry(res.entry);
+          if (shouldSpeak) speakDictionaryAuto(liveResult);
         }
       } catch (err) {
         errorMsg = err.message || 'Could not look up this word.';
@@ -324,7 +366,7 @@
 
     await draw();
     if (query) {
-      performSearch(query);
+      performSearch(query, { autoSpeak: false });
     }
   }
 
@@ -704,9 +746,11 @@
     }
   }
 
-  async function lookupFloatingWord(rawText) {
+  async function lookupFloatingWord(rawText, opts = {}) {
     const term = String(rawText || '').trim().slice(0, 200);
     if (!term) return;
+    const shouldSpeak = opts.autoSpeak !== false;
+    if (shouldSpeak) global.ARSpeech?.primeForGesture?.();
     floatingState.query = term;
     floatingState.error = '';
 
@@ -716,6 +760,7 @@
       floatingState.result = recentHit;
       floatingState.loading = false;
       renderFloatingPanel();
+      if (shouldSpeak) speakDictionaryAuto(floatingState.result);
       return;
     }
 
@@ -724,6 +769,7 @@
       const localHit = recentHit || vocabWords.find((w) => String(w.word || '').toLowerCase() === lower);
       if (localHit) {
         floatingState.result = localHit;
+        if (shouldSpeak) speakDictionaryAuto(floatingState.result);
       } else {
         floatingState.result = null;
         floatingState.error = 'Offline Mode: Naya word search karne ke liye internet zaroori hai.';
@@ -744,6 +790,7 @@
       if (res && res.entry) {
         floatingState.result = res.entry;
         await saveRecentEntry(res.entry);
+        if (shouldSpeak) speakDictionaryAuto(floatingState.result);
       } else {
         floatingState.error = 'Meaning load nahi ho paayi.';
       }

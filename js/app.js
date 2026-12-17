@@ -690,6 +690,22 @@
 
   global.ARSpeech = {
     isSupported: () => Boolean(aiAudioEl) || (typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined'),
+    primeForGesture: () => {
+      if (!aiAudioEl) return;
+      try {
+        if (!aiAudioEl.paused) return;
+        aiAudioEl.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const p = aiAudioEl.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (aiAudioEl.src.startsWith('data:audio/wav;base64,UklGRigAAABX')) {
+              aiAudioEl.pause();
+              aiAudioEl.currentTime = 0;
+            }
+          }).catch(() => {});
+        }
+      } catch (_err) {}
+    },
     stop: () => {
       speechSeq += 1;
       try {
