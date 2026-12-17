@@ -116,13 +116,27 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" style="margin-bottom:14px;">
         <div class="row-wrap" style="justify-content:space-between;">
           <div>
             <h2 class="section-heading" style="margin:0;">Parent Monitoring Access</h2>
             <p class="small-note" style="margin:4px 0 0;">Parent dashboard is protected under a separate Parent account (<code>parent</code>).</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="prof-switch-parent">Switch to Parent Login</button>
+        </div>
+      </div>
+
+      <div class="card card-sky">
+        <div class="par-refresh-card">
+          <div>
+            <h2 class="section-heading" style="margin:0;">App Update &amp; Hard Refresh</h2>
+            <p class="small-note" style="margin:4px 0 0;">
+              Naye changes ya UI update turant laane ke liye yahan tap karein — baar-baar Safari se Add to Home Screen nahi karna padega.
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="prof-hard-refresh-btn" ${!navigator.onLine ? 'disabled' : ''}>
+            &#8635; Hard Refresh App
+          </button>
         </div>
       </div>
     `;
@@ -148,6 +162,10 @@
     container.querySelector('#prof-switch-parent').addEventListener('click', async () => {
       await global.ARAuth.logout();
       global.ARApp.restartApp('parent');
+    });
+
+    container.querySelector('#prof-hard-refresh-btn')?.addEventListener('click', () => {
+      global.ARApp.hardRefreshApp?.();
     });
 
     (async () => {

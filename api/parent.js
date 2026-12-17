@@ -291,14 +291,48 @@ module.exports = withAuth(async function handler(req, res) {
     const title = String(body.title || '').trim().slice(0, 100) || 'Parent Reminder — ALI RAJA';
     const msgBody = String(body.body || '').trim().slice(0, 300);
     if (!msgBody) return sendError(res, 400, 'Alert message text is required.', 'BAD_REQUEST');
+
+    const createdAt = Date.now();
+    const alertId = `pa_${createdAt}_${Math.random().toString(36).slice(2, 7)}`;
+    const alertValue = {
+      alertId,
+      title,
+      body: msgBody,
+      createdAt,
+      from: auth.user.username || 'parent',
+      acknowledgedAt: null
+    };
+
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: 'parent_alert:latest' },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: 'parent_alert:latest',
+          recordType: 'parent_alert_latest',
+          value: alertValue,
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true }
+    );
+
     const fullStudent = await db.collection('users').findOne(
       { userId: student.userId },
       { projection: { userId: 1, pushSubscriptions: 1 } }
     );
     const subs = Array.isArray(fullStudent?.pushSubscriptions) ? fullStudent.pushSubscriptions : [];
     if (subs.length === 0) {
-      return sendError(res, 400, 'No iPad/browser is subscribed yet. Enable Study Alerts on Ali\'s iPad first.', 'NO_SUBSCRIPTIONS');
+      return sendJson(res, 200, {
+        ok: true,
+        savedForApp: true,
+        sent: 0,
+        failed: 0,
+        noPushDevice: true,
+        alert: alertValue
+      });
     }
+
     const vapid = await getOrCreateVapidKeys(db);
     const results = await Promise.all(
       subs.map(async (sub) => {
@@ -306,9 +340,12 @@ module.exports = withAuth(async function handler(req, res) {
           const resPush = await sendWebPushNotification(sub, {
             title,
             body: msgBody,
-            tag: 'aliraja-parent-msg',
+            tag: `aliraja-parent-msg-${alertId}`,
             renotify: true,
-            url: './'
+            isParentAlert: true,
+            alertId,
+            createdAt,
+            url: `./?parentAlert=${encodeURIComponent(alertId)}`
           }, vapid);
           return { endpoint: sub.endpoint, ...resPush };
         } catch (err) {
@@ -325,8 +362,11 @@ module.exports = withAuth(async function handler(req, res) {
     }
     return sendJson(res, 200, {
       ok: true,
+      savedForApp: true,
       sent: results.filter((r) => r.ok).length,
-      failed: results.filter((r) => !r.ok).length
+      failed: results.filter((r) => !r.ok).length,
+      noPushDevice: false,
+      alert: alertValue
     });
   }
 

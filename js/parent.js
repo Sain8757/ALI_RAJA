@@ -527,6 +527,18 @@
 
         <div id="par-tab-panel"></div>
 
+        <div class="card card-sky par-no-print" style="border-radius:16px;">
+          <div class="par-refresh-card">
+            <div>
+              <strong style="color:var(--navy-900);display:inline-flex;align-items:center;gap:6px;">${ico('refresh', 15)} App Update &amp; Hard Refresh</strong>
+              <div class="small-note" style="margin-top:2px;">Naye changes turant laane ke liye tap karein — baar-baar Add to Home Screen nahi karna padega.</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="par-hard-refresh-btn" ${!navigator.onLine ? 'disabled' : ''}>
+              ${ico('refresh', 14)} Hard Refresh
+            </button>
+          </div>
+        </div>
+
         <nav class="par-bottom-dock par-no-print" role="tablist" aria-label="Parent Mobile Navigation">
           <button type="button" class="par-dock-btn" data-par-tab="overview">
             ${ico('today', 21)}
@@ -557,6 +569,9 @@
     container.querySelector('#par-refresh-btn')?.addEventListener('click', async () => {
       await global.ARStorage.hydrateFromServer();
       renderParentDashboard(container);
+    });
+    container.querySelector('#par-hard-refresh-btn')?.addEventListener('click', () => {
+      global.ARApp.hardRefreshApp?.();
     });
     container.querySelector('#par-logout-btn')?.addEventListener('click', async () => {
       await global.ARAuth.logout();
@@ -2339,7 +2354,7 @@
               <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
                 <div>
                   <h2 class="section-heading" style="margin:0;">Ali&rsquo;s iPad Push Alerts</h2>
-                  <p class="small-note" style="margin:3px 0 0;">Send timetable check, test alert, ya custom message to Ali&rsquo;s iPad.</p>
+                  <p class="small-note" style="margin:3px 0 0;">Yahan se bheja gaya alert Ali ke device par notification me likha aayega aur voice me bolega bhi.</p>
                 </div>
                 <span class="badge badge-neutral" id="par-push-devices-badge">Checking...</span>
               </div>
@@ -2761,8 +2776,13 @@
           if (sendBtn) sendBtn.disabled = true;
           try {
             const res = await global.ARApi.parentAction('send_custom_push', { title, body });
-            if (feedbackEl) feedbackEl.textContent = `Custom alert delivered to ${res.sent || 0} device(s).`;
-            global.ARApp.showToast(`Message sent to ${res.sent || 0} device(s)!`, 'success');
+            if (res.noPushDevice) {
+              if (feedbackEl) feedbackEl.textContent = 'Message saved! Ali ke app me likh ke aur bol ke alert dikhega (lock-screen push ke liye Ali ki Profile me iPad Alerts ON karein).';
+              global.ARApp.showToast('Alert saved — Ali ke app me likha aur bola jaayega!', 'success');
+            } else {
+              if (feedbackEl) feedbackEl.textContent = `Alert sent to ${res.sent || 0} device(s) — Ali ke device par notification likha aur voice me bola jaayega!`;
+              global.ARApp.showToast(`Alert sent (${res.sent || 0} device) — written + voice!`, 'success');
+            }
             if (panel.querySelector('#par-cp-body')) panel.querySelector('#par-cp-body').value = '';
           } catch (err) {
             if (feedbackEl) feedbackEl.textContent = err.message || 'Failed.';

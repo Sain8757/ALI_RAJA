@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.17.0';
+const CACHE_NAME = 'ali-raja-jmi-v3.18.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -112,6 +112,13 @@ self.addEventListener('push', (event) => {
   }
   const title = payload.title || 'ALI RAJA • Study Reminder';
   const body = payload.body || 'Ali, apna timetable chapter open kar lo!';
+  const alertMeta = {
+    alertId: payload.alertId || (`push_${Date.now()}`),
+    title,
+    body,
+    createdAt: payload.createdAt || Date.now(),
+    isParentAlert: Boolean(payload.isParentAlert)
+  };
   const options = {
     body,
     icon: './assets/icon-192.png',
@@ -119,15 +126,37 @@ self.addEventListener('push', (event) => {
     tag: payload.tag || 'aliraja-study-reminder',
     renotify: Boolean(payload.renotify),
     data: {
-      url: payload.url || './'
+      url: payload.url || './',
+      ...alertMeta
     }
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      alertMeta.isParentAlert
+        ? clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+            for (const client of windowClients) {
+              if (client.url && client.url.startsWith(self.location.origin)) {
+                try {
+                  client.postMessage({
+                    type: 'PARENT_ALERT_RECEIVED',
+                    fromSwPush: true,
+                    alert: alertMeta,
+                    url: payload.url || './'
+                  });
+                } catch (_err) {}
+              }
+            }
+          })
+        : Promise.resolve()
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const rawUrl = (event.notification && event.notification.data && event.notification.data.url) || './';
+  const data = (event.notification && event.notification.data) || {};
+  const rawUrl = data.url || './';
   const targetUrl = new URL(rawUrl, self.location.origin).href;
 
   event.waitUntil(
@@ -135,10 +164,25 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of windowClients) {
         if (client.url && client.url.startsWith(self.location.origin)) {
           return client.focus().then((focused) => {
+            const target = focused || client;
             try {
-              (focused || client).postMessage({ type: 'OPEN_ALERT_TARGET', url: targetUrl });
+              target.postMessage({ type: 'OPEN_ALERT_TARGET', url: targetUrl });
+              if (data.isParentAlert && data.body) {
+                target.postMessage({
+                  type: 'PARENT_ALERT_RECEIVED',
+                  fromSwPush: true,
+                  alert: {
+                    alertId: data.alertId || (`click_${Date.now()}`),
+                    title: data.title || event.notification.title || 'Parent Reminder — ALI RAJA',
+                    body: data.body,
+                    createdAt: data.createdAt || Date.now(),
+                    isParentAlert: true
+                  },
+                  url: targetUrl
+                });
+              }
             } catch (_err) {}
-            return focused || client;
+            return target;
           });
         }
       }

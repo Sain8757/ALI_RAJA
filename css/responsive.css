@@ -29,27 +29,38 @@
 }
 
 @media (max-width: 640px) {
-  .header-inner { height: 60px; }
-  .header-actions { gap: 5px; }
-  .history-controls { gap: 3px; padding-right: 5px; }
-  .history-btn { width: 32px; height: 32px; }
-  .history-btn svg { width: 16px; height: 16px; }
-  .brand-logo { width: 36px; height: 36px; }
-  .brand-name { font-size: 0.96rem; }
+  .header-inner { height: 52px; }
+  .header-actions { gap: 4px; }
+  .history-controls { gap: 3px; padding-right: 4px; }
+  .history-btn { width: 30px; height: 30px; }
+  .history-btn svg { width: 15px; height: 15px; }
+  .brand-logo { width: 32px; height: 32px; }
+  .brand-name { font-size: 0.9rem; }
   .brand-sub { display: none; }
   .status-pill .status-label { display: none; }
-  .status-pill { padding: 6px 8px; }
+  .status-pill { padding: 5px 7px; }
 
   .main-content {
-    padding: 16px max(12px, var(--safe-right)) calc(var(--bottom-nav-height) + 24px + var(--safe-bottom)) max(12px, var(--safe-left));
+    padding: 10px max(10px, var(--safe-right)) calc(var(--bottom-nav-height) + 16px + var(--safe-bottom)) max(10px, var(--safe-left));
   }
 
-  .card { padding: 16px; border-radius: var(--radius-md); }
-  .hero-banner { padding: 20px 16px; }
-  .hero-title { font-size: 1.48rem; }
-  .page-title { font-size: 1.32rem; }
-  .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-snapshot-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { padding: 12px; border-radius: 14px; }
+  .stat-tile { padding: 10px 11px; border-radius: 13px; }
+  .stat-val { font-size: 1.12rem; }
+  .stat-label { font-size: 0.71rem; }
+  .stat-hint { font-size: 0.67rem; }
+  .hero-banner { padding: 14px 13px; border-radius: 15px; }
+  .hero-title { font-size: 1.24rem; }
+  .page-title { font-size: 1.12rem; }
+  .page-subtitle { font-size: 0.8rem; }
+  .section-heading { font-size: 0.94rem; }
+  .small-note { font-size: 0.75rem; }
+  .btn { min-height: 37px; padding: 7px 12px; font-size: 0.82rem; border-radius: 11px; }
+  .btn-sm { min-height: 31px; padding: 5px 9px; font-size: 0.75rem; }
+  .bottom-nav { padding: 4px max(6px, var(--safe-right)) calc(4px + var(--safe-bottom)) max(6px, var(--safe-left)); }
+  .bottom-nav-item { min-height: 44px; font-size: 0.66rem; gap: 2px; }
+  .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .dash-snapshot-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .diff-stats-grid { grid-template-columns: 1fr; }
   .tt-row { flex-direction: column; align-items: flex-start; }
   .tt-time { min-width: 0; }
@@ -57,43 +68,43 @@
   .pyq-3d-book { width: 82px; height: 108px; }
   .jmi-pillars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .focus-dock { right: 10px; left: 10px; justify-content: space-between; }
-  #header-dict-btn { padding: 5px 8px; font-size: 0.74rem; }
-  .nav-cards-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  #header-dict-btn { padding: 4px 7px; font-size: 0.7rem; }
+  .nav-cards-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; gap: 10px; }
   .palette-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .question-text { font-size: 1.08rem; }
-  .option-btn { min-height: 52px; padding: 11px 13px; }
-  .exam-topbar { padding: 10px 12px; }
-  .exam-timer-pill { font-size: 1rem; padding: 6px 12px; }
-  .chapter-tab-btn { min-width: 100px; padding: 8px 10px; font-size: 0.84rem; }
+  .question-text { font-size: 1.0rem; }
+  .option-btn { min-height: 46px; padding: 9px 12px; font-size: 0.88rem; }
+  .exam-topbar { padding: 8px 10px; }
+  .exam-timer-pill { font-size: 0.92rem; padding: 5px 10px; }
+  .chapter-tab-btn { min-width: 90px; padding: 7px 9px; font-size: 0.8rem; }
 
-  .learn-hero { align-items: flex-start; gap: 10px; padding: 4px 0 14px; }
-  .learn-hero .page-subtitle { max-width: 35ch; font-size: 0.88rem; }
+  .learn-hero { align-items: flex-start; gap: 8px; padding: 2px 0 10px; }
+  .learn-hero .page-subtitle { max-width: 35ch; font-size: 0.82rem; }
   .learn-hero-side { width: 100%; justify-content: space-between; }
-  .learn-unit-count strong { font-size: 1.15rem; }
-  .learn-tools { align-items: stretch; flex-direction: column; gap: 8px; margin: 14px 0 10px; }
+  .learn-unit-count strong { font-size: 1.05rem; }
+  .learn-tools { align-items: stretch; flex-direction: column; gap: 8px; margin: 10px 0 8px; }
   .learn-search-wrap { width: 100%; }
-  .learn-progress-count { align-self: flex-end; font-size: 0.78rem; }
-  .subject-tabs { margin-right: -12px; padding-right: 12px; }
-  .filter-chip { min-height: 38px; padding: 7px 11px; font-size: 0.82rem; }
-  .chapter-card { padding: 15px; gap: 11px; }
+  .learn-progress-count { align-self: flex-end; font-size: 0.74rem; }
+  .subject-tabs { margin-right: -10px; padding-right: 10px; }
+  .filter-chip { min-height: 34px; padding: 6px 10px; font-size: 0.78rem; }
+  .chapter-card { padding: 12px; gap: 8px; }
   .chapter-card .row-wrap { gap: 5px; }
-  .chapter-card .badge { padding: 4px 8px; font-size: 0.7rem; }
-  .subject-shelf { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .subject-book-card { grid-template-columns: minmax(105px, 0.62fr) minmax(0, 1fr); gap: 12px; padding: 11px; }
-  .subject-cover { padding: 10px 9px 9px 13px; }
-  .subject-cover-title { font-size: 0.9rem; }
-  .subject-cover-brand { font-size: 0.58rem; }
-  .subject-cover-brand span { font-size: 0.48rem; }
-  .subject-book-info { gap: 7px; }
-  .subject-book-info > strong { font-size: 0.98rem; }
-  .subject-book-meta { font-size: 0.78rem; }
+  .chapter-card .badge { padding: 3px 7px; font-size: 0.68rem; }
+  .subject-shelf { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .subject-book-card { grid-template-columns: minmax(96px, 0.58fr) minmax(0, 1fr); gap: 10px; padding: 10px; }
+  .subject-cover { padding: 9px 8px 8px 11px; }
+  .subject-cover-title { font-size: 0.84rem; }
+  .subject-cover-brand { font-size: 0.55rem; }
+  .subject-cover-brand span { font-size: 0.46rem; }
+  .subject-book-info { gap: 6px; }
+  .subject-book-info > strong { font-size: 0.9rem; }
+  .subject-book-meta { font-size: 0.74rem; }
   .history-controls + .status-pill + #btn-install-pwa { display: none; }
-  .timetable-card { align-items: flex-start; flex-direction: column; padding: 15px; }
+  .timetable-card { align-items: flex-start; flex-direction: column; padding: 12px; }
   .timetable-card .btn { width: 100%; }
   .vocab-syn-ant-grid { grid-template-columns: 1fr; }
   .difficulty-selector-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ncert-pdf-frame { height: 65vh; min-height: 360px; }
-  .par-pyq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .par-pyq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 }
 
 @media (min-width: 1025px) {

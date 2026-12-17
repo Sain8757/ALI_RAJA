@@ -373,7 +373,12 @@
     });
 
     navigator.serviceWorker.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'OPEN_ALERT_TARGET' && event.data.url) {
+      if (!event.data) return;
+      if (event.data.type === 'PARENT_ALERT_RECEIVED' && event.data.alert && global.ARAuth?.isStudent()) {
+        global.ARSchedule?.deliverParentAlert?.(event.data.alert, { fromSwPush: Boolean(event.data.fromSwPush) });
+        return;
+      }
+      if (event.data.type === 'OPEN_ALERT_TARGET' && event.data.url) {
         try {
           const parsed = new URL(event.data.url, window.location.origin);
           const openCh = parsed.searchParams.get('openChapter');
@@ -387,6 +392,31 @@
         } catch (_err) {}
       }
     });
+  }
+
+  async function hardRefreshApp() {
+    if (!navigator.onLine) {
+      showToast('Hard Refresh ke liye internet connection zaroori hai.', 'warning');
+      return;
+    }
+    showToast('App cache clear ho raha hai, latest version load ho raha hai...', 'info');
+    try {
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((key) => key !== TTS_CACHE_NAME)
+            .map((key) => caches.delete(key).catch(() => false))
+        );
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      }
+    } catch (_err) {}
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('refresh', String(Date.now()));
+    window.location.replace(nextUrl.toString());
   }
 
   async function restartApp(defaultUsername = 'ali.raja') {
@@ -406,6 +436,21 @@
       await global.ARStorage.hydrateFromServer();
     }
 
+    const urlParams = new URLSearchParams(window.location.search || '');
+    const deepChapterId = urlParams.get('openChapter');
+    const deepTab = urlParams.get('tab') || 'notes';
+    const deepRoute = urlParams.get('openRoute');
+    const hasRefreshParam = urlParams.has('refresh');
+    const deepParentAlert = urlParams.get('parentAlert');
+    if (deepChapterId || deepRoute || hasRefreshParam || deepParentAlert) {
+      try {
+        history.replaceState(history.state, '', `${location.pathname}${location.hash || ''}`);
+      } catch (_err) {}
+    }
+    if (hasRefreshParam) {
+      showToast('App updated to latest version ✓', 'success');
+    }
+
     if (authRes.user.role === 'parent') {
       updateShellForRole('parent');
       await global.ARParent.renderParentDashboard(main);
@@ -413,15 +458,6 @@
     }
 
     updateShellForRole('student');
-    const urlParams = new URLSearchParams(window.location.search || '');
-    const deepChapterId = urlParams.get('openChapter');
-    const deepTab = urlParams.get('tab') || 'notes';
-    const deepRoute = urlParams.get('openRoute');
-    if (deepChapterId || deepRoute) {
-      try {
-        history.replaceState(history.state, '', `${location.pathname}${location.hash || ''}`);
-      } catch (_err) {}
-    }
 
     const activeExam = await global.ARStorage.getActiveExam();
     if (activeExam && activeExam.questions && activeExam.questions.length > 0) {
@@ -1317,6 +1353,7 @@
     getCurrentRouteState: () => ({ ...currentRouteState }),
     goBack,
     restartApp,
+    hardRefreshApp,
     openInstallHelp,
     showToast,
     openCustomDialog,

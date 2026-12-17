@@ -342,6 +342,16 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    if (req.method === 'GET' && action === 'latestAlert') {
+      const student = await resolveStudentUser(db);
+      if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
+      const doc = await db.collection('studentProgress').findOne({
+        userId: student.userId,
+        recordKey: 'parent_alert:latest'
+      });
+      return sendJson(res, 200, { ok: true, alert: doc?.value || null });
+    }
+
     if (req.method !== 'POST') {
       return sendError(res, 405, 'Method not allowed.', 'METHOD_NOT_ALLOWED');
     }
@@ -439,6 +449,29 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, { ok: true, dateKey: ist.dateKey, acknowledgedAt });
     }
 
+    if (action === 'ackParentAlert') {
+      const student = await resolveStudentUser(db);
+      if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
+      const alertId = String(body?.alertId || '').trim();
+      const doc = await db.collection('studentProgress').findOne({
+        userId: student.userId,
+        recordKey: 'parent_alert:latest'
+      });
+      const acknowledgedAt = Date.now();
+      if (doc && doc.value && (!alertId || doc.value.alertId === alertId)) {
+        await db.collection('studentProgress').updateOne(
+          { userId: student.userId, recordKey: 'parent_alert:latest' },
+          {
+            $set: {
+              'value.acknowledgedAt': acknowledgedAt,
+              updatedAt: new Date()
+            }
+          }
+        );
+      }
+      return sendJson(res, 200, { ok: true, alertId, acknowledgedAt });
+    }
+
     if (action === 'test') {
       const student = await resolveStudentUser(db);
       const subs = Array.isArray(student?.pushSubscriptions) ? student.pushSubscriptions : [];
@@ -446,11 +479,15 @@ module.exports = async function handler(req, res) {
         return sendError(res, 400, 'No iPad/browser is subscribed yet. Enable Study Alerts on Ali\'s iPad first.', 'NO_SUBSCRIPTIONS');
       }
       const vapid = await getOrCreateVapidKeys(db);
+      const nowMs = Date.now();
       const delivery = await dispatchToSubscriptions(db, student.userId, subs, {
         title: 'ALI RAJA • Test Study Alert ✓',
         body: 'Ali, background study reminders iPad par kaam kar rahe hain! Tap karke app open karo.',
         tag: 'aliraja-test',
         renotify: true,
+        isParentAlert: true,
+        alertId: `test_${nowMs}`,
+        createdAt: nowMs,
         url: './'
       }, vapid);
       return sendJson(res, 200, { ok: true, ...delivery });

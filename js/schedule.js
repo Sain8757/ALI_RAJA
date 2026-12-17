@@ -11,11 +11,15 @@
   const TEMP_TEST_SEEN_KEY = 'tempAlertVerified_2026_12_16';
   const MISSION_LOCK_KEY = 'dailyMissionLock';
   const ALERT_PREFS_KEY = 'studentAlertPrefs';
+  const PARENT_ALERT_SEEN_KEY = 'seenParentAlertIds';
+  const PARENT_POLL_INTERVAL_MS = 20000;
   const REPEAT_NAG_MS = 5 * 60 * 1000;
   const REPEAT_WAKEUP_MS = 2 * 60 * 1000;
   const MAX_NAG_STAGE = 5;
   const MAX_WAKEUP_STAGE = 30;
   let userGestureSeen = false;
+  let lastParentPollAt = 0;
+  const handledParentAlertIds = new Set();
 
   const SYLLABUS_TRACKS = [
     { key: 'math', label: 'Maths', subjectIds: ['math-old', 'math-new'] },
@@ -383,6 +387,152 @@
         }
       }
       new Notification(title, { body, icon: './assets/icon-192.png' });
+    } catch (_err) {}
+  }
+
+  function speakParentAlert(alert) {
+    if (!alert || !alert.body) return false;
+    const rawTitle = String(alert.title || '').trim();
+    const cleanBody = String(alert.body || '').trim();
+    const isDefaultTitle = !rawTitle || /parent\s*(reminder|alert|message)/i.test(rawTitle) || /ali raja/i.test(rawTitle);
+    const spoken = isDefaultTitle
+      ? `अली, पेरेंट्स का मैसेज आया है: ${cleanBody}`
+      : `अली, पेरेंट्स का मैसेज आया है: ${rawTitle}. ${cleanBody}`;
+    return speakScheduleLine(spoken);
+  }
+
+  function removeParentAlertBanner() {
+    document.getElementById('parent-alert-banner')?.remove();
+  }
+
+  function acknowledgeParentAlertDelivery(alert) {
+    removeParentAlertBanner();
+    if (global.ARSpeech) global.ARSpeech.stop();
+    if (alert && alert.alertId && navigator.onLine && global.ARApi?.acknowledgeParentAlert) {
+      global.ARApi.acknowledgeParentAlert(alert.alertId).catch(() => {});
+    }
+  }
+
+  function renderParentAlertBanner(alert) {
+    if (!alert || !alert.body) return;
+    const main = document.getElementById('main-content');
+    const host = main?.parentNode || document.body;
+    if (!host) return;
+
+    removeParentAlertBanner();
+    const esc = global.ARAnalytics.escapeHtml;
+    const banner = document.createElement('section');
+    banner.id = 'parent-alert-banner';
+    banner.className = 'parent-alert-banner';
+    banner.setAttribute('role', 'alert');
+    const timeLabel = alert.createdAt
+      ? new Date(alert.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : 'Just now';
+
+    banner.innerHTML = `
+      <div style="flex:1;min-width:210px;">
+        <div class="row-wrap" style="gap:6px;align-items:center;">
+          <span class="badge" style="background:rgba(255,255,255,0.2);color:#ffffff;">Parent Notification</span>
+          <span style="font-size:0.74rem;color:rgba(224,242,254,0.88);">${esc(timeLabel)}</span>
+        </div>
+        <div class="parent-alert-banner-title">${esc(alert.title || 'Parent Reminder — ALI RAJA')}</div>
+        <div class="parent-alert-banner-body">${esc(alert.body)}</div>
+      </div>
+      <div class="row-wrap" style="gap:6px;align-items:center;">
+        <button type="button" class="btn btn-sky btn-sm" id="pab-speak-btn">🔊 Dobara Suno</button>
+        <button type="button" class="btn btn-primary btn-sm" id="pab-ack-btn" style="background:#ffffff;color:#0b1e3b;border-color:#ffffff;">✓ Padh Liya</button>
+      </div>
+    `;
+
+    if (main && main.parentNode) {
+      main.parentNode.insertBefore(banner, main);
+    } else {
+      host.prepend(banner);
+    }
+
+    banner.querySelector('#pab-speak-btn')?.addEventListener('click', () => {
+      userGestureSeen = true;
+      speakParentAlert(alert);
+    });
+    banner.querySelector('#pab-ack-btn')?.addEventListener('click', () => {
+      userGestureSeen = true;
+      acknowledgeParentAlertDelivery(alert);
+    });
+  }
+
+  async function deliverParentAlert(alert, opts = {}) {
+    if (!alert || !alert.body) return;
+    if (!global.ARAuth || !global.ARAuth.isStudent()) return;
+    const alertId = String(alert.alertId || `${alert.title || ''}:${alert.body}`).slice(0, 120);
+    if (!opts.force && handledParentAlertIds.has(alertId)) return;
+
+    const storedSeen = await global.ARStorage.getKV(PARENT_ALERT_SEEN_KEY, []);
+    const seenList = Array.isArray(storedSeen) ? storedSeen : [];
+    if (!opts.force && seenList.includes(alertId)) {
+      handledParentAlertIds.add(alertId);
+      return;
+    }
+
+    handledParentAlertIds.add(alertId);
+    const nextSeen = [...seenList.filter((id) => id !== alertId), alertId].slice(-25);
+    await global.ARStorage.setKV(PARENT_ALERT_SEEN_KEY, nextSeen);
+
+    renderParentAlertBanner(alert);
+
+    if (!opts.fromSwPush) {
+      maybeShowLocalNotification(alert.title || 'Parent Reminder — ALI RAJA', alert.body, './');
+    }
+
+    const prefs = await getAlertPrefs();
+    if (prefs.voiceEnabled !== false) {
+      speakParentAlert(alert);
+    }
+
+    const dialog = document.getElementById('app-dialog');
+    const activeExam = await global.ARStorage.getActiveExam();
+    const inActiveExam = Boolean(activeExam && activeExam.questions && activeExam.questions.length > 0);
+    if (!inActiveExam && (!dialog || !dialog.open)) {
+      const esc = global.ARAnalytics.escapeHtml;
+      const bodyHtml = `
+        <div class="notice-banner is-info" style="margin-bottom:10px;">
+          <div><strong>${esc(alert.title || 'Parent Reminder — ALI RAJA')}</strong></div>
+        </div>
+        <p style="font-size:1.05rem;font-weight:700;color:var(--navy-900);line-height:1.45;margin:0;">
+          ${esc(alert.body)}
+        </p>
+      `;
+      global.ARApp.openCustomDialog(
+        'Parent Message — Notification',
+        bodyHtml,
+        [
+          { label: '🔊 Bol ke Sunao', className: 'btn btn-sky', id: 'parent-alert-speak-btn' },
+          { label: '✓ Ok, Padh Liya', className: 'btn btn-primary', id: 'parent-alert-ack-btn' }
+        ]
+      );
+      document.getElementById('parent-alert-speak-btn')?.addEventListener('click', () => {
+        userGestureSeen = true;
+        speakParentAlert(alert);
+      });
+      document.getElementById('parent-alert-ack-btn')?.addEventListener('click', () => {
+        userGestureSeen = true;
+        global.ARApp.closeDialog();
+        acknowledgeParentAlertDelivery(alert);
+      });
+    }
+  }
+
+  async function checkParentAlert(force = false) {
+    if (!navigator.onLine || !global.ARAuth || !global.ARAuth.isStudent()) return;
+    if (!global.ARApi || !global.ARApi.fetchLatestParentAlert) return;
+    const nowMs = Date.now();
+    if (!force && (nowMs - lastParentPollAt) < PARENT_POLL_INTERVAL_MS) return;
+    lastParentPollAt = nowMs;
+    try {
+      const res = await global.ARApi.fetchLatestParentAlert();
+      const alert = res && res.alert;
+      if (alert && alert.body && !alert.acknowledgedAt) {
+        await deliverParentAlert(alert);
+      }
     } catch (_err) {}
   }
 
@@ -921,6 +1071,7 @@
       if (activeExam && activeExam.questions && activeExam.questions.length > 0) return;
 
       recordStudyActivity();
+      await checkParentAlert(false);
 
       const now = new Date();
       const dateKey = global.ARStorage.todayKey(now);
@@ -1021,17 +1172,26 @@
     document.addEventListener('pointerdown', markGesture, { once: true, passive: true });
     document.addEventListener('keydown', markGesture, { once: true, passive: true });
 
+    checkParentAlert(true);
     checkNow();
     intervalId = global.setInterval(checkNow, 15000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) checkNow();
+      if (!document.hidden) {
+        checkParentAlert(true);
+        checkNow();
+      }
     });
-    global.addEventListener('focus', checkNow);
+    global.addEventListener('focus', () => {
+      checkParentAlert(true);
+      checkNow();
+    });
   }
 
   global.ARSchedule = {
     start,
     checkNow,
+    deliverParentAlert,
+    checkParentAlert,
     openTimetable,
     getLiveScheduleSummary,
     getDailyFourChapterMission,
