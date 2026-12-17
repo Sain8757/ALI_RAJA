@@ -56,10 +56,11 @@
   }
 
   function getChapterFullPool(chapterId, subjectId, curatedQuestions) {
+    const activeQuestions = (curatedQuestions || []).filter((q) => !q || !q.disabledByParent);
     if (global.ARGenerator && typeof global.ARGenerator.buildChapterRotationalPool === 'function') {
-      return global.ARGenerator.buildChapterRotationalPool(chapterId, subjectId, curatedQuestions, TARGET_ROTATION_POOL_SIZE);
+      return global.ARGenerator.buildChapterRotationalPool(chapterId, subjectId, activeQuestions, TARGET_ROTATION_POOL_SIZE);
     }
-    return (curatedQuestions || []).filter((q) => (q.chapter || q.chapterId) === chapterId);
+    return activeQuestions.filter((q) => (q.chapter || q.chapterId) === chapterId);
   }
 
   function shuffleArray(items) {

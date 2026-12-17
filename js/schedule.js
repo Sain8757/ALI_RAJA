@@ -1077,7 +1077,7 @@
       const dateKey = global.ARStorage.todayKey(now);
       const settings = await global.ARStorage.getSettings();
       const timetableConfig = settings?.timetableConfig || null;
-      if (timetableConfig && timetableConfig.alertsEnabled === false) return;
+      if (timetableConfig && (timetableConfig.alertsEnabled === false || timetableConfig.holidayMode === true)) return;
 
       // One-time temporary live test popup on 2026-12-16 before 07:55 AM so user can verify alerts immediately
       if (dateKey === '2026-12-16' && now.getHours() < 8) {

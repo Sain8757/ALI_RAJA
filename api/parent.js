@@ -2,8 +2,15 @@
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { hashPassword, generateOpaqueToken } = require('../lib/security');
-const { validatePasswordStrength, validateChapterVideosInput, validateCoverImageDataUrl } = require('../lib/validation');
-const { parseApiKeysInput, buildPublicGeminiKeySummary, testParentGeminiKeys } = require('../lib/gemini');
+const { validatePasswordStrength, validateChapterVideosInput, validateCoverImageDataUrl, validateQuestionInput } = require('../lib/validation');
+const {
+  parseApiKeysInput,
+  buildPublicGeminiKeySummary,
+  testParentGeminiKeys,
+  isAuthOrKeyError,
+  generateChapterNotes,
+  generateChapterVocabulary
+} = require('../lib/gemini');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
@@ -128,6 +135,8 @@ module.exports = withAuth(async function handler(req, res) {
       ...(typeof body.strictStudyOrder === 'boolean' ? { strictStudyOrder: body.strictStudyOrder } : {}),
       ...(typeof body.mistakesLockEnabled === 'boolean' ? { mistakesLockEnabled: body.mistakesLockEnabled } : {}),
       ...(body.mistakesLockLimit !== undefined ? { mistakesLockLimit: Math.min(50, Math.max(1, Number(body.mistakesLockLimit) || 5)) } : {}),
+      ...(typeof body.autoReassignEnabled === 'boolean' ? { autoReassignEnabled: body.autoReassignEnabled } : {}),
+      ...(body.autoReassignThreshold !== undefined ? { autoReassignThreshold: Math.min(90, Math.max(20, Number(body.autoReassignThreshold) || 60)) } : {}),
       ...(typeof body.priorityChapterId === 'string' ? { priorityChapterId: body.priorityChapterId.trim().slice(0, 80) } : {}),
       ...(nextTimetable ? { timetableConfig: nextTimetable } : {})
     };
@@ -864,6 +873,223 @@ module.exports = withAuth(async function handler(req, res) {
       { $set: { coverImage: null, updatedAt: now } }
     );
     return sendJson(res, 200, { ok: true, subjectId });
+  }
+
+  if (action === 'remove_dead_gemini_keys') {
+    const parentDoc = await db.collection('users').findOne(
+      { userId: req.auth.user.userId },
+      { projection: { geminiApiKeys: 1 } }
+    );
+    const prevKeys = Array.isArray(parentDoc?.geminiApiKeys) ? parentDoc.geminiApiKeys : [];
+    const keptKeys = prevKeys.filter((k) => !isAuthOrKeyError({ message: k?.lastError || '' }));
+    const removedCount = prevKeys.length - keptKeys.length;
+    if (removedCount > 0) {
+      await db.collection('users').updateOne(
+        { userId: req.auth.user.userId },
+        { $set: { geminiApiKeys: keptKeys, updatedAt: now } }
+      );
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      removedCount,
+      geminiKeys: buildPublicGeminiKeySummary(keptKeys)
+    });
+  }
+
+  if (action === 'system_diagnostics') {
+    const tKey = todayKey();
+    const [
+      subjectsCount,
+      chaptersCount,
+      ncertUploadedCount,
+      pyqCount,
+      questionsCount,
+      disabledQuestionsCount,
+      aiNotesCount,
+      vocabCount,
+      parentDoc,
+      pushLogDoc
+    ] = await Promise.all([
+      db.collection('subjects').countDocuments(),
+      db.collection('chapters').countDocuments(),
+      db.collection('chapters').countDocuments({ 'ncertPdf.uploadId': { $exists: true, $ne: null } }),
+      db.collection('studentProgress').countDocuments({ userId: student.userId, recordType: 'pyq_paper' }),
+      db.collection('questions').countDocuments({ disabledByParent: { $ne: true } }),
+      db.collection('questions').countDocuments({ disabledByParent: true }),
+      db.collection('aiContent').countDocuments({ type: 'notes' }),
+      db.collection('vocabulary').countDocuments(),
+      db.collection('users').findOne({ userId: req.auth.user.userId }, { projection: { geminiApiKeys: 1 } }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pushReminderLog:${tKey}` })
+    ]);
+    const keySummary = buildPublicGeminiKeySummary(parentDoc?.geminiApiKeys || []);
+    const deadKeysCount = keySummary.filter((k) => isAuthOrKeyError({ message: k.lastError || '' })).length;
+    const rateLimitedCount = keySummary.filter((k) => k.status === 'rate_limited').length;
+    const healthyKeysCount = keySummary.filter((k) => k.status === 'active' && !isAuthOrKeyError({ message: k.lastError || '' })).length;
+    const subs = Array.isArray(student.pushSubscriptions) ? student.pushSubscriptions : [];
+    const envGeminiConfigured = Boolean(getOptionalEnv('GEMINI_API_KEY') || getOptionalEnv('GEMINI_API_KEYS'));
+
+    return sendJson(res, 200, {
+      ok: true,
+      diagnostics: {
+        checkedAt: Date.now(),
+        dbConnected: true,
+        subjectsCount,
+        chaptersCount,
+        ncertUploadedCount,
+        pyqCount,
+        questionsCount,
+        disabledQuestionsCount,
+        aiNotesCount,
+        vocabCount,
+        totalGeminiKeys: keySummary.length,
+        healthyKeysCount,
+        deadKeysCount,
+        rateLimitedCount,
+        envGeminiConfigured,
+        pushSubscribedDevices: subs.length,
+        lastPushAt: pushLogDoc?.value?.lastSentAt || null,
+        lastPushSlot: pushLogDoc?.value?.lastSlot || null
+      }
+    });
+  }
+
+  if (action === 'pregenerate_chapter_ai') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+    if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+      return sendError(res, 400, `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle NCERT PDF upload karein.`, 'NCERT_PDF_REQUIRED');
+    }
+    const section = await db.collection('subjects').findOne({ id: chapter.subjectId });
+    const [existingNotes, existingVocab] = await Promise.all([
+      db.collection('aiContent').findOne({ chapterId: chapter.id, type: 'notes' }),
+      db.collection('vocabulary').find({ chapterId: chapter.id }).toArray()
+    ]);
+
+    const notesRes = existingNotes
+      ? existingNotes
+      : await generateChapterNotes({
+          db,
+          userId: req.auth.user.userId,
+          role: 'parent',
+          section,
+          chapter
+        });
+
+    const vocabRes = existingVocab.length >= 25
+      ? existingVocab
+      : await generateChapterVocabulary({
+          db,
+          userId: req.auth.user.userId,
+          role: 'parent',
+          section,
+          chapter,
+          existingWords: existingVocab.map((w) => w.word)
+        });
+
+    return sendJson(res, 200, {
+      ok: true,
+      chapterId,
+      notesReady: Boolean(notesRes),
+      vocabCount: Array.isArray(vocabRes) ? vocabRes.length : 0
+    });
+  }
+
+  if (action === 'toggle_question_disabled') {
+    const questionId = String(body.questionId || '').trim();
+    if (!questionId) return sendError(res, 400, 'questionId is required.', 'BAD_REQUEST');
+    const disabled = Boolean(body.disabled);
+    const result = await db.collection('questions').updateOne(
+      { id: questionId },
+      { $set: { disabledByParent: disabled, updatedAt: now } }
+    );
+    if (!result.matchedCount) return sendError(res, 404, 'Question not found.', 'NOT_FOUND');
+    return sendJson(res, 200, { ok: true, questionId, disabledByParent: disabled });
+  }
+
+  if (action === 'delete_custom_question') {
+    const questionId = String(body.questionId || '').trim();
+    if (!questionId) return sendError(res, 400, 'questionId is required.', 'BAD_REQUEST');
+    const existing = await db.collection('questions').findOne({ id: questionId }, { projection: { id: 1, isCustomByParent: 1, isAIGenerated: 1 } });
+    if (!existing) return sendError(res, 404, 'Question not found.', 'NOT_FOUND');
+    if (!existing.isCustomByParent && !existing.isAIGenerated) {
+      return sendError(res, 400, 'Seeded syllabus questions cannot be permanently deleted; use Hide instead.', 'CANNOT_DELETE_SEEDED');
+    }
+    await db.collection('questions').deleteOne({ id: questionId });
+    return sendJson(res, 200, { ok: true, questionId });
+  }
+
+  if (action === 'restore_backup') {
+    const backup = body.backup;
+    if (!backup || typeof backup !== 'object') {
+      return sendError(res, 400, 'Valid backup JSON object is required.', 'INVALID_BACKUP');
+    }
+    let restoredSettings = false;
+    let restoredQuestionsCount = 0;
+
+    if (backup.settings && typeof backup.settings === 'object') {
+      const s = backup.settings;
+      const safeSettings = {
+        dailyQuestionGoal: Math.min(300, Math.max(5, Number(s.dailyQuestionGoal) || 20)),
+        dailyMinutesGoal: Math.min(480, Math.max(10, Number(s.dailyMinutesGoal) || 45)),
+        examTotalQuestions: Math.min(200, Math.max(10, Number(s.examTotalQuestions) || 100)),
+        examDurationMinutes: Math.min(240, Math.max(10, Number(s.examDurationMinutes) || 120)),
+        negativeMarking: Boolean(s.negativeMarking),
+        negativeMarkValue: Math.max(0, Number(s.negativeMarkValue) || 0.25),
+        strictStudyOrder: Boolean(s.strictStudyOrder),
+        mistakesLockEnabled: Boolean(s.mistakesLockEnabled),
+        mistakesLockLimit: Math.min(50, Math.max(1, Number(s.mistakesLockLimit) || 5)),
+        autoReassignEnabled: Boolean(s.autoReassignEnabled),
+        autoReassignThreshold: Math.min(90, Math.max(20, Number(s.autoReassignThreshold) || 60)),
+        ...(typeof s.targetExamDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.targetExamDate) ? { targetExamDate: s.targetExamDate } : {}),
+        ...(typeof s.priorityChapterId === 'string' ? { priorityChapterId: s.priorityChapterId.slice(0, 80) } : {}),
+        ...(s.timetableConfig ? { timetableConfig: sanitizeTimetableConfig(s.timetableConfig) } : {})
+      };
+      await db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: 'settings' },
+        {
+          $set: {
+            userId: student.userId,
+            recordKey: 'settings',
+            recordType: 'settings',
+            value: safeSettings,
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+      restoredSettings = true;
+    }
+
+    if (Array.isArray(backup.questions) && backup.questions.length > 0) {
+      const [subs, chs] = await Promise.all([
+        db.collection('subjects').find({}, { projection: { id: 1 } }).toArray(),
+        db.collection('chapters').find({}, { projection: { id: 1 } }).toArray()
+      ]);
+      const validSubs = new Set(subs.map((s) => s.id));
+      const validChs = new Set(chs.map((c) => c.id));
+      const customCandidates = backup.questions
+        .filter((q) => q && (q.isCustomByParent || String(q.id || '').startsWith('par_q_')))
+        .slice(0, 300);
+
+      for (const rawQ of customCandidates) {
+        const check = validateQuestionInput(rawQ, validSubs, validChs);
+        if (check.valid) {
+          const doc = {
+            ...check.question,
+            questionId: check.question.id,
+            isCustomByParent: Boolean(rawQ.isCustomByParent),
+            verified: true,
+            updatedAt: now
+          };
+          await db.collection('questions').updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
+          restoredQuestionsCount += 1;
+        }
+      }
+    }
+
+    return sendJson(res, 200, { ok: true, restoredSettings, restoredQuestionsCount });
   }
 
   return sendError(res, 400, 'Unknown parent action.', 'BAD_ACTION');

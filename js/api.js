@@ -79,6 +79,7 @@
     logout: () => request('/api/auth?action=logout', { method: 'POST', body: {} }),
     fetchBootstrapData: () => request('/api/data?resource=bootstrap'),
     fetchChapterDetail: (chapterId) => request(`/api/data?resource=chapter&chapterId=${encodeURIComponent(chapterId)}`),
+    fetchParentChapterQuestions: (chapterId) => request(`/api/data?resource=parentQuestions&chapterId=${encodeURIComponent(chapterId)}`),
     fetchChapterPdfChunk: (chapterId, chunkIndex) => request(`/api/data?resource=chapterPdfChunk&chapterId=${encodeURIComponent(chapterId)}&chunkIndex=${encodeURIComponent(chunkIndex)}`),
     fetchPyqPdfChunk: (year, chunkIndex) => request(`/api/data?resource=pyqPdfChunk&year=${encodeURIComponent(year)}&chunkIndex=${encodeURIComponent(chunkIndex)}`),
     saveChapterState: (payload) => request('/api/data?resource=chapterState', { method: 'POST', body: payload }),

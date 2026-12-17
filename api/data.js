@@ -22,7 +22,7 @@ async function handleGetBootstrap(db, studentUserId) {
   const [subjects, chapters, questions, progressDocs, examAttempts, vocabDocs, studyPlan, achievements, aiNotes] = await Promise.all([
     db.collection('subjects').find({}).sort({ sectionNumber: 1 }).toArray(),
     db.collection('chapters').find({}).sort({ order: 1 }).toArray(),
-    db.collection('questions').find({}).toArray(),
+    db.collection('questions').find({ disabledByParent: { $ne: true } }).toArray(),
     db.collection('studentProgress').find({ userId: studentUserId }).toArray(),
     db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(80).toArray(),
     db.collection('vocabulary').find({}).toArray(),
@@ -107,7 +107,7 @@ module.exports = withAuth(async function handler(req, res) {
         db.collection('chapters').findOne({ id: chapterId }),
         db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
         db.collection('vocabulary').find({ chapterId }).toArray(),
-        db.collection('questions').find({ chapterId }).toArray(),
+        db.collection('questions').find({ chapterId, disabledByParent: { $ne: true } }).toArray(),
         db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `chapter:${chapterId}` }),
         db.collection('examAttempts').find({ userId: studentUserId, chapterId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).toArray()
       ]);
@@ -156,6 +156,19 @@ module.exports = withAuth(async function handler(req, res) {
         chunkIndex,
         dataBase64: chunk.dataBase64
       });
+    }
+
+    if (resource === 'parentQuestions') {
+      if (user.role !== 'parent') {
+        return sendError(res, 403, 'Only Parent can inspect full chapter question bank.', 'FORBIDDEN');
+      }
+      const chapterId = String((req.query && req.query.chapterId) || '').trim();
+      if (!chapterId) return sendError(res, 400, 'chapterId is required', 'BAD_REQUEST');
+      const chapterQuestions = await db.collection('questions')
+        .find({ chapterId })
+        .sort({ isAIGenerated: 1, createdAt: -1 })
+        .toArray();
+      return sendJson(res, 200, { ok: true, chapterId, questions: chapterQuestions });
     }
 
     if (resource === 'pyqPdfChunk') {
@@ -329,6 +342,8 @@ module.exports = withAuth(async function handler(req, res) {
         ...check.question,
         questionId: check.question.id,
         isAIGenerated: false,
+        isCustomByParent: Boolean(raw.isCustomByParent || String(check.question.id || '').startsWith('par_q_')),
+        disabledByParent: Boolean(raw.disabledByParent),
         verified: true,
         updatedAt: now
       };

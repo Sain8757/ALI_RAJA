@@ -37,7 +37,10 @@
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
     video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>',
     plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
-    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>'
+    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    doctor: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>'
   };
 
   function ico(name, size = 18) {
@@ -1443,7 +1446,7 @@
           <div class="par-subpills">
             <button type="button" class="par-subpill ${mediaSubView === 'editor' ? 'active' : ''}" data-msub="editor">${ico('video', 15)} Videos &amp; PDFs</button>
             <button type="button" class="par-subpill ${mediaSubView === 'matrix' ? 'active' : ''}" data-msub="matrix">${ico('syllabus', 15)} Book Matrix</button>
-            <button type="button" class="par-subpill ${mediaSubView === 'addq' ? 'active' : ''}" data-msub="addq">${ico('plus', 15)} Add MCQ</button>
+            <button type="button" class="par-subpill ${mediaSubView === 'addq' ? 'active' : ''}" data-msub="addq">${ico('plus', 15)} Q-Bank Editor</button>
             <button type="button" class="par-subpill ${mediaSubView === 'covers' ? 'active' : ''}" data-msub="covers">${ico('check', 15)} Checklist &amp; Covers</button>
           </div>
 
@@ -1569,52 +1572,74 @@
               <div id="par-mtx-body"></div>
             </div>
           ` : mediaSubView === 'addq' ? `
-            <div class="card" style="border-radius:18px;">
-              <h2 class="section-heading">Add Custom MCQ Question</h2>
-              <p class="small-note" style="margin-top:0;">Coaching ya book ka Class 8 MCQ seedhe kisi bhi chapter mein add karein.</p>
-              <form id="par-add-mcq-form" class="form-grid">
-                <div class="form-field">
-                  <label class="form-label" for="pmq-ch">Target Chapter</label>
-                  <select id="pmq-ch" class="select">
-                    ${allChapterEntries.map((c) => `<option value="${esc(c.id)}">${esc(c.subjectName)} — ${esc(c.title)}</option>`).join('')}
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label class="form-label" for="pmq-diff">Difficulty &amp; Topic</label>
-                  <div class="row-wrap" style="gap:6px;">
-                    <select id="pmq-diff" class="select" style="max-width:130px;">
-                      <option value="Easy">Easy</option>
-                      <option value="Moderate" selected>Moderate</option>
-                      <option value="Hard">Hard</option>
-                    </select>
-                    <input id="pmq-topic" type="text" class="input" maxlength="80" placeholder="Topic name" style="flex:1;" required>
+            <div class="stack" style="gap:14px;">
+              <div class="card" style="border-radius:18px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                  <div>
+                    <h2 class="section-heading" id="pmq-form-heading" style="margin:0;">Add / Edit Chapter MCQ</h2>
+                    <p class="small-note" style="margin:2px 0 0;">Bina code chhedhe naya MCQ daalein ya kisi existing question ko fix karein.</p>
                   </div>
+                  <button type="button" class="btn btn-subtle btn-sm hidden" id="pmq-cancel-edit">Cancel Edit</button>
                 </div>
-                <div class="form-field form-field-full">
-                  <label class="form-label" for="pmq-q">Question Text</label>
-                  <textarea id="pmq-q" class="textarea" rows="2" placeholder="Enter question clearly..." required></textarea>
+                <form id="par-add-mcq-form" class="form-grid" style="margin-top:10px;">
+                  <input type="hidden" id="pmq-edit-id" value="">
+                  <div class="form-field">
+                    <label class="form-label" for="pmq-ch">Target Chapter</label>
+                    <select id="pmq-ch" class="select">
+                      ${allChapterEntries.map((c) => `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="pmq-diff">Difficulty &amp; Topic</label>
+                    <div class="row-wrap" style="gap:6px;">
+                      <select id="pmq-diff" class="select" style="max-width:130px;">
+                        <option value="Easy">Easy</option>
+                        <option value="Moderate" selected>Moderate</option>
+                        <option value="Hard">Hard</option>
+                      </select>
+                      <input id="pmq-topic" type="text" class="input" maxlength="80" placeholder="Topic name" style="flex:1;" required>
+                    </div>
+                  </div>
+                  <div class="form-field form-field-full">
+                    <label class="form-label" for="pmq-q">Question Text</label>
+                    <textarea id="pmq-q" class="textarea" rows="2" placeholder="Enter question clearly..." required></textarea>
+                  </div>
+                  <div class="form-field"><label class="form-label" for="pmq-o0">Option A</label><input id="pmq-o0" type="text" class="input" required></div>
+                  <div class="form-field"><label class="form-label" for="pmq-o1">Option B</label><input id="pmq-o1" type="text" class="input" required></div>
+                  <div class="form-field"><label class="form-label" for="pmq-o2">Option C</label><input id="pmq-o2" type="text" class="input" required></div>
+                  <div class="form-field"><label class="form-label" for="pmq-o3">Option D</label><input id="pmq-o3" type="text" class="input" required></div>
+                  <div class="form-field">
+                    <label class="form-label" for="pmq-ans">Correct Option</label>
+                    <select id="pmq-ans" class="select">
+                      <option value="0">Option A</option>
+                      <option value="1">Option B</option>
+                      <option value="2">Option C</option>
+                      <option value="3">Option D</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="pmq-exp">Short Explanation</label>
+                    <input id="pmq-exp" type="text" class="input" maxlength="300" placeholder="Why this option is right..." required>
+                  </div>
+                  <div class="form-field form-field-full">
+                    <button type="submit" class="btn btn-primary" id="pmq-submit-btn" ${!navigator.onLine ? 'disabled' : ''}>Save Custom MCQ</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card" style="border-radius:18px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                  <div>
+                    <h2 class="section-heading" style="margin:0;">Manage Chapter Questions</h2>
+                    <p class="small-note" style="margin:2px 0 0;">Galat question ko Edit karein, Hide karein, ya Custom question delete karein.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="pmq-load-bank" ${!navigator.onLine ? 'disabled' : ''}>Load Chapter Bank</button>
                 </div>
-                <div class="form-field"><label class="form-label" for="pmq-o0">Option A</label><input id="pmq-o0" type="text" class="input" required></div>
-                <div class="form-field"><label class="form-label" for="pmq-o1">Option B</label><input id="pmq-o1" type="text" class="input" required></div>
-                <div class="form-field"><label class="form-label" for="pmq-o2">Option C</label><input id="pmq-o2" type="text" class="input" required></div>
-                <div class="form-field"><label class="form-label" for="pmq-o3">Option D</label><input id="pmq-o3" type="text" class="input" required></div>
-                <div class="form-field">
-                  <label class="form-label" for="pmq-ans">Correct Option</label>
-                  <select id="pmq-ans" class="select">
-                    <option value="0">Option A</option>
-                    <option value="1">Option B</option>
-                    <option value="2">Option C</option>
-                    <option value="3">Option D</option>
-                  </select>
+                <input id="pmq-bank-search" type="search" class="input" style="margin-bottom:10px;" placeholder="Filter loaded questions...">
+                <div id="pmq-bank-list" class="stack" style="gap:8px;">
+                  <p class="small-note" style="margin:0;">Selected chapter ke questions dekhne ke liye &ldquo;Load Chapter Bank&rdquo; tap karein.</p>
                 </div>
-                <div class="form-field">
-                  <label class="form-label" for="pmq-exp">Short Explanation</label>
-                  <input id="pmq-exp" type="text" class="input" maxlength="300" placeholder="Why this option is right..." required>
-                </div>
-                <div class="form-field form-field-full">
-                  <button type="submit" class="btn btn-primary" ${!navigator.onLine ? 'disabled' : ''}>Save Custom MCQ</button>
-                </div>
-              </form>
+              </div>
             </div>
           ` : `
             <div class="stack" style="gap:14px;">
@@ -1779,13 +1804,11 @@
         const btn = panel.querySelector('#par-pregen-ch');
         const statusEl = panel.querySelector('#par-pregen-status');
         btn.disabled = true;
-        if (statusEl) statusEl.textContent = 'Generating AI Notes from NCERT PDF...';
+        if (statusEl) statusEl.textContent = 'Generating AI Notes & 25+ Vocab from NCERT PDF...';
         try {
-          await global.ARApi.aiRequest({ action: 'notes', chapterId });
-          if (statusEl) statusEl.textContent = 'Notes ready ✓ Generating 25+ Vocab...';
-          await global.ARApi.aiRequest({ action: 'vocabulary', chapterId });
+          const res = await global.ARApi.parentAction('pregenerate_chapter_ai', { chapterId });
           await global.ARStorage.hydrateFromServer();
-          if (statusEl) statusEl.textContent = 'AI Notes & 25+ Vocabulary saved ✓';
+          if (statusEl) statusEl.textContent = `AI Notes & ${res.vocabCount || '25+'} Vocabulary ready ✓`;
           global.ARApp.showToast('Chapter AI Notes & Vocabulary pre-generated!', 'success');
         } catch (err) {
           if (statusEl) statusEl.textContent = `Failed: ${err.message || 'Could not pre-generate.'}`;
@@ -2237,13 +2260,138 @@
       mtxSub?.addEventListener('change', drawChapterMatrix);
       mtxStatus?.addEventListener('change', drawChapterMatrix);
 
+      let loadedChapterQuestions = [];
+      const bankListEl = panel.querySelector('#pmq-bank-list');
+      const bankSearchEl = panel.querySelector('#pmq-bank-search');
+
+      function drawChapterBankList() {
+        if (!bankListEl) return;
+        const qFilter = (bankSearchEl?.value || '').trim().toLowerCase();
+        const filtered = qFilter
+          ? loadedChapterQuestions.filter((item) => `${item.question} ${item.topic}`.toLowerCase().includes(qFilter))
+          : loadedChapterQuestions;
+        if (loadedChapterQuestions.length === 0) {
+          bankListEl.innerHTML = '<p class="small-note" style="margin:0;">Is chapter me abhi koi question load nahi hua.</p>';
+          return;
+        }
+        if (filtered.length === 0) {
+          bankListEl.innerHTML = '<p class="small-note" style="margin:0;">Filter se koi question match nahi hua.</p>';
+          return;
+        }
+        bankListEl.innerHTML = filtered.slice(0, 60).map((item, idx) => {
+          const isHidden = Boolean(item.disabledByParent);
+          const isCustom = Boolean(item.isCustomByParent || item.isAIGenerated || String(item.id || '').startsWith('par_q_') || String(item.id || '').startsWith('parent_'));
+          return `
+            <div class="par-item-card" style="${isHidden ? 'opacity:0.62;' : ''}">
+              <div class="par-item-head">
+                <div class="row-wrap" style="gap:6px;">
+                  <span class="badge badge-navy">#${idx + 1}</span>
+                  <span class="badge badge-sky">${esc(item.difficulty || 'Moderate')}</span>
+                  ${item.isAIGenerated ? '<span class="badge badge-neutral">AI</span>' : ''}
+                  ${isHidden ? '<span class="badge badge-warning">Hidden</span>' : ''}
+                </div>
+                <div class="row-wrap" style="gap:5px;">
+                  <button type="button" class="btn btn-subtle btn-sm" data-pmq-edit="${esc(item.id)}">Edit</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-pmq-hide="${esc(item.id)}" data-pmq-next="${isHidden ? '0' : '1'}">${isHidden ? 'Show' : 'Hide'}</button>
+                  ${isCustom ? `<button type="button" class="btn btn-danger btn-sm" data-pmq-del="${esc(item.id)}">Delete</button>` : ''}
+                </div>
+              </div>
+              <div style="font-size:0.86rem;font-weight:700;color:var(--navy-900);">${esc(item.question)}</div>
+              <div class="small-note">Ans: <strong>${LETTERS[item.correctIndex] || 'A'}.</strong> ${esc(item.options?.[item.correctIndex] || '')}</div>
+            </div>
+          `;
+        }).join('') + (filtered.length > 60 ? `<p class="small-note">Showing first 60 of ${filtered.length} questions — use filter box above to narrow.</p>` : '');
+
+        bankListEl.querySelectorAll('[data-pmq-edit]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const qObj = loadedChapterQuestions.find((x) => x.id === btn.getAttribute('data-pmq-edit'));
+            if (!qObj) return;
+            panel.querySelector('#pmq-edit-id').value = qObj.id;
+            panel.querySelector('#pmq-ch').value = qObj.chapterId;
+            panel.querySelector('#pmq-diff').value = qObj.difficulty || 'Moderate';
+            panel.querySelector('#pmq-topic').value = qObj.topic || '';
+            panel.querySelector('#pmq-q').value = qObj.question || '';
+            (qObj.options || []).forEach((opt, i) => {
+              const el = panel.querySelector(`#pmq-o${i}`);
+              if (el) el.value = opt || '';
+            });
+            panel.querySelector('#pmq-ans').value = String(Number(qObj.correctIndex) || 0);
+            panel.querySelector('#pmq-exp').value = qObj.explanation || '';
+            const hd = panel.querySelector('#pmq-form-heading');
+            if (hd) hd.textContent = 'Edit Existing Question';
+            const sb = panel.querySelector('#pmq-submit-btn');
+            if (sb) sb.textContent = 'Update Question';
+            panel.querySelector('#pmq-cancel-edit')?.classList.remove('hidden');
+            panel.querySelector('#par-add-mcq-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+        });
+
+        bankListEl.querySelectorAll('[data-pmq-hide]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const qid = btn.getAttribute('data-pmq-hide');
+            const disabled = btn.getAttribute('data-pmq-next') === '1';
+            try {
+              await global.ARApi.parentAction('toggle_question_disabled', { questionId: qid, disabled });
+              const found = loadedChapterQuestions.find((x) => x.id === qid);
+              if (found) found.disabledByParent = disabled;
+              await global.ARStorage.hydrateFromServer();
+              drawChapterBankList();
+              global.ARApp.showToast(disabled ? 'Question hidden from student tests.' : 'Question restored.', 'success');
+            } catch (err) {
+              global.ARApp.showToast(err.message || 'Action failed.', 'danger');
+            }
+          });
+        });
+
+        bankListEl.querySelectorAll('[data-pmq-del]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const qid = btn.getAttribute('data-pmq-del');
+            try {
+              await global.ARApi.parentAction('delete_custom_question', { questionId: qid });
+              loadedChapterQuestions = loadedChapterQuestions.filter((x) => x.id !== qid);
+              await global.ARStorage.hydrateFromServer();
+              drawChapterBankList();
+              global.ARApp.showToast('Custom question deleted.', 'success');
+            } catch (err) {
+              global.ARApp.showToast(err.message || 'Could not delete question.', 'danger');
+            }
+          });
+        });
+      }
+
+      async function loadChapterBankForEditor() {
+        const chId = panel.querySelector('#pmq-ch')?.value;
+        if (!chId || !navigator.onLine) return;
+        if (bankListEl) bankListEl.innerHTML = '<p class="small-note">Loading chapter questions...</p>';
+        try {
+          const res = await global.ARApi.fetchParentChapterQuestions(chId);
+          loadedChapterQuestions = Array.isArray(res?.questions) ? res.questions : [];
+          drawChapterBankList();
+        } catch (err) {
+          if (bankListEl) bankListEl.innerHTML = `<div class="notice-banner is-warning">${esc(err.message || 'Could not load questions.')}</div>`;
+        }
+      }
+
+      panel.querySelector('#pmq-load-bank')?.addEventListener('click', loadChapterBankForEditor);
+      bankSearchEl?.addEventListener('input', drawChapterBankList);
+      panel.querySelector('#pmq-cancel-edit')?.addEventListener('click', () => {
+        panel.querySelector('#pmq-edit-id').value = '';
+        panel.querySelector('#par-add-mcq-form')?.reset();
+        const hd = panel.querySelector('#pmq-form-heading');
+        if (hd) hd.textContent = 'Add / Edit Chapter MCQ';
+        const sb = panel.querySelector('#pmq-submit-btn');
+        if (sb) sb.textContent = 'Save Custom MCQ';
+        panel.querySelector('#pmq-cancel-edit')?.classList.add('hidden');
+      });
+
       panel.querySelector('#par-add-mcq-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const chId = panel.querySelector('#pmq-ch')?.value;
         const chObj = chapterMap.get(chId);
         if (!chObj) return;
+        const editingId = panel.querySelector('#pmq-edit-id')?.value.trim() || '';
         const newQ = {
-          id: `parent_${chId}_${Date.now().toString(36)}`,
+          id: editingId || `par_q_${chId}_${Date.now().toString(36)}`,
           subjectId: chObj.subjectId,
           chapterId: chId,
           subject: chObj.subjectId,
@@ -2251,6 +2399,7 @@
           topic: panel.querySelector('#pmq-topic')?.value.trim() || 'Parent Question',
           difficulty: panel.querySelector('#pmq-diff')?.value || 'Moderate',
           type: 'conceptual',
+          isCustomByParent: !editingId ? true : undefined,
           question: panel.querySelector('#pmq-q')?.value.trim(),
           options: [
             panel.querySelector('#pmq-o0')?.value.trim(),
@@ -2264,8 +2413,9 @@
         try {
           const res = await global.ARApi.saveQuestions([newQ]);
           if (Array.isArray(res?.questions)) await global.ARStorage.mergeQuestions(res.questions);
-          global.ARApp.showToast(`Custom MCQ saved to "${chObj.title}"!`, 'success');
-          panel.querySelector('#par-add-mcq-form').reset();
+          global.ARApp.showToast(editingId ? 'Question updated!' : `Custom MCQ saved to "${chObj.title}"!`, 'success');
+          panel.querySelector('#pmq-cancel-edit')?.click();
+          if (loadedChapterQuestions.length > 0) await loadChapterBankForEditor();
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not save custom MCQ.', 'danger');
         }
@@ -2473,6 +2623,7 @@
             <button type="button" class="par-subpill ${settingsSubView === 'targets' ? 'active' : ''}" data-ssub="targets">${ico('target', 15)} Targets &amp; Rules</button>
             <button type="button" class="par-subpill ${settingsSubView === 'alerts' ? 'active' : ''}" data-ssub="alerts">${ico('bell', 15)} iPad Alerts</button>
             <button type="button" class="par-subpill ${settingsSubView === 'keys' ? 'active' : ''}" data-ssub="keys">${ico('key', 15)} Gemini Keys</button>
+            <button type="button" class="par-subpill ${settingsSubView === 'doctor' ? 'active' : ''}" data-ssub="doctor">${ico('doctor', 15)} Doctor &amp; Help</button>
             <button type="button" class="par-subpill ${settingsSubView === 'security' ? 'active' : ''}" data-ssub="security">${ico('shield', 15)} Password &amp; Logs</button>
           </div>
 
@@ -2524,12 +2675,93 @@
                   <div class="row-wrap" style="gap:6px;">
                     <button type="button" class="btn btn-secondary btn-sm" id="par-gem-reset-cd" ${(serverMeta.geminiKeys || []).length === 0 || !navigator.onLine ? 'disabled' : ''}>Reset Cooldowns</button>
                     <button type="button" class="btn btn-secondary btn-sm" id="par-gem-test-all" ${((serverMeta.geminiKeys || []).length === 0 && !serverMeta.envGeminiKeyConfigured) || !navigator.onLine ? 'disabled' : ''}>Test Keys</button>
+                    <button type="button" class="btn btn-danger btn-sm" id="par-gem-clean-dead" ${(serverMeta.geminiKeys || []).length === 0 || !navigator.onLine ? 'disabled' : ''}>Remove Dead (403) Keys</button>
                   </div>
                   <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>Add Key(s)</button>
                 </div>
               </form>
+              <div class="notice-banner is-info" style="margin-bottom:12px;font-size:0.8rem;">
+                <div>
+                  <strong>Nayi Free Gemini Key Kaise Banayein (Bina Developer Help Ke):</strong>
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="font-weight:700;text-decoration:underline;">aistudio.google.com/apikey &nearr;</a> par Google account se login karein &rarr; <em>Create API Key</em> dabayein &rarr; upar paste karke <strong>Add Key(s)</strong> dabayein. Agar kisi key par <code>403 free tier not available</code> dikhe toh <strong>Remove Dead (403) Keys</strong> se 1 click me hata dein!
+                </div>
+              </div>
               <div id="par-gem-test-results" class="hidden" style="margin-bottom:12px;"></div>
               <div id="par-gem-keys-list">${buildGeminiKeysListHtml(serverMeta.geminiKeys || [], esc)}</div>
+            </div>
+          ` : settingsSubView === 'doctor' ? `
+            <div class="stack" style="gap:14px;">
+              <div class="card card-sky" style="border-radius:18px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                  <div>
+                    <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:6px;">${ico('doctor', 18)} App Doctor (1-Tap Self Diagnostics)</h2>
+                    <p class="small-note" style="margin:3px 0 0;">Bina kisi developer help ke Database, Gemini Keys, iPad Push aur Syllabus health check karein.</p>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" id="par-run-doctor" ${!navigator.onLine ? 'disabled' : ''}>Run Full Health Check</button>
+                </div>
+                <div id="par-doctor-results" class="stack" style="gap:8px;">
+                  <div class="par-item-card">
+                    <div class="small-note">App ko check karne aur automatic fix suggestions dekhne ke liye upar <strong>Run Full Health Check</strong> tap karein.</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="border-radius:18px;">
+                <h2 class="section-heading" style="margin-bottom:4px;">Full Backup &amp; Restore</h2>
+                <p class="small-note" style="margin-top:0;">Apna poora data JSON file me save rakhein, ya purani backup file se Settings &amp; Custom MCQs turant restore karein.</p>
+                <div class="row-wrap" style="gap:8px;margin-bottom:10px;">
+                  <button type="button" class="btn btn-secondary btn-sm" id="par-export-backup">Download Full JSON Backup</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="par-force-cache-reset">Clear App Cache &amp; Reload</button>
+                </div>
+                <div class="par-item-card card-sky">
+                  <label class="form-label" for="par-restore-file" style="margin:0;">Restore from Backup (.json)</label>
+                  <div class="row-wrap" style="gap:8px;align-items:center;">
+                    <input id="par-restore-file" type="file" accept="application/json,.json" class="input" style="flex:1;min-width:190px;padding:7px;background:var(--white);">
+                    <button type="button" class="btn btn-primary btn-sm" id="par-restore-btn">${ico('upload', 14)} Restore Backup</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="border-radius:18px;">
+                <h2 class="section-heading" style="margin-bottom:6px;">Self-Help Guide (Bina Help Ke Kaise Fix Karein)</h2>
+                <div class="stack" style="gap:8px;">
+                  <div class="par-item-card">
+                    <div class="par-item-head">
+                      <strong>1. AI Notes / Daily MCQ 500 ya Quota Error de raha hai?</strong>
+                      <button type="button" class="btn btn-secondary btn-sm" data-doc-jump="keys">Open Keys</button>
+                    </div>
+                    <div class="small-note"><strong>Gemini Keys</strong> me jaakar <em>Test Keys</em> dabayein &rarr; <em>Remove Dead (403) Keys</em> dabayein &rarr; nayi free key add karein.</div>
+                  </div>
+                  <div class="par-item-card">
+                    <div class="par-item-head">
+                      <strong>2. Naye changes iPad ya Phone me nahi dikh rahe?</strong>
+                      <button type="button" class="btn btn-secondary btn-sm" id="par-guide-hard-refresh">Hard Refresh</button>
+                    </div>
+                    <div class="small-note">Upar ya niche <strong>Hard Refresh</strong> button tap karein — app bina uninstall kiye latest code fetch kar lega.</div>
+                  </div>
+                  <div class="par-item-card">
+                    <div class="par-item-head">
+                      <strong>3. iPad par Alarm / Notification nahi aa raha?</strong>
+                      <button type="button" class="btn btn-secondary btn-sm" data-doc-jump="alerts">iPad Alerts</button>
+                    </div>
+                    <div class="small-note"><em>Holiday Mode</em> band ho check karein, <strong>Send Test Alert</strong> chalayein, aur Ali ke iPad ki Profile me <em>Enable iPad Alerts</em> ON rakhein.</div>
+                  </div>
+                  <div class="par-item-card">
+                    <div class="par-item-head">
+                      <strong>4. Ali 100 MCQ Mastery Lock me atak gaya hai?</strong>
+                      <button type="button" class="btn btn-secondary btn-sm" id="par-guide-go-tests">Open Tests</button>
+                    </div>
+                    <div class="small-note"><strong>Tests</strong> tab me upar red Locked Tests box dikhega — wahan se aap 1 tap me unlock kar sakte hain.</div>
+                  </div>
+                  <div class="par-item-card">
+                    <div class="par-item-head">
+                      <strong>5. Kisi chapter ka MCQ galat hai ya naya MCQ daalna hai?</strong>
+                      <button type="button" class="btn btn-secondary btn-sm" id="par-guide-go-qbank">Q-Bank Editor</button>
+                    </div>
+                    <div class="small-note"><strong>Syllabus &rarr; Q-Bank Editor</strong> me jaakar koi bhi question Edit, Hide ya Delete karein — developer ki zaroorat nahi!</div>
+                  </div>
+                </div>
+              </div>
             </div>
           ` : settingsSubView === 'security' ? `
             <div class="stack" style="gap:14px;">
@@ -2660,13 +2892,28 @@
                     <input id="pt-mistakes-lock-limit" type="number" min="1" max="50" class="input" style="max-width:78px;" value="${Number(effectiveSettings.mistakesLockLimit || 5)}" title="Max pending mistakes allowed before lock">
                   </div>
                 </div>
-                <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
-                  <div class="row-wrap" style="justify-content:space-between;align-items:center;">
-                    <strong style="font-size:0.88rem;color:var(--navy-900);">Timetable &amp; Wake-Up Schedule (IST)</strong>
-                    <label class="row-wrap" style="gap:6px;font-size:0.84rem;font-weight:600;">
-                      <input type="checkbox" id="pt-alerts-on" ${effectiveSettings.timetableConfig?.alertsEnabled !== false ? 'checked' : ''}>
-                      Alerts Active
+                <div class="form-field form-field-full">
+                  <div class="row-wrap" style="gap:8px;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--sky-50);border-radius:12px;">
+                    <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:700;">
+                      <input type="checkbox" id="pt-auto-reassign-on" ${effectiveSettings.autoReassignEnabled ? 'checked' : ''}>
+                      Auto-Pilot: Agar aaj kisi chapter me accuracy is % se kam ho toh kal ke liye khud assign ho jaaye
                     </label>
+                    <input id="pt-auto-reassign-thr" type="number" min="20" max="90" class="input" style="max-width:78px;" value="${Number(effectiveSettings.autoReassignThreshold || 60)}" title="Accuracy % threshold">
+                  </div>
+                </div>
+                <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
+                  <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                    <strong style="font-size:0.88rem;color:var(--navy-900);">Timetable &amp; Wake-Up Schedule (IST)</strong>
+                    <div class="row-wrap" style="gap:10px;">
+                      <label class="row-wrap" style="gap:6px;font-size:0.84rem;font-weight:600;">
+                        <input type="checkbox" id="pt-alerts-on" ${effectiveSettings.timetableConfig?.alertsEnabled !== false ? 'checked' : ''}>
+                        Alerts Active
+                      </label>
+                      <label class="row-wrap" style="gap:6px;font-size:0.84rem;font-weight:700;color:var(--warning-text);">
+                        <input type="checkbox" id="pt-holiday-mode" ${effectiveSettings.timetableConfig?.holidayMode ? 'checked' : ''}>
+                        Holiday / Exam Pause
+                      </label>
+                    </div>
                   </div>
                   <div class="grid-3" style="gap:8px;margin-top:6px;">
                     <div><label class="small-note" for="pt-tt-wake">Wake-Up</label><input id="pt-tt-wake" type="time" class="input" value="${esc(effectiveSettings.timetableConfig?.wakeupStart || '08:00')}"></div>
@@ -2750,8 +2997,11 @@
             strictStudyOrder: Boolean(panel.querySelector('#pt-strict-order')?.checked),
             mistakesLockEnabled: Boolean(panel.querySelector('#pt-mistakes-lock-on')?.checked),
             mistakesLockLimit: Number(panel.querySelector('#pt-mistakes-lock-limit')?.value || 5),
+            autoReassignEnabled: Boolean(panel.querySelector('#pt-auto-reassign-on')?.checked),
+            autoReassignThreshold: Number(panel.querySelector('#pt-auto-reassign-thr')?.value || 60),
             timetableConfig: {
               alertsEnabled: Boolean(panel.querySelector('#pt-alerts-on')?.checked),
+              holidayMode: Boolean(panel.querySelector('#pt-holiday-mode')?.checked),
               wakeupStart: panel.querySelector('#pt-tt-wake')?.value || '08:00',
               mathStart: panel.querySelector('#pt-tt-math')?.value || '13:15',
               scienceStart: panel.querySelector('#pt-tt-sci')?.value || '15:00',
@@ -2801,6 +3051,119 @@
         global.ARApp.showToast('Full JSON backup downloaded.', 'success');
       });
 
+      panel.querySelector('#par-force-cache-reset')?.addEventListener('click', () => {
+        global.ARApp.hardRefreshApp?.();
+      });
+
+      panel.querySelector('#par-restore-btn')?.addEventListener('click', async () => {
+        const fileEl = panel.querySelector('#par-restore-file');
+        const file = fileEl?.files?.[0];
+        if (!file) {
+          global.ARApp.showToast('Pehle backup .json file select karein.', 'warning');
+          return;
+        }
+        try {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          await global.ARStorage.importFullBackup(parsed);
+          if (navigator.onLine) {
+            await global.ARApi.parentAction('restore_backup', { backup: parsed });
+            await global.ARStorage.hydrateFromServer();
+          }
+          global.ARApp.showToast('Backup restored successfully!', 'success');
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Invalid backup JSON file.', 'danger');
+        }
+      });
+
+      panel.querySelectorAll('[data-doc-jump]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          settingsSubView = btn.getAttribute('data-doc-jump') || 'targets';
+          global._parentSettingsSub = settingsSubView;
+          renderSettingsTab(panel);
+        });
+      });
+      panel.querySelector('#par-guide-hard-refresh')?.addEventListener('click', () => {
+        global.ARApp.hardRefreshApp?.();
+      });
+      panel.querySelector('#par-guide-go-tests')?.addEventListener('click', () => switchParentTab('history'));
+      panel.querySelector('#par-guide-go-qbank')?.addEventListener('click', () => {
+        mediaSubView = 'addq';
+        global._parentMediaSub = 'addq';
+        switchParentTab('media');
+      });
+
+      panel.querySelector('#par-run-doctor')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#par-run-doctor');
+        const out = panel.querySelector('#par-doctor-results');
+        if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+        if (out) out.innerHTML = '<div class="notice-banner is-info">Checking Server, Database, Gemini Keys, iPad Push &amp; Cache...</div>';
+        try {
+          const [healthRes, diagRes] = await Promise.all([
+            global.ARApi.getHealth(),
+            global.ARApi.parentAction('system_diagnostics', {})
+          ]);
+          const d = diagRes?.diagnostics || {};
+          const keysHealthy = Number(d.healthyKeysCount || 0) + (d.envGeminiConfigured ? 1 : 0);
+          const deadKeys = Number(d.deadKeysCount || 0);
+          const pushDevices = Number(d.pushSubscribedDevices || 0);
+          const dbOk = Boolean(healthRes?.dbConnected && d.dbConnected);
+
+          if (out) {
+            out.innerHTML = `
+              <div class="par-item-grid">
+                <div class="par-item-card">
+                  <div class="par-item-head">
+                    <strong>Server &amp; Database</strong>
+                    <span class="badge ${dbOk ? 'badge-success' : 'badge-danger'}">${dbOk ? 'Healthy ✓' : 'Error'}</span>
+                  </div>
+                  <div class="small-note">MongoDB: ${dbOk ? 'Connected' : (healthRes?.dbError || 'Disconnected')} &bull; Subjects: ${d.subjectsCount || 0} &bull; Questions: ${d.questionsCount || 0}</div>
+                </div>
+                <div class="par-item-card">
+                  <div class="par-item-head">
+                    <strong>Gemini AI Keys</strong>
+                    <span class="badge ${keysHealthy > 0 && deadKeys === 0 ? 'badge-success' : (keysHealthy > 0 ? 'badge-warning' : 'badge-danger')}">${keysHealthy} Ready</span>
+                  </div>
+                  <div class="small-note">Healthy: ${d.healthyKeysCount || 0} • Cooldown: ${d.rateLimitedCount || 0} • Dead (403): ${deadKeys}</div>
+                  ${deadKeys > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="doc-clean-dead">Remove ${deadKeys} Dead Key(s)</button>` : ''}
+                </div>
+                <div class="par-item-card">
+                  <div class="par-item-head">
+                    <strong>iPad Push Alerts</strong>
+                    <span class="badge ${pushDevices > 0 ? 'badge-success' : 'badge-warning'}">${pushDevices} Device(s)</span>
+                  </div>
+                  <div class="small-note">${d.lastPushAt ? `Last Push (${d.lastPushSlot || 'alert'}): ${new Date(d.lastPushAt).toLocaleString([], { timeStyle: 'short', dateStyle: 'short' })}` : 'Aaj abhi push nahi bheja gaya.'}</div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="doc-send-test-push">Send Test Alert</button>
+                </div>
+                <div class="par-item-card">
+                  <div class="par-item-head">
+                    <strong>NCERT Content &amp; Notes</strong>
+                    <span class="badge badge-sky">${d.ncertUploadedCount || 0}/${d.chaptersCount || 0} PDFs</span>
+                  </div>
+                  <div class="small-note">AI Notes Cached: ${d.aiNotesCount || 0} &bull; Vocab Words: ${d.vocabCount || 0} &bull; PYQs: ${d.pyqCount || 0}/11</div>
+                </div>
+              </div>
+            `;
+            out.querySelector('#doc-clean-dead')?.addEventListener('click', async () => {
+              const cleanRes = await global.ARApi.parentAction('remove_dead_gemini_keys', {});
+              global.ARApp.showToast(`Removed ${cleanRes.removedCount || 0} dead key(s)!`, 'success');
+              panel.querySelector('#par-run-doctor')?.click();
+            });
+            out.querySelector('#doc-send-test-push')?.addEventListener('click', async () => {
+              const pRes = await global.ARApi.sendTestPush();
+              global.ARApp.showToast(`Test alert sent to ${pRes.sent || 0} device(s)!`, 'success');
+            });
+          }
+          global.ARApp.showToast('App Doctor health check complete!', 'success');
+        } catch (err) {
+          if (out) out.innerHTML = `<div class="notice-banner is-warning">${esc(err.message || 'Doctor check failed.')}</div>`;
+          global.ARApp.showToast(err.message || 'Health check failed.', 'danger');
+        } finally {
+          if (btn) { btn.disabled = !navigator.onLine; btn.textContent = 'Run Full Health Check'; }
+        }
+      });
+
       panel.querySelector('#par-gemini-add-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const label = panel.querySelector('#par-gem-label')?.value.trim() || '';
@@ -2836,6 +3199,21 @@
           renderParentDashboard(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not reset cooldowns.', 'danger');
+        }
+      });
+
+      panel.querySelector('#par-gem-clean-dead')?.addEventListener('click', async () => {
+        try {
+          const res = await global.ARApi.parentAction('remove_dead_gemini_keys', {});
+          global.ARApp.showToast(
+            res.removedCount > 0
+              ? `Removed ${res.removedCount} dead/403 key(s)!`
+              : 'Koi permanent dead (403) key nahi mili (pehle Test Keys dabayein).',
+            res.removedCount > 0 ? 'success' : 'info'
+          );
+          if (res.removedCount > 0) renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not clean keys.', 'danger');
         }
       });
 

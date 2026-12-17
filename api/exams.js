@@ -13,10 +13,14 @@ const {
   computeNextGeminiLock
 } = require('../lib/examEngine');
 const { generateChapterMcqs, hasAvailableGeminiKey } = require('../lib/gemini');
+const { getIstDateParts } = require('../lib/timetable');
 
 function todayKey(date = new Date()) {
-  const d = new Date(date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return getIstDateParts(new Date(date)).dateKey;
+}
+
+function tomorrowKey(date = new Date()) {
+  return getIstDateParts(new Date(new Date(date).getTime() + 86400000)).dateKey;
 }
 
 async function getStudentSettings(db, userId) {
@@ -190,6 +194,38 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
           }
         }
       );
+    }
+  }
+
+  // 3d. Auto-Pilot: Re-assign weak chapters to Tomorrow when Parent enables autoReassignEnabled
+  if (examRecord.chapterId && graded.totalQuestions >= 3) {
+    const settingsDoc = await db.collection('studentProgress').findOne({ userId, recordKey: 'settings' });
+    const cfg = settingsDoc?.value || {};
+    const threshold = Math.min(90, Math.max(20, Number(cfg.autoReassignThreshold) || 60));
+    if (cfg.autoReassignEnabled && Number(graded.percentage) < threshold) {
+      const tKey = tomorrowKey(now);
+      const existingPlan = await db.collection('studyPlans').findOne({ userId, dateKey: tKey });
+      const prevIds = Array.isArray(existingPlan?.targetChapterIds) ? existingPlan.targetChapterIds : [];
+      if (!prevIds.includes(examRecord.chapterId)) {
+        const nextIds = [...prevIds, examRecord.chapterId].slice(0, 8);
+        await db.collection('studyPlans').updateOne(
+          { userId, dateKey: tKey },
+          {
+            $set: {
+              planId: `plan_${userId}_${tKey}`,
+              userId,
+              dateKey: tKey,
+              targetChapterIds: nextIds,
+              focusNote: existingPlan?.focusNote || `Auto-Revision added (score < ${threshold}%)`,
+              dailyQuestionTarget: existingPlan?.dailyQuestionTarget || cfg.dailyQuestionGoal || 20,
+              dailyMinutesTarget: existingPlan?.dailyMinutesTarget || cfg.dailyMinutesGoal || 45,
+              assignedBy: 'Auto-Pilot',
+              updatedAt: now
+            }
+          },
+          { upsert: true }
+        );
+      }
     }
   }
 
@@ -460,14 +496,15 @@ module.exports = withAuth(async function handler(req, res) {
         if (providedIds.length > 0) {
           providedQuestions = await db.collection('questions').find({
             id: { $in: providedIds },
-            chapterId
+            chapterId,
+            disabledByParent: { $ne: true }
           }).toArray();
         }
 
         if (providedQuestions.length >= targetCount) {
           selectedQuestions = shuffleArray(providedQuestions).slice(0, targetCount);
         } else {
-          let pool = await db.collection('questions').find({ chapterId }).toArray();
+          let pool = await db.collection('questions').find({ chapterId, disabledByParent: { $ne: true } }).toArray();
           if (providedQuestions.length > 0) {
             const provSet = new Set(providedQuestions.map((q) => q.id));
             pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
@@ -597,7 +634,7 @@ module.exports = withAuth(async function handler(req, res) {
         }
       }
       if (pool.length < targetCount) {
-        const chQs = await db.collection('questions').find({ chapterId: { $in: chapterIds } }).toArray();
+        const chQs = await db.collection('questions').find({ chapterId: { $in: chapterIds }, disabledByParent: { $ne: true } }).toArray();
         const seen = new Set(pool.map((q) => q.id));
         pool = [...pool, ...chQs.filter((q) => !seen.has(q.id))];
       }
@@ -621,7 +658,7 @@ module.exports = withAuth(async function handler(req, res) {
       const targetCount = Math.min(100, Math.max(10, Number(settings.examTotalQuestions) || 100));
       const [subjects, allQuestions] = await Promise.all([
         db.collection('subjects').find({}).toArray(),
-        db.collection('questions').find({}).toArray()
+        db.collection('questions').find({ disabledByParent: { $ne: true } }).toArray()
       ]);
 
       const perSub = Math.max(1, Math.floor(targetCount / Math.max(1, subjects.length)));

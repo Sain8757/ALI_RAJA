@@ -136,8 +136,8 @@ async function runTimetablePushCheck(db, now = new Date()) {
     recordKey: 'settings'
   });
   const timetableConfig = settingsDoc?.value?.timetableConfig || null;
-  if (timetableConfig && timetableConfig.alertsEnabled === false) {
-    return { ok: true, skipped: 'alerts_paused_by_parent' };
+  if (timetableConfig && (timetableConfig.alertsEnabled === false || timetableConfig.holidayMode === true)) {
+    return { ok: true, skipped: timetableConfig.holidayMode ? 'holiday_mode_paused' : 'alerts_paused_by_parent' };
   }
 
   const block = getCurrentScheduleBlock(ist, timetableConfig);
