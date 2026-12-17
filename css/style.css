@@ -4169,6 +4169,27 @@ html[data-theme="dark"] .stu-heat-cell.is-goal {
   border-radius: 14px;
 }
 
+.vocab-acc-card.is-compact {
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+.dict-az-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dict-word-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .vocab-acc-header {
   display: flex;
   align-items: center;

@@ -653,7 +653,7 @@
       global.ARApp.navigate('vocab');
     });
     container.querySelector('#dash-dict-btn')?.addEventListener('click', () => {
-      global.ARApp.navigate('dictionary', { word: wod?.word || '' });
+      global.ARApp.navigate('dictionary');
     });
     container.querySelectorAll('[data-dash-wod-open]').forEach((el) => {
       el.addEventListener('click', () => {
