@@ -360,9 +360,9 @@
     } else if (activeTab === 'notes') {
       renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions());
     } else if (activeTab === 'daily_mcq') {
-      renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {});
+      renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked);
     } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes, ctx.geminiLocks || {});
+      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked);
     } else if (activeTab === 'revision') {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
     } else if (activeTab === 'ncert') {
@@ -460,7 +460,8 @@
       aiNotesDoc,
       glossaryWords,
       practiceRotation,
-      geminiLocks
+      geminiLocks,
+      settings
     ] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
@@ -473,7 +474,8 @@
       global.ARStorage.getDownloadedAiNotes(chapterId),
       global.ARStorage.getAllVocabulary(chapterId),
       global.ARStorage.getChapterPracticeRotation(chapterId),
-      global.ARStorage.getGeminiLocks ? global.ARStorage.getGeminiLocks() : {}
+      global.ARStorage.getGeminiLocks ? global.ARStorage.getGeminiLocks() : {},
+      global.ARStorage.getSettings()
     ]);
 
     if (!chapter || !section) {
@@ -591,6 +593,9 @@
       }));
     });
 
+    const hasWatchedAnyVideo = Boolean(chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
+    const strictBlocked = Boolean(settings?.strictStudyOrder && !chStat.aiNotesDone && !hasWatchedAnyVideo);
+
     activeChapterCtx = {
       container,
       section,
@@ -605,6 +610,7 @@
       dailyChapterExams,
       practiceRotation,
       geminiLocks,
+      strictBlocked,
       chMistakes,
       activeTab
     };
@@ -1302,7 +1308,7 @@
     drawCard(bodyEl);
   }
 
-  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}) {
+  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}, strictBlocked = false) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const dailyLock = geminiLocks[`daily_chapter:${chapter.id}`];
@@ -1316,6 +1322,17 @@
           <div class="notice-banner is-warning">
             <div>
               <strong>NCERT Book PDF Upload Nahi Hai:</strong> Is chapter ke Daily MCQ Exam ya AI Questions generate karne ke liye pehle Parent Portal se NCERT Book PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
+        ${strictBlocked && !isDailyLocked ? `
+          <div class="notice-banner is-warning" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <strong>&#128274; Parent Strict Rule Active:</strong> Test start karne se pehle kam se kam <strong>Chapter Video</strong> dekhein ya <strong>AI Notes</strong> padhein!
+            </div>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" data-strict-go="video">1. Open Video &rarr;</button>
+              <button type="button" class="btn btn-primary btn-sm" data-strict-go="notes">2. Open AI Notes &rarr;</button>
             </div>
           </div>
         ` : ''}
@@ -1338,7 +1355,7 @@
               </p>
             </div>
             <div class="row-wrap" style="gap:8px;">
-              <button type="button" class="btn btn-sky" id="dc-start-btn" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>
+              <button type="button" class="btn btn-sky" id="dc-start-btn" ${(strictBlocked && !isDailyLocked) || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>
                 ${isDailyLocked ? `Retake Locked ${dailyLock.totalQuestions}-Q Paper &rarr;` : 'Start 100-Q Daily Exam'}
               </button>
             </div>
@@ -1409,6 +1426,10 @@
         ` : ''}
       </div>
     `;
+
+    panel.querySelectorAll('[data-strict-go]').forEach((btn) => {
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
+    });
 
     panel.querySelectorAll('[data-dc-report]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1561,7 +1582,7 @@
     });
   }
 
-  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = [], geminiLocks = {}) {
+  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = [], geminiLocks = {}, strictBlocked = false) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const sizeLabels = { 25: '25 Questions (29m 10s)', 50: '50 Questions (58m 20s)', 100: '100 Questions (116m 40s)' };
@@ -1576,6 +1597,17 @@
           <div class="notice-banner is-warning">
             <div>
               <strong>NCERT Book PDF Upload Nahi Hai:</strong> Chapter Test sirf uploaded NCERT Book PDF se hi banega. Pehle Parent Portal se is chapter ka NCERT PDF upload karein.
+            </div>
+          </div>
+        ` : ''}
+        ${strictBlocked && !isCtLocked ? `
+          <div class="notice-banner is-warning" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <strong>&#128274; Parent Strict Rule Active:</strong> Chapter Test dene se pehle <strong>Chapter Video</strong> dekhein ya <strong>AI Notes</strong> padhein!
+            </div>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" data-strict-go="video">1. Open Video &rarr;</button>
+              <button type="button" class="btn btn-primary btn-sm" data-strict-go="notes">2. Open AI Notes &rarr;</button>
             </div>
           </div>
         ` : ''}
@@ -1610,9 +1642,9 @@
                 Retake Locked ${ctLock.totalQuestions}-Q Paper (Score ${ctLock.totalQuestions}/${ctLock.totalQuestions} to Unlock) &rarr;
               </button>
             ` : `
-              <button type="button" class="btn btn-primary" data-ct-size="25" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[25]}</button>
-              <button type="button" class="btn btn-secondary" data-ct-size="50" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[50]}</button>
-              <button type="button" class="btn btn-secondary" data-ct-size="100" ${chQuestions.length === 0 && !navigator.onLine ? 'disabled' : ''}>${sizeLabels[100]}</button>
+              <button type="button" class="btn btn-primary" data-ct-size="25" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[25]}</button>
+              <button type="button" class="btn btn-secondary" data-ct-size="50" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[50]}</button>
+              <button type="button" class="btn btn-secondary" data-ct-size="100" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[100]}</button>
             `}
             <button type="button" class="btn btn-sky" id="ct-weak-btn" ${weakPoolCount === 0 ? 'disabled' : ''}>
               ${weakTopics.length > 0 ? 'Practice Weak Topics (15 Qs)' : 'Quick Untimed Drill (15 Qs)'}
@@ -1649,6 +1681,10 @@
         </div>
       </div>
     `;
+
+    panel.querySelectorAll('[data-strict-go]').forEach((btn) => {
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
+    });
 
     panel.querySelector('#ct-retake-locked')?.addEventListener('click', async () => {
       const btn = panel.querySelector('#ct-retake-locked');

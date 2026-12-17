@@ -70,9 +70,31 @@
     return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
   }
 
-  function getCurrentBlock(now) {
+  function addMinutesStr(timeStr, minsToAdd) {
+    const total = Math.min(23 * 60 + 59, Math.max(0, minutesOfDay(timeStr) + minsToAdd));
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  }
+
+  function getConfiguredBlocks(now, config = null) {
+    const isSunday = now.getDay() === 0;
+    const base = isSunday ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS;
+    if (!config || typeof config !== 'object') return base;
+    const isT = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):([0-5]\d)$/.test(v.trim());
+    return base.map((b) => {
+      if (b.id === 'wakeup' && isT(config.wakeupStart)) {
+        return { ...b, start: config.wakeupStart.trim(), end: addMinutesStr(config.wakeupStart.trim(), 90), detail: `Subah ${config.wakeupStart.trim()} baj gaye — class time ho gaya hai! Uth jaao Ali!` };
+      }
+      if (!isSunday && b.id === 'math' && isT(config.mathStart)) return { ...b, start: config.mathStart.trim(), end: addMinutesStr(config.mathStart.trim(), 90) };
+      if (!isSunday && b.id === 'science' && isT(config.scienceStart)) return { ...b, start: config.scienceStart.trim(), end: addMinutesStr(config.scienceStart.trim(), 90) };
+      if (!isSunday && b.id === 'social' && isT(config.socialStart)) return { ...b, start: config.socialStart.trim(), end: addMinutesStr(config.socialStart.trim(), 90) };
+      if (!isSunday && b.id === 'english' && isT(config.englishStart)) return { ...b, start: config.englishStart.trim(), end: addMinutesStr(config.englishStart.trim(), 90) };
+      return b;
+    });
+  }
+
+  function getCurrentBlock(now, config = null) {
     const minute = now.getHours() * 60 + now.getMinutes();
-    const blocks = now.getDay() === 0 ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS;
+    const blocks = getConfiguredBlocks(now, config);
     return blocks.find((block) => minute >= minutesOfDay(block.start) && minute < minutesOfDay(block.end)) || null;
   }
 
@@ -902,6 +924,9 @@
 
       const now = new Date();
       const dateKey = global.ARStorage.todayKey(now);
+      const settings = await global.ARStorage.getSettings();
+      const timetableConfig = settings?.timetableConfig || null;
+      if (timetableConfig && timetableConfig.alertsEnabled === false) return;
 
       // One-time temporary live test popup on 2026-12-16 before 07:55 AM so user can verify alerts immediately
       if (dateKey === '2026-12-16' && now.getHours() < 8) {
@@ -913,7 +938,7 @@
         }
       }
 
-      const block = getCurrentBlock(now);
+      const block = getCurrentBlock(now, timetableConfig);
       if (!block) return;
 
       if (block.kind === 'wakeup') {

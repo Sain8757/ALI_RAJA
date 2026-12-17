@@ -13,7 +13,7 @@
   'use strict';
 
   async function renderDashboard(container) {
-    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, activeExam, chapterStates, chapterTests, dailyChapterExams, studyPlan, vocabWords, bookmarkedIds, targetExamDate] = await Promise.all([
+    const [settings, subjects, questions, attempts, mockExams, studyLogs, mistakes, activeExam, chapterStates, chapterTests, dailyChapterExams, studyPlan, vocabWords, bookmarkedIds, targetExamDate, parentAssignedTests] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
@@ -28,8 +28,10 @@
       global.ARStorage.getStudyPlan(),
       global.ARStorage.getAllVocabulary(),
       global.ARStorage.getBookmarkedQuestionIds ? global.ARStorage.getBookmarkedQuestionIds() : [],
-      global.ARStorage.getKV('jmiExamTargetDate', '2027-05-15')
+      global.ARStorage.getKV('jmiExamTargetDate', '2027-05-15'),
+      global.ARStorage.getParentAssignedTests ? global.ARStorage.getParentAssignedTests() : []
     ]);
+    const pendingParentTests = (parentAssignedTests || []).filter((t) => t && t.status !== 'completed');
 
     const summary = global.ARAnalytics.computeDashboardSummary({
       subjects,
@@ -258,6 +260,31 @@
                 </button>
               `;
             }).join('')}
+          </div>
+        </section>
+      ` : ''}
+
+      ${pendingParentTests.length > 0 ? `
+        <section class="card" style="margin-bottom:20px;border-left:4px solid var(--navy-900);background:var(--sky-50);">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+            <div>
+              <span class="badge badge-warning">Special Test Assigned by Parent</span>
+              <h2 class="section-heading" style="margin:6px 0 0;">Parent Scheduled Tests (${pendingParentTests.length} Pending)</h2>
+            </div>
+            <span class="small-note">Complete today before bedtime</span>
+          </div>
+          <div class="stack" style="gap:8px;">
+            ${pendingParentTests.map((t) => `
+              <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--white);">
+                <div>
+                  <strong style="color:var(--navy-900);">${esc(t.title)}</strong>
+                  <div class="small-note">
+                    ${t.questionCount} Qs &bull; ${esc(t.difficultyMode || 'Mixed')}${t.mistakesOnly ? ' &bull; Pending Mistakes Focus' : ''} &bull; Due: ${esc(t.dueDateKey || 'Today')}
+                  </div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-start-parent-test="${esc(t.testId)}">Start Test &rarr;</button>
+              </div>
+            `).join('')}
           </div>
         </section>
       ` : ''}
@@ -642,6 +669,23 @@
 
     container.querySelector('#dash-resume-exam')?.addEventListener('click', () => {
       global.ARApp.navigate('exam', { autoResume: true });
+    });
+
+    container.querySelectorAll('[data-start-parent-test]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const testId = btn.getAttribute('data-start-parent-test');
+        const spec = pendingParentTests.find((t) => t.testId === testId);
+        if (!spec || !global.ARExamination?.launchParentAssignedTest) return;
+        btn.disabled = true;
+        btn.textContent = 'Preparing...';
+        try {
+          await global.ARExamination.launchParentAssignedTest(container, spec);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not start parent assigned test.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Start Test →';
+        }
+      });
     });
   }
 

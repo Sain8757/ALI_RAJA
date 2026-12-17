@@ -13,6 +13,7 @@ const {
   generateMistakeRemediation,
   askStudyBuddy,
   explainPdfPage,
+  generateParentReportSummary,
   buildTtsCacheId,
   generateTtsAudio
 } = require('../lib/gemini');
@@ -266,6 +267,19 @@ module.exports = withAuth(async function handler(req, res) {
       pageText: String(body.pageText || '')
     });
     return sendJson(res, 200, { ok: true, explanation });
+  }
+
+  if (action === 'parent_report_summary') {
+    if (user.role !== 'parent') {
+      return sendError(res, 403, 'Parent AI summary is restricted to Parent account.', 'FORBIDDEN');
+    }
+    const summary = await generateParentReportSummary({
+      db,
+      userId: user.userId,
+      role: user.role,
+      statsSummary: body.statsSummary || {}
+    });
+    return sendJson(res, 200, { ok: true, summary });
   }
 
   if (action === 'tts') {

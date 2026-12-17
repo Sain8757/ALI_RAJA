@@ -47,6 +47,7 @@ async function handleGetBootstrap(db, studentUserId) {
   const studyLogs = [];
   const attempts = [];
   const pyqPapers = [];
+  const parentAssignedTests = [];
   let settings = null;
 
   for (const doc of progressDocs) {
@@ -64,6 +65,8 @@ async function handleGetBootstrap(db, studentUserId) {
       attempts.push(doc.value);
     } else if (doc.recordType === 'pyq_paper' && doc.value) {
       pyqPapers.push(doc.value);
+    } else if (doc.recordType === 'parent_assigned_test' && doc.value) {
+      parentAssignedTests.push(doc.value);
     }
   }
 
@@ -78,6 +81,7 @@ async function handleGetBootstrap(db, studentUserId) {
     studyLogs: studyLogs.sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey))),
     practiceAttempts: attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).slice(-300),
     pyqPapers: pyqPapers.sort((a, b) => Number(a.year) - Number(b.year)),
+    parentAssignedTests: parentAssignedTests.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20),
     vocabulary: vocabDocs,
     studyPlan,
     achievements,

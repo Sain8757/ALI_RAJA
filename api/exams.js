@@ -168,6 +168,31 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
     }
   }
 
+  // 3c. Mark Parent Assigned Test complete if linked
+  if (examRecord.examType === 'parent_assigned_test' && examRecord.assignedTestId) {
+    const tKey = `assigned_test:${examRecord.assignedTestId}`;
+    const existingTestDoc = await db.collection('studentProgress').findOne({ userId, recordKey: tKey });
+    if (existingTestDoc && existingTestDoc.value) {
+      await db.collection('studentProgress').updateOne(
+        { userId, recordKey: tKey },
+        {
+          $set: {
+            value: {
+              ...existingTestDoc.value,
+              status: 'completed',
+              completedAt: Date.now(),
+              lastAttemptId: examRecord.attemptId,
+              lastScore: graded.correctCount,
+              lastTotal: graded.totalQuestions,
+              lastPercentage: graded.percentage
+            },
+            updatedAt: now
+          }
+        }
+      );
+    }
+  }
+
   // 4. Award milestone achievements safely
   const totalSubmitted = await db.collection('examAttempts').countDocuments({ userId, status: 'submitted' });
   const unlock = async (key, title, description) => {
@@ -352,6 +377,24 @@ module.exports = withAuth(async function handler(req, res) {
         ? 100
         : ([25, 50, 100].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25);
 
+      if (settings.strictStudyOrder) {
+        const chDoc = await db.collection('studentProgress').findOne({
+          userId: user.userId,
+          recordKey: `chapter:${chapterId}`
+        });
+        const st = chDoc?.value || {};
+        const hasVideo = st.watchedVideos && Object.values(st.watchedVideos).some(Boolean);
+        const hasNotes = Boolean(st.aiNotesDone || st.notesRead);
+        if (!hasVideo && !hasNotes) {
+          return sendError(
+            res,
+            403,
+            `Parent Strict Rule Active: "${chapter.title}" ka Test dene se pehle kam se kam Chapter Video dekhein ya AI Notes complete karein.`,
+            'STRICT_STUDY_ORDER'
+          );
+        }
+      }
+
       const scopeKey = buildGeminiLockScope(examType, chapterId);
       const existingLockDoc = scopeKey
         ? await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: `gemini_lock:${scopeKey}` })
@@ -521,6 +564,59 @@ module.exports = withAuth(async function handler(req, res) {
       durationSec = selectedQuestions.length * 70;
       lockAnswerOnSelect = true;
       title = `JMI Previous Year Paper (${pyqYear}) — ${selectedQuestions.length} Qs`;
+    } else if (examType === 'parent_assigned_test') {
+      const assignedTestId = body.assignedTestId ? String(body.assignedTestId).trim() : null;
+      let testSpec = null;
+      if (assignedTestId) {
+        const doc = await db.collection('studentProgress').findOne({
+          userId: user.userId,
+          recordKey: `assigned_test:${assignedTestId}`
+        });
+        testSpec = doc?.value || null;
+      }
+      chapterIds = [...new Set((Array.isArray(testSpec?.chapterIds) ? testSpec.chapterIds : (Array.isArray(body.chapterIds) ? body.chapterIds : []))
+        .map((id) => String(id || '').trim())
+        .filter(Boolean))];
+      if (chapterIds.length === 0) {
+        return sendError(res, 400, 'No chapters specified for Parent Assigned Test.', 'BAD_REQUEST');
+      }
+      const targetCount = Math.min(50, Math.max(5, Number(testSpec?.questionCount || body.questionCount || 25)));
+      const difficultyMode = String(testSpec?.difficultyMode || body.difficultyMode || 'Mixed');
+      const mistakesOnly = Boolean(testSpec?.mistakesOnly ?? body.mistakesOnly);
+
+      let pool = [];
+      if (mistakesOnly) {
+        const mDocs = await db.collection('studentProgress').find({
+          userId: user.userId,
+          recordType: 'mistake',
+          chapterId: { $in: chapterIds }
+        }).toArray();
+        const mistakeQIds = mDocs.map((d) => d.value?.questionId).filter(Boolean);
+        if (mistakeQIds.length > 0) {
+          pool = await db.collection('questions').find({ id: { $in: mistakeQIds } }).toArray();
+        }
+      }
+      if (pool.length < targetCount) {
+        const chQs = await db.collection('questions').find({ chapterId: { $in: chapterIds } }).toArray();
+        const seen = new Set(pool.map((q) => q.id));
+        pool = [...pool, ...chQs.filter((q) => !seen.has(q.id))];
+      }
+      if (pool.length === 0) {
+        return sendError(res, 400, 'No questions available yet in selected chapters.', 'EMPTY_BANK');
+      }
+      const dist = difficultyMode === 'Mixed'
+        ? null
+        : {
+            Easy: difficultyMode === 'Easy' ? targetCount : 0,
+            Moderate: difficultyMode === 'Moderate' ? targetCount : 0,
+            Hard: difficultyMode === 'Hard' ? targetCount : 0
+          };
+      selectedQuestions = selectQuestionsWithDistribution(pool, Math.min(targetCount, pool.length), dist, recentIds);
+      if (selectedQuestions.length === 0) selectedQuestions = shuffleArray(pool).slice(0, targetCount);
+      questionLimitSec = 70;
+      durationSec = selectedQuestions.length * 70;
+      lockAnswerOnSelect = true;
+      title = testSpec?.title || `Parent Assigned Test — ${selectedQuestions.length} Qs`;
     } else if (examType === 'mock_exam') {
       const targetCount = Math.min(100, Math.max(10, Number(settings.examTotalQuestions) || 100));
       const [subjects, allQuestions] = await Promise.all([
@@ -590,6 +686,7 @@ module.exports = withAuth(async function handler(req, res) {
       lockAnswerOnSelect,
       usedGemini: Boolean(usedGeminiPaper),
       retakeOfAttemptId: retakeFromAttemptId || null,
+      assignedTestId: body.assignedTestId ? String(body.assignedTestId).trim() : null,
       startedAt: now,
       deadlineAt,
       createdAt: now

@@ -58,7 +58,8 @@ const {
   pcmToWavBuffer,
   getGeminiTtsModelChain,
   buildTtsCacheId,
-  explainPdfPage
+  explainPdfPage,
+  generateParentReportSummary
 } = require('../lib/gemini');
 const {
   parseCompactViews,
@@ -72,6 +73,8 @@ const {
 } = require('../lib/webPush');
 const {
   getIstDateParts,
+  sanitizeTimetableConfig,
+  buildConfiguredBlocks,
   getCurrentScheduleBlock,
   getOrderedChaptersForTrack,
   pickTrackMissionChapter,
@@ -664,6 +667,17 @@ async function run() {
   assert.strictEqual(lockCleared.locked, false);
   assert.strictEqual(lockCleared.bestCorrectCount, 4);
   assert(lockCleared.unlockedAt > 0);
+
+  // Verify custom timetableConfig & generateParentReportSummary
+  assert.strictEqual(typeof generateParentReportSummary, 'function');
+  const customCfg = sanitizeTimetableConfig({ wakeupStart: '07:30', mathStart: '14:00', alertsEnabled: true, invalidField: 'bad' });
+  assert.strictEqual(customCfg.wakeupStart, '07:30');
+  assert.strictEqual(customCfg.mathStart, '14:00');
+  const customBlocks = buildConfiguredBlocks(false, customCfg);
+  const wakeBlk = customBlocks.find((b) => b.id === 'wakeup');
+  assert.strictEqual(wakeBlk.start, '07:30');
+  const istCustomWake = getIstDateParts(new Date('2026-12-16T02:05:00Z')); // 07:35 IST
+  assert.strictEqual(getCurrentScheduleBlock(istCustomWake, customCfg)?.id, 'wakeup');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

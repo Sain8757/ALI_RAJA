@@ -6,7 +6,7 @@ const { validatePasswordStrength, validateChapterVideosInput, validateCoverImage
 const { parseApiKeysInput, buildPublicGeminiKeySummary, testParentGeminiKeys } = require('../lib/gemini');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
-const { getIstDateParts } = require('../lib/timetable');
+const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
 const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
 
 function todayKey(date = new Date()) {
@@ -30,7 +30,7 @@ module.exports = withAuth(async function handler(req, res) {
   if (req.method === 'GET') {
     const tKey = todayKey();
     const tmKey = tomorrowKey();
-    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc] = await Promise.all([
+    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, pushLogDoc, assignedTestDocs] = await Promise.all([
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
@@ -42,8 +42,17 @@ module.exports = withAuth(async function handler(req, res) {
       db.collection('studyPlans').findOne({ userId: student.userId, dateKey: tKey }),
       db.collection('studyPlans').findOne({ userId: student.userId, dateKey: tmKey }),
       db.collection('aiUsageLogs').find({ userId: student.userId }).sort({ createdAt: -1 }).limit(30).toArray(),
-      db.collection('users').findOne({ userId: req.auth.user.userId }, { projection: { geminiApiKeys: 1 } })
+      db.collection('users').findOne({ userId: req.auth.user.userId }, { projection: { geminiApiKeys: 1 } }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' }),
+      db.collection('studentProgress').find({ userId: student.userId, recordType: 'wakeup_ack' }).sort({ updatedAt: -1 }).limit(7).toArray(),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'studyHeartbeat' }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pushReminderLog:${tKey}` }),
+      db.collection('studentProgress').find({ userId: student.userId, recordType: 'parent_assigned_test' }).sort({ updatedAt: -1 }).limit(20).toArray()
     ]);
+
+    const recentWakeups = recentWakeupsDocs.map((d) => d.value).filter(Boolean);
+    const todayWakeup = recentWakeups.find((w) => w.dateKey === tKey) || null;
+    const assignedTests = assignedTestDocs.map((d) => d.value).filter(Boolean).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     return sendJson(res, 200, {
       ok: true,
@@ -58,6 +67,14 @@ module.exports = withAuth(async function handler(req, res) {
       sessions,
       studyPlan,
       tomorrowPlan,
+      studentSettings: settingsDoc?.value || null,
+      disciplineLog: {
+        todayWakeup,
+        recentWakeups,
+        heartbeat: heartbeatDoc?.value || null,
+        pushLog: pushLogDoc?.value || {}
+      },
+      assignedTests,
       recentAiLogs: aiLogs,
       geminiKeys: buildPublicGeminiKeySummary(parentDoc?.geminiApiKeys || []),
       envGeminiKeyConfigured: Boolean(getOptionalEnv('GEMINI_API_KEY') || getOptionalEnv('GEMINI_API_KEYS'))
@@ -90,6 +107,7 @@ module.exports = withAuth(async function handler(req, res) {
       ? body.targetExamDate.trim()
       : null;
 
+    const nextTimetable = body.timetableConfig ? sanitizeTimetableConfig(body.timetableConfig) : null;
     const nextSettings = {
       ...prevSettings,
       dailyQuestionGoal,
@@ -98,7 +116,9 @@ module.exports = withAuth(async function handler(req, res) {
       ...(body.examTotalQuestions ? { examTotalQuestions: Math.min(200, Math.max(10, Number(body.examTotalQuestions))) } : {}),
       ...(body.examDurationMinutes ? { examDurationMinutes: Math.min(240, Math.max(10, Number(body.examDurationMinutes))) } : {}),
       ...(typeof body.negativeMarking === 'boolean' ? { negativeMarking: body.negativeMarking } : {}),
-      ...(body.negativeMarkValue !== undefined ? { negativeMarkValue: Math.max(0, Number(body.negativeMarkValue)) } : {})
+      ...(body.negativeMarkValue !== undefined ? { negativeMarkValue: Math.max(0, Number(body.negativeMarkValue)) } : {}),
+      ...(typeof body.strictStudyOrder === 'boolean' ? { strictStudyOrder: body.strictStudyOrder } : {}),
+      ...(nextTimetable ? { timetableConfig: nextTimetable } : {})
     };
 
     await db.collection('studentProgress').updateOne(
@@ -204,6 +224,67 @@ module.exports = withAuth(async function handler(req, res) {
       { $set: { value: nextVal, updatedAt: now } }
     );
     return sendJson(res, 200, { ok: true, lock: nextVal });
+  }
+
+  if (action === 'assign_custom_test') {
+    const chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean))].slice(0, 8);
+    if (chapterIds.length === 0) {
+      return sendError(res, 400, 'Select at least 1 chapter for the assigned test.', 'BAD_REQUEST');
+    }
+    const questionCount = [10, 25, 50].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25;
+    const difficultyMode = ['Mixed', 'Easy', 'Moderate', 'Hard'].includes(body.difficultyMode) ? body.difficultyMode : 'Mixed';
+    const mistakesOnly = Boolean(body.mistakesOnly);
+    const title = String(body.title || '').trim().slice(0, 120) || `Parent Assigned Test (${questionCount} Qs)`;
+    const testId = `ptest_${Date.now().toString(36)}_${generateOpaqueToken(4)}`;
+    const dueDateKey = (typeof body.dueDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dueDateKey))
+      ? body.dueDateKey
+      : todayKey();
+
+    const docVal = {
+      testId,
+      title,
+      chapterIds,
+      questionCount,
+      difficultyMode,
+      mistakesOnly,
+      dueDateKey,
+      status: 'pending',
+      assignedBy: req.auth.user.username,
+      createdAt: Date.now(),
+      completedAt: null,
+      lastAttemptId: null,
+      lastScore: null,
+      lastTotal: null,
+      lastPercentage: null
+    };
+
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: `assigned_test:${testId}` },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: `assigned_test:${testId}`,
+          recordType: 'parent_assigned_test',
+          value: docVal,
+          updatedAt: now
+        },
+        $setOnInsert: { createdAt: now }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, assignedTest: docVal });
+  }
+
+  if (action === 'delete_assigned_test') {
+    const testId = String(body.testId || '').trim();
+    if (!testId) return sendError(res, 400, 'testId is required.', 'BAD_REQUEST');
+    await db.collection('studentProgress').deleteOne({
+      userId: student.userId,
+      recordKey: `assigned_test:${testId}`
+    });
+    return sendJson(res, 200, { ok: true, testId });
   }
 
   if (action === 'send_custom_push') {

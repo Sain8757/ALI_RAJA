@@ -128,7 +128,19 @@ async function resolveTodayLockedMission(db, studentUserId, ist) {
 
 async function runTimetablePushCheck(db, now = new Date()) {
   const ist = getIstDateParts(now);
-  const block = getCurrentScheduleBlock(ist);
+  const student = await resolveStudentUser(db);
+  if (!student) return { ok: true, skipped: 'no_student' };
+
+  const settingsDoc = await db.collection('studentProgress').findOne({
+    userId: student.userId,
+    recordKey: 'settings'
+  });
+  const timetableConfig = settingsDoc?.value?.timetableConfig || null;
+  if (timetableConfig && timetableConfig.alertsEnabled === false) {
+    return { ok: true, skipped: 'alerts_paused_by_parent' };
+  }
+
+  const block = getCurrentScheduleBlock(ist, timetableConfig);
   if (!isActionableBlock(block)) {
     return { ok: true, skipped: 'non_study_slot', slot: block ? block.id : null, istTime: `${ist.hour}:${ist.minute}` };
   }
@@ -138,8 +150,6 @@ async function runTimetablePushCheck(db, now = new Date()) {
     return { ok: true, skipped: 'before_slot', slot: block.id };
   }
 
-  const student = await resolveStudentUser(db);
-  if (!student) return { ok: true, skipped: 'no_student' };
   const subs = Array.isArray(student.pushSubscriptions) ? student.pushSubscriptions : [];
   if (subs.length === 0) {
     return { ok: true, skipped: 'no_subscriptions', slot: block.id };

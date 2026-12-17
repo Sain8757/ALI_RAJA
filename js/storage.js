@@ -419,6 +419,7 @@
         }
       }
       if (data.studyPlan) await setKV('studyPlan', data.studyPlan);
+      if (Array.isArray(data.parentAssignedTests)) await setKV('parentAssignedTests', data.parentAssignedTests);
       if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
       if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
 
@@ -986,6 +987,11 @@
     return getKV('studyPlan', null);
   }
 
+  async function getParentAssignedTests() {
+    const list = await getKV('parentAssignedTests', []);
+    return Array.isArray(list) ? list : [];
+  }
+
   async function getGeminiLocks() {
     return (await getKV('geminiLocks', {})) || {};
   }
@@ -1206,6 +1212,7 @@
     getBookmarkedQuestionIds,
     toggleBookmarkedQuestion,
     getStudyPlan,
+    getParentAssignedTests,
     getGeminiLocks,
     getGeminiLock,
     updateGeminiLock,

@@ -123,18 +123,28 @@
 
     entries.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 
-    // Chapter summary aggregation
+    // Chapter summary aggregation + Speed/Guessing radar
     const chapterAgg = new Map();
     let totalCorrect = 0;
     let totalWrong = 0;
     let totalSkipped = 0;
     let totalSec = 0;
+    let fastWrongCount = 0;
+    let slowWrongCount = 0;
+    let slowRightCount = 0;
 
     for (const e of entries) {
       totalSec += e.timeSpentSec;
+      const isFastGuess = Boolean(e.isAttempted && !e.isCorrect && e.timeSpentSec > 0 && e.timeSpentSec < 15);
+      const isSlowWrong = Boolean(e.isAttempted && !e.isCorrect && e.timeSpentSec > 70);
+      const isSlowRight = Boolean(e.isCorrect && e.timeSpentSec > 70);
+      e.isFastGuess = isFastGuess;
       if (!e.isAttempted) totalSkipped++;
       else if (e.isCorrect) totalCorrect++;
       else totalWrong++;
+      if (isFastGuess) fastWrongCount++;
+      if (isSlowWrong) slowWrongCount++;
+      if (isSlowRight) slowRightCount++;
 
       const key = e.chapterId || `sub:${e.subjectName}`;
       if (!chapterAgg.has(key)) {
@@ -166,6 +176,9 @@
       totalWrong,
       totalSkipped,
       totalSec,
+      fastWrongCount,
+      slowWrongCount,
+      slowRightCount,
       accuracy: attemptedTotal > 0 ? Math.round((totalCorrect / attemptedTotal) * 100) : 0
     };
   }
@@ -287,12 +300,23 @@
     const pyqByYear = new Map((pyqPapersList || []).map((p) => [Number(p.year), p]));
     const selectedPyqYear = Number(global._parentPyqYear) >= 2016 && Number(global._parentPyqYear) <= 2026 ? Number(global._parentPyqYear) : 2026;
 
-    let serverMeta = { sessions: [], studyPlan: null, tomorrowPlan: null, recentAiLogs: [], geminiKeys: [], envGeminiKeyConfigured: false };
+    let serverMeta = {
+      sessions: [],
+      studyPlan: null,
+      tomorrowPlan: null,
+      studentSettings: null,
+      disciplineLog: { todayWakeup: null, recentWakeups: [], heartbeat: null, pushLog: {} },
+      assignedTests: [],
+      recentAiLogs: [],
+      geminiKeys: [],
+      envGeminiKeyConfigured: false
+    };
     if (navigator.onLine) {
       try {
         serverMeta = await global.ARApi.getParentOverview();
       } catch (_err) {}
     }
+    const effectiveSettings = serverMeta.studentSettings ? { ...settings, ...serverMeta.studentSettings } : settings;
 
     const allChapterEntries = subjects.flatMap((s) => (s.chapters || []).map((c) => ({
       ...c,
@@ -517,6 +541,9 @@
                 </p>
               </div>
               <div class="row-wrap" style="gap:8px;align-items:center;">
+                <button type="button" class="btn btn-primary btn-sm" id="par-ai-report-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                  &#10024; AI Summary &amp; WhatsApp
+                </button>
                 <select id="par-day-select" class="select" style="min-width:190px;background:var(--white);">
                   ${[...last7].reverse().map((d) => `
                     <option value="${esc(d.dateKey)}" ${d.dateKey === selectedReportDateKey ? 'selected' : ''}>${esc(d.dayLabel)}</option>
@@ -524,13 +551,27 @@
                 </select>
               </div>
             </div>
+            <div id="par-ai-report-box" class="hidden" style="margin-bottom:14px;"></div>
 
-            <div class="grid-4" style="gap:10px;margin-bottom:14px;">
+            <div class="grid-4" style="gap:10px;margin-bottom:10px;">
               <div class="stat-tile"><div class="stat-label">Questions Solved</div><div class="stat-val">${report.totalQuestions}</div></div>
               <div class="stat-tile"><div class="stat-label">Right / Wrong</div><div class="stat-val"><span style="color:var(--success-text);">${report.totalCorrect}</span> / <span style="color:var(--danger-text);">${report.totalWrong}</span></div><div class="stat-hint">${report.totalSkipped} skipped</div></div>
               <div class="stat-tile"><div class="stat-label">Accuracy</div><div class="stat-val">${report.accuracy}%</div></div>
               <div class="stat-tile"><div class="stat-label">Total Question Time</div><div class="stat-val">${global.ARTimer.formatHumanDuration(report.totalSec)}</div></div>
             </div>
+
+            ${report.totalQuestions > 0 ? `
+              <div class="card card-compact" style="background:var(--white);margin-bottom:12px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                  <strong style="font-size:0.88rem;color:var(--navy-900);">Study Behavior Radar (Guessing vs Concept Speed)</strong>
+                  <div class="row-wrap" style="gap:6px;">
+                    <span class="badge ${report.fastWrongCount > 0 ? 'badge-danger' : 'badge-success'}">&#9889; Fast Guess (&lt;15s Wrong): ${report.fastWrongCount}</span>
+                    <span class="badge ${report.slowWrongCount > 0 ? 'badge-warning' : 'badge-neutral'}">&#128034; Slow Concept (&gt;70s Wrong): ${report.slowWrongCount}</span>
+                    <span class="badge badge-sky">&#9201; Slow Right (&gt;70s): ${report.slowRightCount}</span>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
 
             ${(() => {
               const tmIds = Array.isArray(serverMeta.tomorrowPlan?.targetChapterIds) ? serverMeta.tomorrowPlan.targetChapterIds : [];
@@ -604,6 +645,7 @@
                     <div class="row-wrap" style="gap:6px;">
                       <button type="button" class="filter-chip active" data-par-qf="all">All (${report.totalQuestions})</button>
                       <button type="button" class="filter-chip" data-par-qf="wrong">Wrong (${report.totalWrong})</button>
+                      <button type="button" class="filter-chip" data-par-qf="fast">Fast Guess &lt;15s (${report.fastWrongCount})</button>
                       <button type="button" class="filter-chip" data-par-qf="right">Right (${report.totalCorrect})</button>
                       <button type="button" class="filter-chip" data-par-qf="slow">Slow &gt;70s</button>
                     </div>
@@ -617,6 +659,51 @@
               `;
             })()}
           </div>
+
+            ${(() => {
+              const disc = serverMeta.disciplineLog || {};
+              const tw = disc.todayWakeup;
+              const hb = disc.heartbeat;
+              const hbMins = hb?.activeAt ? Math.max(0, Math.round((Date.now() - hb.activeAt) / 60000)) : null;
+              const pushEntries = Object.entries(disc.pushLog || {});
+              const ttWake = effectiveSettings?.timetableConfig?.wakeupStart || '08:00';
+              return `
+                <div class="card">
+                  <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
+                    <div>
+                      <h2 class="section-heading" style="margin:0;">Wake-Up (${esc(ttWake)}) &amp; Timetable Discipline Log</h2>
+                      <p class="small-note" style="margin:4px 0 0;">Subah alarm acknowledgment, live active study heartbeat, aur aaj bheje gaye push reminders.</p>
+                    </div>
+                    <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
+                      ${tw?.acknowledgedAt ? `Woke Up ✓ ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Wake-Up Pending'}
+                    </span>
+                  </div>
+                  <div class="grid-3" style="gap:10px;">
+                    <div class="card card-compact">
+                      <div class="small-note">Live Active Study</div>
+                      <strong>${hbMins !== null ? (hbMins <= 35 ? `Active (${hbMins}m ago)` : `Last seen ${hbMins}m ago`) : 'No heartbeat yet'}</strong>
+                      <div class="small-note">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : 'Dashboard / Home')}</div>
+                    </div>
+                    <div class="card card-compact">
+                      <div class="small-note">Alerts Sent Today (${pushEntries.length})</div>
+                      <div class="row-wrap" style="gap:4px;margin-top:4px;">
+                        ${pushEntries.length > 0
+                          ? pushEntries.map(([slot, st]) => `<span class="badge badge-sky">${esc(slot)} (nag #${Number(st) + 1})</span>`).join('')
+                          : '<span class="small-note">No nag alerts needed today ✓</span>'}
+                      </div>
+                    </div>
+                    <div class="card card-compact">
+                      <div class="small-note">Recent Wake-Ups (Last 7d)</div>
+                      <div class="row-wrap" style="gap:4px;margin-top:4px;">
+                        ${(disc.recentWakeups || []).length > 0
+                          ? disc.recentWakeups.slice(0, 5).map((w) => `<span class="badge badge-success">${esc((w.dateKey || '').slice(5))}: ${new Date(w.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`).join('')
+                          : '<span class="small-note">No wake-up ack recorded yet</span>'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })()}
 
           ${dailyMission ? `
             <div class="card card-sky">
@@ -690,6 +777,7 @@
         const filtered = report.entries.filter((e) => {
           if (qFilterChapter !== 'all' && (e.chapterId || e.chapterTitle) !== qFilterChapter) return false;
           if (qFilterStatus === 'wrong') return e.isAttempted && !e.isCorrect;
+          if (qFilterStatus === 'fast') return e.isFastGuess;
           if (qFilterStatus === 'right') return e.isCorrect;
           if (qFilterStatus === 'slow') return e.timeSpentSec > 70;
           return true;
@@ -743,6 +831,67 @@
         selectedReportDateKey = ev.target.value;
         global._parentReportDateKey = selectedReportDateKey;
         renderOverviewTab(panel);
+      });
+
+      panel.querySelector('#par-ai-report-btn')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#par-ai-report-btn');
+        const box = panel.querySelector('#par-ai-report-box');
+        if (!btn || !box) return;
+        btn.disabled = true;
+        btn.textContent = 'Generating AI Summary...';
+        try {
+          const statsSummary = {
+            dateKey: selectedReportDateKey,
+            todayQuestions: report.totalQuestions,
+            todayAccuracy: report.accuracy,
+            todayWrong: report.totalWrong,
+            fastGuessCount: report.fastWrongCount,
+            slowWrongCount: report.slowWrongCount,
+            slowRightCount: report.slowRightCount,
+            dailyMissionCompleted: dailyMission ? `${dailyMission.completedCount}/${dailyMission.totalCount}` : 'n/a',
+            overallSyllabusCompleted: `${summary.chaptersCompleted}/${summary.totalChapters}`,
+            chaptersStudiedToday: report.chapterRows.slice(0, 6).map((c) => ({
+              chapter: c.chapterTitle,
+              total: c.total,
+              right: c.correct,
+              wrong: c.wrong
+            })),
+            weakChapters: weakChapters.slice(0, 5).map((c) => `${c.title} (${c.accuracy}%)`),
+            pendingMistakesCount: mistakes.filter((m) => !m.revised).length
+          };
+          const res = await global.ARApi.aiRequest({ action: 'parent_report_summary', statsSummary });
+          const sum = res?.summary || {};
+          box.classList.remove('hidden');
+          box.innerHTML = `
+            <div class="card card-compact" style="background:var(--white);border-left:4px solid var(--navy-900);">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="color:var(--navy-900);">AI Mentor Brief (${esc(sum.model || 'Gemini')})</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="par-wa-copy-btn">&#128203; Copy for WhatsApp</button>
+              </div>
+              ${sum.hindiSummary ? `<p style="margin:0 0 8px;"><strong>हिन्दी सारांश:</strong> ${esc(sum.hindiSummary)}</p>` : ''}
+              ${sum.englishSummary ? `<p class="small-note" style="margin:0 0 8px;"><strong>English:</strong> ${esc(sum.englishSummary)}</p>` : ''}
+              ${Array.isArray(sum.focusActionItems) && sum.focusActionItems.length > 0 ? `
+                <ul class="clean-list" style="margin:0;">
+                  ${sum.focusActionItems.map((it) => `<li>${esc(it)}</li>`).join('')}
+                </ul>
+              ` : ''}
+            </div>
+          `;
+          box.querySelector('#par-wa-copy-btn')?.addEventListener('click', async () => {
+            const txt = sum.whatsappMessage || `${sum.hindiSummary}\n\n${sum.englishSummary}`;
+            try {
+              await navigator.clipboard.writeText(txt);
+              global.ARApp.showToast('WhatsApp summary copied!', 'success');
+            } catch (_e) {
+              global.ARApp.openCustomDialog('Copy WhatsApp Report', `<textarea class="textarea" rows="7" readonly>${esc(txt)}</textarea>`, [{ label: 'Close', className: 'btn btn-secondary', close: true }]);
+            }
+          });
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not generate AI report summary.', 'danger');
+        } finally {
+          btn.disabled = !navigator.onLine;
+          btn.innerHTML = '&#10024; AI Summary &amp; WhatsApp';
+        }
       });
 
       const updateTomorrowChapters = async (chapterIds, mode, msg) => {
@@ -820,8 +969,83 @@
         .sort((a, b) => (b.wrongCount || 1) - (a.wrongCount || 1) || (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0))
         .slice(0, 12);
 
+      const assignedTestsList = Array.isArray(serverMeta.assignedTests) ? serverMeta.assignedTests : [];
+
       panel.innerHTML = `
         <div class="stack" style="gap:18px;">
+          <div class="card card-sky">
+            <h2 class="section-heading">Assign Special Test to Ali (Custom Chapters)</h2>
+            <p class="small-note" style="margin-top:0;">
+              Koi bhi weak chapters chun kar Ali ke Dashboard par direct test bhejein (10, 25 ya 50 Qs).
+            </p>
+            <form id="par-assign-test-form" class="form-grid" style="margin-bottom:14px;">
+              <div class="form-field">
+                <label class="form-label" for="pat-title">Test Title</label>
+                <input id="pat-title" type="text" class="input" maxlength="100" placeholder="e.g. Maths & Science Revision Test" required>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="pat-count">Questions</label>
+                <select id="pat-count" class="select">
+                  <option value="10">10 Questions (11m 40s)</option>
+                  <option value="25" selected>25 Questions (29m 10s)</option>
+                  <option value="50">50 Questions (58m 20s)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="pat-diff">Difficulty</label>
+                <select id="pat-diff" class="select">
+                  <option value="Mixed" selected>Mixed (40E / 40M / 20H)</option>
+                  <option value="Easy">Easy</option>
+                  <option value="Moderate">Moderate</option>
+                  <option value="Hard">Hard</option>
+                </select>
+              </div>
+              <div class="form-field" style="justify-content:flex-end;">
+                <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;padding-top:22px;">
+                  <input type="checkbox" id="pat-mistakes-only">
+                  Prioritize Ali&rsquo;s Pending Mistakes
+                </label>
+              </div>
+              <div class="form-field form-field-full">
+                <div class="row-wrap" style="justify-content:space-between;">
+                  <label class="form-label" style="margin:0;">Select Chapters (1–8)</label>
+                  <button type="button" class="btn btn-secondary btn-sm" id="pat-pick-weak">Auto-Pick Weak Chapters</button>
+                </div>
+                <div class="par-assign-box" style="margin-top:6px;">
+                  ${allChapterEntries.map((c) => `
+                    <label>
+                      <input type="checkbox" data-pat-ch value="${esc(c.id)}">
+                      <span><strong>${esc(c.subjectName)}:</strong> ${esc(c.title)}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="form-field form-field-full">
+                <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>Assign Special Test to Ali</button>
+              </div>
+            </form>
+
+            ${assignedTestsList.length > 0 ? `
+              <h3 style="margin:0 0 8px;font-size:0.95rem;color:var(--navy-900);">Parent Assigned Tests (${assignedTestsList.length})</h3>
+              <div class="stack" style="gap:8px;">
+                ${assignedTestsList.map((t) => `
+                  <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:var(--white);">
+                    <div>
+                      <strong>${esc(t.title)}</strong>
+                      <div class="small-note">
+                        ${t.questionCount} Qs • ${esc(t.difficultyMode)} •
+                        ${t.status === 'completed'
+                          ? `<strong style="color:var(--success-text);">Completed: ${t.lastScore}/${t.lastTotal} (${t.lastPercentage}%)</strong>`
+                          : '<span style="color:var(--warning-text);font-weight:700;">Pending on Ali&rsquo;s Dashboard</span>'}
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-danger btn-sm" data-pat-del="${esc(t.testId)}" ${!navigator.onLine ? 'disabled' : ''}>Remove</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
           ${activeLocks.length > 0 ? `
             <div class="card" style="border-left:4px solid var(--warning-text);">
               <h2 class="section-heading">Active Gemini 100%-Mastery Locks (${activeLocks.length})</h2>
@@ -914,6 +1138,55 @@
           </div>
         </div>
       `;
+
+      const patChecks = [...panel.querySelectorAll('[data-pat-ch]')];
+      panel.querySelector('#pat-pick-weak')?.addEventListener('click', () => {
+        const weakSet = new Set(weakChapters.slice(0, 6).map((c) => c.id));
+        if (weakSet.size === 0) {
+          global.ARApp.showToast('No weak chapters (<75%) detected right now.', 'info');
+          return;
+        }
+        patChecks.forEach((c) => { c.checked = weakSet.has(c.value); });
+      });
+
+      panel.querySelector('#par-assign-test-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const chapterIds = patChecks.filter((c) => c.checked).map((c) => c.value).slice(0, 8);
+        if (chapterIds.length === 0) {
+          global.ARApp.showToast('Select at least 1 chapter for the special test.', 'warning');
+          return;
+        }
+        try {
+          const res = await global.ARApi.parentAction('assign_custom_test', {
+            title: panel.querySelector('#pat-title')?.value.trim(),
+            questionCount: Number(panel.querySelector('#pat-count')?.value || 25),
+            difficultyMode: panel.querySelector('#pat-diff')?.value || 'Mixed',
+            mistakesOnly: Boolean(panel.querySelector('#pat-mistakes-only')?.checked),
+            chapterIds
+          });
+          if (res?.assignedTest) {
+            serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+          }
+          global.ARApp.showToast('Special Test assigned to Ali! Visible on his Dashboard.', 'success');
+          renderHistoryTab(panel);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not assign test.', 'danger');
+        }
+      });
+
+      panel.querySelectorAll('[data-pat-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const testId = btn.getAttribute('data-pat-del');
+          try {
+            await global.ARApi.parentAction('delete_assigned_test', { testId });
+            serverMeta.assignedTests = (serverMeta.assignedTests || []).filter((t) => t.testId !== testId);
+            global.ARApp.showToast('Removed assigned test.', 'success');
+            renderHistoryTab(panel);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not remove test.', 'danger');
+          }
+        });
+      });
 
       panel.querySelectorAll('[data-par-unlock]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -1150,6 +1423,76 @@
                 <div id="par-cover-preview" class="par-cover-preview-box"></div>
               </div>
             </div>
+          </div>
+
+          <div class="card par-no-print">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+              <div>
+                <h2 class="section-heading" style="margin:0;">110-Chapter Book-Wise Coverage Matrix</h2>
+                <p class="small-note" style="margin:4px 0 0;">Har kitab ke sabhi chapters mein kaunse sections hue aur kaunse chhoote hain — filter karke dekhein.</p>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <select id="par-mtx-sub" class="select" style="max-width:210px;">
+                  ${subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.shortName || s.name)} (${(s.chapters || []).length})</option>`).join('')}
+                </select>
+                <select id="par-mtx-status" class="select" style="max-width:155px;">
+                  <option value="all">All Status</option>
+                  <option value="untouched">Untouched (0/5)</option>
+                  <option value="progress">In Progress</option>
+                  <option value="done">Complete (5/5)</option>
+                  <option value="locked">Mastery Locked</option>
+                </select>
+              </div>
+            </div>
+            <div id="par-mtx-body"></div>
+          </div>
+
+          <div class="card par-no-print">
+            <h2 class="section-heading">Add Custom MCQ Question (Parent Question Bank)</h2>
+            <p class="small-note" style="margin-top:0;">Tuition ya practice book ka koi extra Class 8 MCQ seedhe kisi bhi chapter mein add karein:</p>
+            <form id="par-add-mcq-form" class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="pmq-ch">Target Chapter</label>
+                <select id="pmq-ch" class="select">
+                  ${allChapterEntries.map((c) => `<option value="${esc(c.id)}">${esc(c.subjectName)} — ${esc(c.title)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="pmq-diff">Difficulty &amp; Topic</label>
+                <div class="row-wrap" style="gap:6px;">
+                  <select id="pmq-diff" class="select" style="max-width:130px;">
+                    <option value="Easy">Easy</option>
+                    <option value="Moderate" selected>Moderate</option>
+                    <option value="Hard">Hard</option>
+                  </select>
+                  <input id="pmq-topic" type="text" class="input" maxlength="80" placeholder="Topic name (e.g. Linear Eq.)" style="flex:1;" required>
+                </div>
+              </div>
+              <div class="form-field form-field-full">
+                <label class="form-label" for="pmq-q">Question Text</label>
+                <textarea id="pmq-q" class="textarea" rows="2" placeholder="Enter question clearly..." required></textarea>
+              </div>
+              <div class="form-field"><label class="form-label" for="pmq-o0">Option A</label><input id="pmq-o0" type="text" class="input" required></div>
+              <div class="form-field"><label class="form-label" for="pmq-o1">Option B</label><input id="pmq-o1" type="text" class="input" required></div>
+              <div class="form-field"><label class="form-label" for="pmq-o2">Option C</label><input id="pmq-o2" type="text" class="input" required></div>
+              <div class="form-field"><label class="form-label" for="pmq-o3">Option D</label><input id="pmq-o3" type="text" class="input" required></div>
+              <div class="form-field">
+                <label class="form-label" for="pmq-ans">Correct Option</label>
+                <select id="pmq-ans" class="select">
+                  <option value="0">Option A</option>
+                  <option value="1">Option B</option>
+                  <option value="2">Option C</option>
+                  <option value="3">Option D</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="pmq-exp">Short Explanation</label>
+                <input id="pmq-exp" type="text" class="input" maxlength="300" placeholder="Why this option is right..." required>
+              </div>
+              <div class="form-field form-field-full">
+                <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>Save Custom MCQ to Question Bank</button>
+              </div>
+            </form>
           </div>
 
           <div class="card par-no-print">
@@ -1656,6 +1999,95 @@
           global.ARApp.showToast(err.message || 'Could not update chapter importance.', 'danger');
         }
       });
+
+      const mtxSub = panel.querySelector('#par-mtx-sub');
+      const mtxStatus = panel.querySelector('#par-mtx-status');
+      const mtxBody = panel.querySelector('#par-mtx-body');
+      function drawChapterMatrix() {
+        if (!mtxBody || !mtxSub) return;
+        const subId = mtxSub.value;
+        const stFilter = mtxStatus?.value || 'all';
+        const subObj = subjectMap.get(subId);
+        const list = (subObj?.chapters || []).filter((ch) => {
+          const stat = summary.chapterStats[ch.id] || {};
+          const done = stat.sectionsCompletedCount || 0;
+          const isLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
+          if (stFilter === 'untouched') return done === 0;
+          if (stFilter === 'progress') return done > 0 && done < 5;
+          if (stFilter === 'done') return done === 5;
+          if (stFilter === 'locked') return isLocked;
+          return true;
+        });
+        if (list.length === 0) {
+          mtxBody.innerHTML = '<p class="small-note" style="margin:0;">Is filter mein koi chapter nahi hai.</p>';
+          return;
+        }
+        mtxBody.innerHTML = `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Chapter</th><th>Video</th><th>Notes</th><th>Test</th><th>Rev</th><th>Vocab</th><th>100Q</th><th>Lock</th></tr></thead>
+              <tbody>
+                ${list.map((ch) => {
+                  const st = summary.chapterStats[ch.id] || {};
+                  const chState = chapterStates[ch.id] || {};
+                  const hasVid = Boolean(chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
+                  const isLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
+                  const dot = (ok) => `<span class="badge ${ok ? 'badge-success' : 'badge-neutral'}">${ok ? '✓' : '—'}</span>`;
+                  return `
+                    <tr>
+                      <td><strong>${esc(ch.title)}</strong></td>
+                      <td>${dot(hasVid)}</td>
+                      <td>${dot(st.aiNotesDone)}</td>
+                      <td>${dot(st.chapterTestDone)}</td>
+                      <td>${dot(st.revisionDone)}</td>
+                      <td>${dot(st.vocabDone)}</td>
+                      <td>${dot(st.dailyMcqDone)}</td>
+                      <td>${isLocked ? '<span class="badge badge-warning">🔒 Locked</span>' : '<span class="small-note">—</span>'}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      drawChapterMatrix();
+      mtxSub?.addEventListener('change', drawChapterMatrix);
+      mtxStatus?.addEventListener('change', drawChapterMatrix);
+
+      panel.querySelector('#par-add-mcq-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const chId = panel.querySelector('#pmq-ch')?.value;
+        const chObj = chapterMap.get(chId);
+        if (!chObj) return;
+        const newQ = {
+          id: `parent_${chId}_${Date.now().toString(36)}`,
+          subjectId: chObj.subjectId,
+          chapterId: chId,
+          subject: chObj.subjectId,
+          chapter: chId,
+          topic: panel.querySelector('#pmq-topic')?.value.trim() || 'Parent Question',
+          difficulty: panel.querySelector('#pmq-diff')?.value || 'Moderate',
+          type: 'conceptual',
+          question: panel.querySelector('#pmq-q')?.value.trim(),
+          options: [
+            panel.querySelector('#pmq-o0')?.value.trim(),
+            panel.querySelector('#pmq-o1')?.value.trim(),
+            panel.querySelector('#pmq-o2')?.value.trim(),
+            panel.querySelector('#pmq-o3')?.value.trim()
+          ],
+          correctIndex: Number(panel.querySelector('#pmq-ans')?.value || 0),
+          explanation: panel.querySelector('#pmq-exp')?.value.trim() || 'Review chapter concepts.'
+        };
+        try {
+          const res = await global.ARApi.saveQuestions([newQ]);
+          if (Array.isArray(res?.questions)) await global.ARStorage.mergeQuestions(res.questions);
+          global.ARApp.showToast(`Custom MCQ saved to "${chObj.title}"!`, 'success');
+          panel.querySelector('#par-add-mcq-form').reset();
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not save custom MCQ.', 'danger');
+        }
+      });
     }
 
     // =====================================================
@@ -1928,7 +2360,29 @@
                 </div>
                 <div class="form-field">
                   <label class="form-label" for="pt-examdate">Target JMI Exam Date</label>
-                  <input id="pt-examdate" type="date" class="input" value="${esc(settings.targetExamDate || '2027-05-15')}">
+                  <input id="pt-examdate" type="date" class="input" value="${esc(effectiveSettings.targetExamDate || '2027-05-15')}">
+                </div>
+                <div class="form-field form-field-full">
+                  <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:700;padding:8px 10px;background:var(--sky-50);border-radius:8px;">
+                    <input type="checkbox" id="pt-strict-order" ${effectiveSettings.strictStudyOrder ? 'checked' : ''}>
+                    Strict Study Rule: Require Chapter Video or AI Notes BEFORE starting Chapter/Daily Test
+                  </label>
+                </div>
+                <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
+                  <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+                    <strong style="font-size:0.88rem;color:var(--navy-900);">Timetable &amp; Wake-Up Alarm Schedule (IST)</strong>
+                    <label class="row-wrap" style="gap:6px;font-size:0.84rem;font-weight:600;">
+                      <input type="checkbox" id="pt-alerts-on" ${effectiveSettings.timetableConfig?.alertsEnabled !== false ? 'checked' : ''}>
+                      Alerts Active
+                    </label>
+                  </div>
+                  <div class="grid-3" style="gap:8px;margin-top:6px;">
+                    <div><label class="small-note" for="pt-tt-wake">Wake-Up</label><input id="pt-tt-wake" type="time" class="input" value="${esc(effectiveSettings.timetableConfig?.wakeupStart || '08:00')}"></div>
+                    <div><label class="small-note" for="pt-tt-math">Maths</label><input id="pt-tt-math" type="time" class="input" value="${esc(effectiveSettings.timetableConfig?.mathStart || '13:15')}"></div>
+                    <div><label class="small-note" for="pt-tt-sci">Science</label><input id="pt-tt-sci" type="time" class="input" value="${esc(effectiveSettings.timetableConfig?.scienceStart || '15:00')}"></div>
+                    <div><label class="small-note" for="pt-tt-sst">SST</label><input id="pt-tt-sst" type="time" class="input" value="${esc(effectiveSettings.timetableConfig?.socialStart || '17:00')}"></div>
+                    <div><label class="small-note" for="pt-tt-eng">English</label><input id="pt-tt-eng" type="time" class="input" value="${esc(effectiveSettings.timetableConfig?.englishStart || '19:15')}"></div>
+                  </div>
                 </div>
                 <div class="form-field form-field-full">
                   <button type="submit" class="btn btn-primary" id="pt-save-btn" ${!navigator.onLine ? 'disabled' : ''}>Save Today&rsquo;s Targets &amp; Assigned Chapters</button>
@@ -2093,7 +2547,16 @@
             examDurationMinutes: Number(panel.querySelector('#pt-mockmin').value),
             negativeMarking: Boolean(panel.querySelector('#pt-neg-on')?.checked),
             negativeMarkValue: Number(panel.querySelector('#pt-neg-val')?.value || 0.25),
-            targetExamDate: panel.querySelector('#pt-examdate')?.value || '2027-05-15'
+            targetExamDate: panel.querySelector('#pt-examdate')?.value || '2027-05-15',
+            strictStudyOrder: Boolean(panel.querySelector('#pt-strict-order')?.checked),
+            timetableConfig: {
+              alertsEnabled: Boolean(panel.querySelector('#pt-alerts-on')?.checked),
+              wakeupStart: panel.querySelector('#pt-tt-wake')?.value || '08:00',
+              mathStart: panel.querySelector('#pt-tt-math')?.value || '13:15',
+              scienceStart: panel.querySelector('#pt-tt-sci')?.value || '15:00',
+              socialStart: panel.querySelector('#pt-tt-sst')?.value || '17:00',
+              englishStart: panel.querySelector('#pt-tt-eng')?.value || '19:15'
+            }
           });
           if (res.settings) await global.ARStorage.saveSettings(res.settings);
           if (res.studyPlan) serverMeta.studyPlan = res.studyPlan;

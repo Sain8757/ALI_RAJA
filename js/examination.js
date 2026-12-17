@@ -197,12 +197,23 @@
       throw createNcertRequiredError(chapter);
     }
 
-    const [settings, subjects, activeLock] = await Promise.all([
+    const [settings, subjects, activeLock, chState] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
-      global.ARStorage.getGeminiLock ? global.ARStorage.getGeminiLock(examType, chapter.id) : null
+      global.ARStorage.getGeminiLock ? global.ARStorage.getGeminiLock(examType, chapter.id) : null,
+      global.ARStorage.getChapterState ? global.ARStorage.getChapterState(chapter.id) : null
     ]);
     sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
+
+    if (settings?.strictStudyOrder && !useLockedPaper) {
+      const hasNotes = Boolean(chState?.aiNotesDone || chState?.notesRead);
+      const hasVideo = Boolean(chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
+      if (!hasNotes && !hasVideo) {
+        const sErr = new Error(`Parent Strict Rule: "${chapter.title}" ka Test dene se pehle kam se kam Chapter Video dekhein ya AI Notes padhein.`);
+        sErr.code = 'STRICT_STUDY_ORDER';
+        throw sErr;
+      }
+    }
 
     const lockEnforced = Boolean(activeLock?.locked && Array.isArray(activeLock.questionIds) && activeLock.questionIds.length > 0);
     const effectiveUseLocked = Boolean(useLockedPaper || lockEnforced);
@@ -1408,12 +1419,130 @@
     enterExamSimulator(container);
   }
 
+  async function launchParentAssignedTest(container, assignedTest) {
+    if (!assignedTest || !Array.isArray(assignedTest.chapterIds) || assignedTest.chapterIds.length === 0) {
+      throw new Error('Parent assigned test has no chapters.');
+    }
+    stopExamTimer();
+    const [settings, subjects, allQuestions, mistakes] = await Promise.all([
+      global.ARStorage.getSettings(),
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getQuestions(),
+      global.ARStorage.getAllMistakes()
+    ]);
+    sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
+
+    let prepared = null;
+    if (navigator.onLine && global.ARApi?.getCsrfToken()) {
+      try {
+        const res = await global.ARApi.prepareExam({
+          examType: 'parent_assigned_test',
+          assignedTestId: assignedTest.testId,
+          chapterIds: assignedTest.chapterIds,
+          questionCount: assignedTest.questionCount || 25,
+          difficultyMode: assignedTest.difficultyMode || 'Mixed',
+          mistakesOnly: Boolean(assignedTest.mistakesOnly)
+        });
+        if (res && res.exam) {
+          prepared = res.exam;
+          await global.ARStorage.mergeQuestions(res.exam.questions || []);
+        }
+      } catch (_err) {
+        prepared = null;
+      }
+    }
+
+    if (!prepared) {
+      const chSet = new Set(assignedTest.chapterIds);
+      const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+      let pool = [];
+      if (assignedTest.mistakesOnly) {
+        pool = mistakes
+          .filter((m) => chSet.has(m.chapter) && m.question)
+          .map((m) => qMap.get(m.questionId) || ({
+            id: m.questionId,
+            subjectId: m.subject,
+            chapterId: m.chapter,
+            subject: m.subject,
+            chapter: m.chapter,
+            topic: m.topic || 'Core Concept',
+            difficulty: m.difficulty || 'Moderate',
+            question: m.question,
+            options: m.options || [],
+            correctIndex: Number(m.correctIndex || 0),
+            explanation: m.explanation || ''
+          }));
+      }
+      if (pool.length < (assignedTest.questionCount || 25)) {
+        const seen = new Set(pool.map((q) => q.id));
+        const extra = allQuestions.filter((q) => chSet.has(q.chapterId || q.chapter) && !seen.has(q.id));
+        pool = [...pool, ...extra];
+      }
+      const target = Math.min(pool.length, Number(assignedTest.questionCount || 25));
+      const selected = selectLocalBalancedQuestions(pool, subjects, target, null);
+      if (selected.length === 0) throw new Error('No questions available for this Parent Assigned Test yet.');
+      const now = Date.now();
+      const durationSec = selected.length * 70;
+      prepared = {
+        attemptId: `local_pat_${now}`,
+        examType: 'parent_assigned_test',
+        assignedTestId: assignedTest.testId,
+        chapterIds: assignedTest.chapterIds,
+        title: assignedTest.title || 'Parent Assigned Test',
+        marksPerQuestion: settings.marksPerQuestion || 1,
+        negativeMarking: Boolean(settings.negativeMarking),
+        negativeMarkValue: Number(settings.negativeMarkValue || 0),
+        durationSec,
+        questionLimitSec: 70,
+        lockAnswerOnSelect: true,
+        startedAtMs: now,
+        deadlineMs: now + durationSec * 1000,
+        questions: selected,
+        offlinePrepared: true
+      };
+    }
+
+    activeExam = {
+      id: prepared.attemptId,
+      attemptId: prepared.attemptId,
+      clientAttemptId: prepared.attemptId,
+      examType: 'parent_assigned_test',
+      assignedTestId: assignedTest.testId,
+      chapterId: null,
+      chapterIds: prepared.chapterIds || assignedTest.chapterIds,
+      subjectId: null,
+      title: prepared.title,
+      startedAtMs: prepared.startedAtMs,
+      deadlineMs: prepared.deadlineMs,
+      durationSec: prepared.durationSec,
+      questionLimitSec: Number(prepared.questionLimitSec) || 70,
+      lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
+      questionDeadlines: {},
+      timedOutQuestions: {},
+      marksPerQuestion: prepared.marksPerQuestion || 1,
+      negativeMarking: Boolean(prepared.negativeMarking),
+      negativeMarkValue: Number(prepared.negativeMarkValue || 0),
+      questions: prepared.questions,
+      answers: {},
+      markedReview: {},
+      questionTimes: {},
+      currentIndex: 0,
+      lastSwitchMs: Date.now(),
+      offlinePrepared: Boolean(prepared.offlinePrepared)
+    };
+
+    ensureCurrentQuestionDeadline();
+    await persistExam();
+    enterExamSimulator(container);
+  }
+
   global.ARExamination = {
     renderExamView,
     launchPreparedChapterExam,
     launchSelectedChaptersExam,
     launchPyqPaperExam,
     launchRetakeExam,
+    launchParentAssignedTest,
     stopExamTimer
   };
 })(window);
