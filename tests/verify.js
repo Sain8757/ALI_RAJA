@@ -483,11 +483,13 @@ async function run() {
   const decrypted = Buffer.concat([decipher.update(cipherAndTag.subarray(0, cipherAndTag.length - 16)), decipher.final()]);
   assert.strictEqual(decrypted.subarray(0, decrypted.length - 1).toString('utf8'), secretMsg, 'Expected RFC 8291 round-trip decryption to match');
 
-  const istMathStart = getIstDateParts(new Date('2026-12-16T07:50:00Z')); // 13:20 IST (Maths 90m slot: 13:15-14:45)
+  const istInClass = getIstDateParts(new Date('2026-12-16T07:50:00Z')); // 13:20 IST (inside 10:00-13:30 Class)
+  assert.strictEqual(getCurrentScheduleBlock(istInClass)?.id, 'class');
+  const istMathStart = getIstDateParts(new Date('2026-12-16T08:50:00Z')); // 14:20 IST (Maths 90m slot: 14:15-15:45)
   const mathBlock = getCurrentScheduleBlock(istMathStart);
   assert.strictEqual(mathBlock && mathBlock.id, 'math');
   assert.strictEqual(getAlertStage(mathBlock, istMathStart.minuteOfDay, 10), 0);
-  const istMathNag = getIstDateParts(new Date('2026-12-16T08:00:00Z')); // 13:30 IST
+  const istMathNag = getIstDateParts(new Date('2026-12-16T09:00:00Z')); // 14:30 IST
   assert.strictEqual(getAlertStage(mathBlock, istMathNag.minuteOfDay, 10), 1);
 
   const flatChapters = subjectsData.subjects.flatMap((s) => (s.chapters || []).map((c) => ({ ...c, subjectId: s.id })));
@@ -514,7 +516,7 @@ async function run() {
   assert(stage1Msg.title.includes('Kar lo bhai!'));
   assert(partialMsg.title.includes('3/5'));
 
-  const istGate = getIstDateParts(new Date('2026-12-16T15:30:00Z')); // 21:00 IST (Daily 4/4 Gate)
+  const istGate = getIstDateParts(new Date('2026-12-16T16:10:00Z')); // 21:40 IST (Daily 4/4 Gate: 21:35-22:30)
   const gateBlock = getCurrentScheduleBlock(istGate);
   assert.strictEqual(gateBlock && gateBlock.id, 'day-review');
   const gateMsg = buildReminderMessage(gateBlock, null, 0, { dailyDoneCount: 2, pendingLabels: ['Science', 'SST'] });
@@ -524,7 +526,7 @@ async function run() {
   assert.strictEqual(getIstDateParts(istLateNight).dateKey, '2026-12-17');
   assert.strictEqual(getIstDateParts(new Date(istLateNight.getTime() + 86400000)).dateKey, '2026-12-18');
 
-  const istWakeup = getIstDateParts(new Date('2026-12-16T02:35:00Z')); // 08:05 IST (Daily Wake-Up)
+  const istWakeup = getIstDateParts(new Date('2026-12-16T02:05:00Z')); // 07:35 IST (Daily Wake-Up 07:30)
   const wakeupBlock = getCurrentScheduleBlock(istWakeup);
   assert.strictEqual(wakeupBlock && wakeupBlock.id, 'wakeup');
   assert.strictEqual(getAlertStage(wakeupBlock, istWakeup.minuteOfDay, 5), 1);
@@ -554,7 +556,7 @@ async function run() {
       return { findOne: async () => null };
     }
   };
-  const tickRes = await pushHandler._internals.runTimetablePushCheck(mockPushDb, new Date('2026-12-16T07:50:00Z'));
+  const tickRes = await pushHandler._internals.runTimetablePushCheck(mockPushDb, new Date('2026-12-16T08:50:00Z'));
   assert.strictEqual(tickRes.ok, true);
   assert.strictEqual(tickRes.skipped, 'no_subscriptions');
 
@@ -576,7 +578,7 @@ async function run() {
           find: () => ({ toArray: async () => [] }),
           findOne: async (q) => {
             if (q && q.recordKey === 'studyHeartbeat') {
-              return { value: { activeAt: new Date('2026-12-16T07:50:00Z').getTime() - 60000, chapterId: 'math-old-01' } };
+              return { value: { activeAt: new Date('2026-12-16T08:50:00Z').getTime() - 60000, chapterId: 'math-old-01' } };
             }
             return null;
           },
@@ -586,7 +588,7 @@ async function run() {
       return { findOne: async () => null };
     }
   };
-  const quietRes = await pushHandler._internals.runTimetablePushCheck(mockActiveStudyDb, new Date('2026-12-16T07:50:00Z'));
+  const quietRes = await pushHandler._internals.runTimetablePushCheck(mockActiveStudyDb, new Date('2026-12-16T08:50:00Z'));
   assert.strictEqual(quietRes.ok, true);
   assert.strictEqual(quietRes.skipped, 'student_actively_studying');
 
@@ -699,7 +701,7 @@ async function run() {
 
   console.log('7c. Verifying Parent Doc parser (.docx ZIP XML, 250-Q batch splitting & .json zero-AI import)...');
   const zlib = require('zlib');
-  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson } = require('../lib/docParser');
+  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson, parseParentPyqJson } = require('../lib/docParser');
   const { buildBalancedParentDocSets, isParentDocAiUnlocked } = require('../lib/examEngine');
 
   const sampleXml = '<w:document><w:body><w:p><w:r><w:t>1. What is 2 + 2?</w:t></w:r></w:p><w:p><w:r><w:t>A) 3 B) 4 C) 5 D) 6</w:t></w:r></w:p></w:body></w:document>';
@@ -875,6 +877,43 @@ async function run() {
   assert.strictEqual(telSummary.todayActiveSec, 2700);
   assert.strictEqual(telSummary.todayIdleMin, 6);
   assert.strictEqual(telSummary.todayFocusSessions, 1);
+
+  // Verify 10:00 AM - 1:30 PM Class timetable defaults + legacy upgrade + silent class hours
+  const upgradedLegacyCfg = sanitizeTimetableConfig({ wakeupStart: '08:00', mathStart: '13:15', scienceStart: '15:00', socialStart: '17:00', englishStart: '19:15', alertsEnabled: true });
+  assert.strictEqual(upgradedLegacyCfg.wakeupStart, '07:30');
+  assert.strictEqual(upgradedLegacyCfg.mathStart, '14:15');
+  assert.strictEqual(upgradedLegacyCfg.englishStart, '20:15');
+  const ist11Am = getIstDateParts(new Date('2026-12-16T05:30:00Z')); // 11:00 IST during 10-1:30 class
+  const classBlk = getCurrentScheduleBlock(ist11Am, upgradedLegacyCfg);
+  assert.strictEqual(classBlk?.id, 'class');
+  assert.strictEqual(classBlk?.start, '10:00');
+  assert.strictEqual(classBlk?.end, '13:30');
+
+  // Verify PYQ JSON Booklet parser + Syllabus Subject & Chapter Weightage
+  const pyqParsed = parseParentPyqJson(JSON.stringify({
+    examTitle: 'JAMIA MILLIA ISLAMIA — CLASS IX ENTRANCE (2024)',
+    bookletCode: 'SET-B',
+    questions: [
+      { questionNumber: 1, subject: 'History', chapter: 'Chapter 1: How, When and Where', difficulty: 'Easy', question: 'Who divided Indian history into Hindu, Muslim and British periods?', options: ['James Mill', 'Warren Hastings', 'Lord Dalhousie', 'Lord Curzon'], correctAnswer: 'A', explanation: 'James Mill in 1817.' },
+      { questionNumber: 2, subject: 'Mathematics', chapter: 'Rational Numbers', difficulty: 'Moderate', question: 'What is the additive inverse of -3/5?', options: ['3/5', '-3/5', '5/3', '-5/3'], correctAnswer: 'A', explanation: '-3/5 + 3/5 = 0.' }
+    ]
+  }), {
+    year: 2024,
+    subjects: [
+      { id: 'history', name: 'History — Our Pasts III', shortName: 'History' },
+      { id: 'math-old', name: 'Mathematics', shortName: 'Maths' }
+    ],
+    chapters: [
+      { id: 'hist-01', subjectId: 'history', title: 'Chapter 1: How, When and Where' },
+      { id: 'math-old-01', subjectId: 'math-old', title: 'Chapter 1: Rational Numbers' }
+    ]
+  });
+  assert.strictEqual(pyqParsed.validDocs.length, 2);
+  assert.strictEqual(pyqParsed.validDocs[0].syllabusSubjectId, 'history');
+  assert.strictEqual(pyqParsed.validDocs[0].syllabusChapterId, 'hist-01');
+  assert.strictEqual(pyqParsed.validDocs[1].syllabusChapterId, 'math-old-01');
+  assert.strictEqual(pyqParsed.bookletMeta.bookletCode, 'SET-B');
+  assert.strictEqual(pyqParsed.chapterWeightage.length, 2);
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

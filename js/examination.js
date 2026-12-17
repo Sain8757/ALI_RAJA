@@ -1459,52 +1459,64 @@
     }
   }
 
-  async function launchPyqPaperExam(container, year, questionCount = 25, onProgress = () => {}) {
-    if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
-      throw new Error('Connect online and sign in to generate MCQs from the PYQ PDF.');
-    }
-    const cleanYear = Number(year);
-    const targetCount = Math.min(25, Math.max(5, Number(questionCount) || 25));
-    const generatedQuestions = [];
-    const generatedIds = [];
-    let stalledBatches = 0;
+  async function launchPyqPaperExam(container, yearOrAll, opts = {}) {
+    stopExamTimer();
+    const cfg = (typeof opts === 'number') ? { questionCount: opts } : (opts || {});
+    const isAllYears = String(yearOrAll || '').toLowerCase() === 'all';
+    const cleanYear = isAllYears ? 'all' : Number(yearOrAll);
+    const syllabusSubjectId = cfg.syllabusSubjectId ? String(cfg.syllabusSubjectId).trim() : '';
+    const syllabusChapterId = cfg.syllabusChapterId ? String(cfg.syllabusChapterId).trim() : '';
+    const syllabusTrack = cfg.syllabusTrack ? String(cfg.syllabusTrack).trim() : '';
+    const filterLabel = cfg.filterLabel ? String(cfg.filterLabel).trim() : '';
+    const preserveOrder = cfg.preserveOrder !== false;
+    const questionCount = cfg.questionCount ?? 'all';
 
-    while (generatedQuestions.length < targetCount) {
-      const remaining = targetCount - generatedQuestions.length;
-      const batchCount = Math.min(10, remaining);
-      const res = await global.ARApi.aiRequest({
-        action: 'generate_pyq_mcqs',
+    let prepared = null;
+    if (navigator.onLine && global.ARApi?.getCsrfToken()) {
+      const prepRes = await global.ARApi.prepareExam({
+        examType: 'pyq_paper',
         pyqYear: cleanYear,
-        count: batchCount
+        questionCount,
+        syllabusSubjectId,
+        syllabusChapterId,
+        syllabusTrack,
+        filterLabel,
+        preserveOrder
       });
-      const batch = Array.isArray(res.questions) ? res.questions : [];
-      const before = generatedQuestions.length;
-      for (const q of batch) {
-        if (!generatedIds.includes(q.id) && generatedQuestions.length < targetCount) {
-          generatedQuestions.push(q);
-          generatedIds.push(q.id);
-        }
+      prepared = prepRes && prepRes.exam;
+    } else {
+      const [settings, allQs] = await Promise.all([
+        global.ARStorage.getSettings(),
+        global.ARStorage.getQuestions()
+      ]);
+      const pyqChapterId = isAllYears ? 'pyq-all' : `pyq-${cleanYear}`;
+      let pool = (allQs || []).filter((q) => (isAllYears ? (q.isPyq || String(q.chapterId || '').startsWith('pyq-')) : q.chapterId === pyqChapterId) && !q.disabledByParent);
+      if (syllabusSubjectId) pool = pool.filter((q) => q.syllabusSubjectId === syllabusSubjectId);
+      if (syllabusChapterId) pool = pool.filter((q) => q.syllabusChapterId === syllabusChapterId);
+      if (syllabusTrack) pool = pool.filter((q) => q.syllabusTrack === syllabusTrack);
+      pool.sort((a, b) => (Number(a.pyqYear) || 0) - (Number(b.pyqYear) || 0) || (Number(a.questionNumber) || 999) - (Number(b.questionNumber) || 999));
+      const picked = (questionCount === 'all' || Number(questionCount) >= pool.length) ? pool : pool.slice(0, Math.max(1, Number(questionCount) || pool.length));
+      if (picked.length === 0) {
+        throw new Error('Offline mode: No cached PYQ JSON questions found for this selection.');
       }
-      onProgress({ generated: generatedQuestions.length, total: targetCount });
-      if (generatedQuestions.length === before) {
-        stalledBatches++;
-        if (stalledBatches >= 3) break;
-      } else {
-        stalledBatches = 0;
-      }
+      const durationSec = picked.length * 70;
+      const attemptId = `pyqoff_${Date.now().toString(36)}`;
+      prepared = {
+        attemptId,
+        examType: 'pyq_paper',
+        title: isAllYears ? `JMI PYQ${filterLabel ? ` • ${filterLabel}` : ''} (${picked.length} Qs)` : `JMI ${cleanYear} PYQ${filterLabel ? ` • ${filterLabel}` : ''} (${picked.length} Qs)`,
+        startedAtMs: Date.now(),
+        deadlineMs: Date.now() + durationSec * 1000,
+        durationSec,
+        questionLimitSec: 70,
+        lockAnswerOnSelect: true,
+        marksPerQuestion: settings.marksPerQuestion || 1,
+        negativeMarking: Boolean(settings.negativeMarking),
+        negativeMarkValue: Number(settings.negativeMarkValue || 0.25),
+        questions: picked
+      };
     }
 
-    if (generatedQuestions.length === 0) {
-      throw new Error(`Could not extract questions from JMI ${cleanYear} PDF. Try again in a moment.`);
-    }
-
-    const prepRes = await global.ARApi.prepareExam({
-      examType: 'pyq_paper',
-      pyqYear: cleanYear,
-      questionCount: generatedQuestions.length,
-      questionIds: generatedIds
-    });
-    const prepared = prepRes && prepRes.exam;
     if (!prepared || !Array.isArray(prepared.questions) || prepared.questions.length === 0) {
       throw new Error('Could not prepare PYQ examination.');
     }
@@ -1514,8 +1526,8 @@
       attemptId: prepared.attemptId,
       clientAttemptId: prepared.attemptId,
       examType: prepared.examType,
-      chapterId: null,
-      subjectId: 'pyq',
+      chapterId: syllabusChapterId || null,
+      subjectId: syllabusSubjectId || 'pyq',
       title: prepared.title,
       startedAtMs: prepared.startedAtMs,
       deadlineMs: prepared.deadlineMs,
@@ -1533,7 +1545,7 @@
       questionTimes: {},
       currentIndex: 0,
       lastSwitchMs: Date.now(),
-      offlinePrepared: false
+      offlinePrepared: !navigator.onLine
     };
 
     ensureCurrentQuestionDeadline();

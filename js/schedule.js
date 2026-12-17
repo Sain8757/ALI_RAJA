@@ -30,25 +30,26 @@
 
   const WAKEUP_BLOCK = {
     id: 'wakeup',
-    start: '08:00',
+    start: '07:30',
     end: '09:30',
     title: 'Morning Wake-Up & Class Prep',
     kind: 'wakeup',
-    detail: 'Subah 8:00 baj gaye — class time ho gaya hai! Uth jaao Ali!'
+    detail: 'Subah 7:30 baj gaye — 10:00 AM class hai! Uth jaao Ali!'
   };
 
   const WEEKDAY_BLOCKS = [
     WAKEUP_BLOCK,
-    { id: 'class', start: '09:30', end: '12:30', title: 'Class', kind: 'class', detail: 'Your morning class is scheduled now.' },
-    { id: 'lunch', start: '12:30', end: '13:15', title: 'Lunch, rest & freshen up', kind: 'break' },
-    { id: 'math', start: '13:15', end: '14:45', title: 'Maths (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Notes (15m) + Daily MCQ (40m) + Chapter Test (15m) + Revision & Vocab (20m).' },
-    { id: 'break-math', start: '14:45', end: '15:00', title: 'Short break', kind: 'break' },
-    { id: 'science', start: '15:00', end: '16:30', title: 'Science (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old NCERT → Curiosity New NCERT (finish all 5/5 sections).' },
-    { id: 'break-science', start: '16:30', end: '17:00', title: 'Evening break & snacks', kind: 'break' },
-    { id: 'social', start: '17:00', end: '18:30', title: 'SST (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society (auto-next book).' },
-    { id: 'dinner', start: '18:30', end: '19:15', title: 'Dinner & rest', kind: 'break' },
-    { id: 'english', start: '19:15', end: '20:45', title: 'English (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar → Supplementary Notes (finish all 5/5 sections).' },
-    { id: 'day-review', start: '20:45', end: '22:30', title: 'Daily 4/4 Completion Gate', kind: 'day-review', detail: 'Finish any remaining sections so all 4/4 daily chapters are 100% done.' }
+    { id: 'morning-prep', start: '09:30', end: '10:00', title: 'Class Bag, Breakfast & Ready', kind: 'break' },
+    { id: 'class', start: '10:00', end: '13:30', title: 'School / Class (10:00 AM – 1:30 PM)', kind: 'class', detail: 'Class chal rahi hai (10:00 AM – 1:30 PM) — is dauran alerts silent rahenge.' },
+    { id: 'lunch', start: '13:30', end: '14:15', title: 'Lunch, Namaz & Rest (45m)', kind: 'break' },
+    { id: 'math', start: '14:15', end: '15:45', title: 'Maths (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Notes (15m) + Daily MCQ (40m) + Chapter Test (15m) + Revision & Vocab (20m).' },
+    { id: 'break-math', start: '15:45', end: '16:00', title: 'Short Break (15m)', kind: 'break' },
+    { id: 'science', start: '16:00', end: '17:30', title: 'Science (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old NCERT → Curiosity New NCERT (finish all 5/5 sections).' },
+    { id: 'break-science', start: '17:30', end: '18:00', title: 'Evening Break & Snacks (30m)', kind: 'break' },
+    { id: 'social', start: '18:00', end: '19:30', title: 'SST (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society (auto-next book).' },
+    { id: 'dinner', start: '19:30', end: '20:15', title: 'Dinner & Rest (45m)', kind: 'break' },
+    { id: 'english', start: '20:15', end: '21:35', title: 'English (80m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar → Supplementary Notes (finish all 5/5 sections).' },
+    { id: 'day-review', start: '21:35', end: '22:30', title: 'Daily 4/4 Completion Gate', kind: 'day-review', detail: 'Sone se pehle bache hue sections aur mistakes finish karke 4/4 complete karo.' }
   ];
 
   const SUNDAY_BLOCKS = [
@@ -84,14 +85,24 @@
     const base = isSunday ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS;
     if (!config || typeof config !== 'object') return base;
     const isT = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):([0-5]\d)$/.test(v.trim());
+    const isLegacyOld = (
+      String(config.wakeupStart || '') === '08:00'
+      && String(config.mathStart || '') === '13:15'
+      && String(config.scienceStart || '') === '15:00'
+      && String(config.socialStart || '') === '17:00'
+      && String(config.englishStart || '') === '19:15'
+    );
+    const eff = isLegacyOld
+      ? { ...config, wakeupStart: '07:30', mathStart: '14:15', scienceStart: '16:00', socialStart: '18:00', englishStart: '20:15' }
+      : config;
     return base.map((b) => {
-      if (b.id === 'wakeup' && isT(config.wakeupStart)) {
-        return { ...b, start: config.wakeupStart.trim(), end: addMinutesStr(config.wakeupStart.trim(), 90), detail: `Subah ${config.wakeupStart.trim()} baj gaye — class time ho gaya hai! Uth jaao Ali!` };
+      if (b.id === 'wakeup' && isT(eff.wakeupStart)) {
+        return { ...b, start: eff.wakeupStart.trim(), end: addMinutesStr(eff.wakeupStart.trim(), 120), detail: `Subah ${eff.wakeupStart.trim()} baj gaye — 10:00 AM class hai! Uth jaao Ali!` };
       }
-      if (!isSunday && b.id === 'math' && isT(config.mathStart)) return { ...b, start: config.mathStart.trim(), end: addMinutesStr(config.mathStart.trim(), 90) };
-      if (!isSunday && b.id === 'science' && isT(config.scienceStart)) return { ...b, start: config.scienceStart.trim(), end: addMinutesStr(config.scienceStart.trim(), 90) };
-      if (!isSunday && b.id === 'social' && isT(config.socialStart)) return { ...b, start: config.socialStart.trim(), end: addMinutesStr(config.socialStart.trim(), 90) };
-      if (!isSunday && b.id === 'english' && isT(config.englishStart)) return { ...b, start: config.englishStart.trim(), end: addMinutesStr(config.englishStart.trim(), 90) };
+      if (!isSunday && b.id === 'math' && isT(eff.mathStart)) return { ...b, start: eff.mathStart.trim(), end: addMinutesStr(eff.mathStart.trim(), 90) };
+      if (!isSunday && b.id === 'science' && isT(eff.scienceStart)) return { ...b, start: eff.scienceStart.trim(), end: addMinutesStr(eff.scienceStart.trim(), 90) };
+      if (!isSunday && b.id === 'social' && isT(eff.socialStart)) return { ...b, start: eff.socialStart.trim(), end: addMinutesStr(eff.socialStart.trim(), 90) };
+      if (!isSunday && b.id === 'english' && isT(eff.englishStart)) return { ...b, start: eff.englishStart.trim(), end: addMinutesStr(eff.englishStart.trim(), 80) };
       return b;
     });
   }
@@ -845,14 +856,14 @@
         <div class="notice-banner is-success" style="margin-bottom:10px;">
           <div><strong>Live Verification Alert:</strong> Aapki AR app par Wake-Up Alarm + Hindi Voice + Timetable Alerts active hain!</div>
         </div>
-        <p>Roj subah <strong>8:00 AM</strong> par app isi tarah bolkar uthayegi jab tak Ali <strong>&ldquo;Haan, Main Uth Gaya ✓&rdquo;</strong> na dabaye.</p>
+        <p>Roj subah <strong>7:30 AM</strong> par app isi tarah bolkar uthayegi jab tak Ali <strong>&ldquo;Haan, Main Uth Gaya ✓&rdquo;</strong> na dabaye.</p>
       `
       : `
         <div class="notice-banner is-warning" style="margin-bottom:10px;">
-          <div><strong>Class Time Ho Gaya Hai!</strong> Jab tak aap <strong>&ldquo;Haan, Main Uth Gaya ✓&rdquo;</strong> nahi dabayenge, har 2 minute mein alarm dobara bajega.</div>
+          <div><strong>10:00 AM Class ka Din Hai!</strong> Jab tak aap <strong>&ldquo;Haan, Main Uth Gaya ✓&rdquo;</strong> nahi dabayenge, har 2 minute mein alarm dobara bajega.</div>
         </div>
-        <p class="schedule-slot-time">08:00 AM &ndash; 09:30 AM &bull; Morning Wake-Up &amp; Class Prep</p>
-        <p>Good morning Ali! Jaldi uth jaao, fresh ho jaao aur 9:30 AM class ke liye ready ho jaao.</p>
+        <p class="schedule-slot-time">07:30 AM &ndash; 09:30 AM &bull; Morning Wake-Up &amp; Class Prep</p>
+        <p>Good morning Ali! Jaldi uth jaao, fresh ho jaao aur 10:00 AM class ke liye ready ho jaao.</p>
       `;
 
     const ackLabel = isTempDemo ? 'Test OK / Samajh Gaya ✓' : 'Haan, Main Uth Gaya ✓';

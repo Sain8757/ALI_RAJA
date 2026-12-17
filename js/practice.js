@@ -2679,16 +2679,50 @@
   }
 
   async function renderTestsHub(container) {
-    const [mockExams, chapterTests, dailyChapterExams, activeExam, pyqPapersList] = await Promise.all([
+    const [mockExams, chapterTests, dailyChapterExams, activeExam, pyqPapersList, allQuestions] = await Promise.all([
       global.ARStorage.getAllMockResults(),
       global.ARStorage.getChapterTestResults(),
       global.ARStorage.getDailyChapterExamResults(),
       global.ARStorage.getActiveExam(),
-      global.ARStorage.getPyqPapers ? global.ARStorage.getPyqPapers() : []
+      global.ARStorage.getPyqPapers ? global.ARStorage.getPyqPapers() : [],
+      global.ARStorage.getQuestions()
     ]);
     const esc = global.ARAnalytics.escapeHtml;
     const pyqYears = global.ARApp?.PYQ_YEARS || [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
     const pyqByYear = new Map((pyqPapersList || []).map((p) => [Number(p.year), p]));
+    const allPyqQuestions = (allQuestions || []).filter((q) => q && !q.disabledByParent && (q.isPyq || String(q.chapterId || '').startsWith('pyq-')));
+    const pyqQsByYear = new Map();
+    const subjectWeightMap = new Map();
+    const chapterWeightMap = new Map();
+    for (const q of allPyqQuestions) {
+      const yr = Number(q.pyqYear || String(q.chapterId || '').replace('pyq-', '')) || 0;
+      if (yr >= 2016 && yr <= 2026) {
+        if (!pyqQsByYear.has(yr)) pyqQsByYear.set(yr, []);
+        pyqQsByYear.get(yr).push(q);
+      }
+      const sId = q.syllabusSubjectId || 'general';
+      const sName = q.syllabusSubjectName || sId;
+      if (!subjectWeightMap.has(sId)) subjectWeightMap.set(sId, { subjectId: sId, subjectName: sName, track: q.syllabusTrack || 'general', count: 0 });
+      subjectWeightMap.get(sId).count += 1;
+
+      const chKey = q.syllabusChapterId || `${sId}::${q.syllabusChapterTitle || q.topic || 'General'}`;
+      if (!chapterWeightMap.has(chKey)) {
+        chapterWeightMap.set(chKey, {
+          chapterId: q.syllabusChapterId || '',
+          chapterTitle: q.syllabusChapterTitle || q.topic || 'General',
+          subjectId: sId,
+          subjectName: sName,
+          count: 0,
+          years: {}
+        });
+      }
+      const cw = chapterWeightMap.get(chKey);
+      cw.count += 1;
+      if (yr) cw.years[yr] = (cw.years[yr] || 0) + 1;
+    }
+    const subjectWeightList = [...subjectWeightMap.values()].sort((a, b) => b.count - a.count);
+    const chapterWeightList = [...chapterWeightMap.values()].sort((a, b) => b.count - a.count);
+    const readyYearsCount = pyqYears.filter((yr) => (pyqQsByYear.get(yr)?.length || 0) > 0).length;
 
     container.innerHTML = `
       <div class="page-header">
@@ -2735,33 +2769,55 @@
       </div>
 
       <section class="card" aria-label="Previous 10 Years Question Papers 2016 to 2026">
-        <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;gap:8px;">
           <div>
-            <span class="badge badge-navy">JMI Class 9 Entrance • 1st Page 3D Shelf</span>
-            <h2 class="section-heading" style="margin:6px 0 0;">Previous 10 Years Papers (2016 – 2026)</h2>
-            <p class="small-note" style="margin:4px 0 0;">Parent ke upload kiye hue 2016–2026 PDFs — har square card mein 1st page 3D mein dekhein, PDF padhein, ya 25-Q AI Test dein.</p>
+            <span class="badge badge-navy">JMI Class 9 Entrance • Official Booklet Mode</span>
+            <h2 class="section-heading" style="margin:6px 0 0;">Previous Years Papers &amp; Chapter Weightage (2016 – 2026)</h2>
+            <p class="small-note" style="margin:4px 0 0;">Real JMI Question Booklet header &amp; instructions, Syllabus-wise Practice (e.g. History only), aur Chapter Weightage — exact Daily MCQ timing (70s/Q).</p>
           </div>
-          <span class="badge badge-sky">${pyqByYear.size} / ${pyqYears.length} Ready</span>
+          <div class="row-wrap" style="gap:6px;align-items:center;">
+            <span class="badge badge-sky">${readyYearsCount} / ${pyqYears.length} Papers • ${allPyqQuestions.length} Qs</span>
+            <button type="button" class="btn btn-primary btn-sm" id="pyq-open-weightage" ${allPyqQuestions.length === 0 ? 'disabled' : ''}>&#128202; Chapter Weightage</button>
+          </div>
         </div>
+
+        ${subjectWeightList.length > 0 ? `
+          <div class="card card-compact card-sky" style="margin-bottom:14px;">
+            <div class="small-note" style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">
+              Subject-Wise PYQ Practice (Jo subject complete ho gaya uska PYQ test dein):
+            </div>
+            <div class="row-wrap" style="gap:6px;">
+              ${subjectWeightList.map((sw) => `
+                <button type="button" class="btn btn-secondary btn-sm" data-pyq-sub-test="${esc(sw.subjectId)}" data-pyq-sub-name="${esc(sw.subjectName)}">
+                  ${esc(sw.subjectName)} (${sw.count} Qs)
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         <div class="pyq-square-grid">
           ${pyqYears.map((yr) => {
             const pMeta = pyqByYear.get(yr);
+            const yrQs = (pyqQsByYear.get(yr) || []).sort((a, b) => (Number(a.questionNumber) || 999) - (Number(b.questionNumber) || 999));
+            const subSummary = (pMeta?.subjectCounts || []).slice(0, 4).map((s) => `${esc(s.subjectName)}: ${s.count}`).join(' • ');
             return `
-              <article class="pyq-square-card ${pMeta ? 'is-uploaded' : 'is-empty'}">
+              <article class="pyq-square-card ${yrQs.length > 0 ? 'is-uploaded' : 'is-empty'}">
                 <div class="pyq-sq-head">
                   <strong class="pyq-sq-year">${yr}</strong>
-                  <span class="badge ${pMeta ? 'badge-success' : 'badge-neutral'}">${pMeta ? 'Paper ✓' : 'Waiting'}</span>
+                  <span class="badge ${yrQs.length > 0 ? 'badge-success' : 'badge-neutral'}">${yrQs.length > 0 ? `${yrQs.length} Qs ✓` : 'Empty'}</span>
                 </div>
-                <div class="pyq-sq-book-tap" data-pyq-preview="${yr}" title="${pMeta ? `Preview ${yr} Question Paper` : `Ask Parent to upload ${yr} PDF`}">
-                  ${global.ARApp.buildPyq3dBookHtml(yr, pMeta, esc)}
+                <div class="pyq-sq-book-tap" data-pyq-booklet="${yr}" style="padding:10px 8px;text-align:center;cursor:pointer;flex:1;display:flex;flex-direction:column;justify-content:center;gap:4px;">
+                  <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.04em;color:var(--navy-900);text-transform:uppercase;">JAMIA MILLIA ISLAMIA</div>
+                  <div style="font-size:0.84rem;font-weight:700;color:var(--sky-700);">Class IX Booklet ${yr}</div>
+                  <div class="small-note" style="font-size:0.72rem;">${subSummary || (yrQs.length > 0 ? `${yrQs.length} Classified Questions` : 'Upload JSON from Parent')}</div>
                 </div>
                 <div class="pyq-sq-actions">
-                  ${pMeta ? `
-                    <button type="button" class="btn btn-secondary btn-sm" data-pyq-read="${yr}">Read PDF</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-pyq-test="${yr}">25Q Test</button>
+                  ${yrQs.length > 0 ? `
+                    <button type="button" class="btn btn-secondary btn-sm" data-pyq-booklet="${yr}">Booklet</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-pyq-test="${yr}">Start Test</button>
                   ` : `
-                    <span class="small-note">Parent PDF required</span>
+                    <span class="small-note">Parent JSON needed</span>
                   `}
                 </div>
               </article>
@@ -2776,80 +2832,206 @@
     container.querySelector('#th-chapter-test').addEventListener('click', () => global.ARApp.navigate('learn'));
     container.querySelector('#th-results').addEventListener('click', () => global.ARApp.navigate('performance'));
 
-    async function startPyqTest(yr) {
-      const meta = pyqByYear.get(Number(yr));
-      if (!meta || !meta.uploadId) {
-        global.ARApp.showToast(`JMI ${yr} Paper PDF not uploaded yet.`, 'warning');
+    async function startPyqExam(yearOrAll, opts = {}) {
+      const yrNum = Number(yearOrAll);
+      if (String(yearOrAll) !== 'all' && (pyqQsByYear.get(yrNum)?.length || 0) === 0) {
+        global.ARApp.showToast(`JMI ${yearOrAll} PYQ JSON abhi upload nahi hua hai.`, 'warning');
         return;
-      }
-      if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
-        global.ARApp.showToast('Connect online to generate MCQs from the PYQ paper PDF.', 'warning');
-        return;
-      }
-      const btn = container.querySelector(`[data-pyq-test="${yr}"]`);
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Generating 0/25...';
       }
       try {
-        await global.ARExamination.launchPyqPaperExam(container, yr, 25, (p) => {
-          if (btn) btn.textContent = `${p.generated}/${p.total} Qs...`;
-        });
+        await global.ARExamination.launchPyqPaperExam(container, yearOrAll, opts);
       } catch (err) {
-        global.ARApp.showToast(err.message || `Could not start ${yr} Paper Test.`, 'danger');
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = '25Q Test';
-        }
+        global.ARApp.showToast(err.message || 'Could not start PYQ Test.', 'danger');
       }
     }
 
-    container.querySelectorAll('[data-pyq-read]').forEach((btn) => {
+    container.querySelectorAll('[data-pyq-test]').forEach((btn) => {
+      btn.addEventListener('click', () => startPyqExam(Number(btn.getAttribute('data-pyq-test')), { questionCount: 'all', preserveOrder: true }));
+    });
+
+    container.querySelectorAll('[data-pyq-sub-test]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const yr = Number(btn.getAttribute('data-pyq-read'));
-        const meta = pyqByYear.get(yr);
-        if (meta) global.ARApp.openPyqPdfReaderDialog(yr, meta);
+        const sId = btn.getAttribute('data-pyq-sub-test');
+        const sName = btn.getAttribute('data-pyq-sub-name');
+        startPyqExam('all', { syllabusSubjectId: sId, filterLabel: sName, questionCount: 'all', preserveOrder: true });
       });
     });
 
-    container.querySelectorAll('[data-pyq-test]').forEach((btn) => {
-      btn.addEventListener('click', () => startPyqTest(Number(btn.getAttribute('data-pyq-test'))));
+    container.querySelector('#pyq-open-weightage')?.addEventListener('click', () => {
+      const bySub = new Map();
+      for (const cw of chapterWeightList) {
+        if (!bySub.has(cw.subjectName)) bySub.set(cw.subjectName, []);
+        bySub.get(cw.subjectName).push(cw);
+      }
+      const bodyEl = global.ARApp.openCustomDialog(
+        `📊 JMI PYQ Chapter Weightage (${allPyqQuestions.length} Qs Across ${readyYearsCount} Papers)`,
+        `
+          <div class="stack" style="gap:12px;">
+            <p class="small-note" style="margin:0;">Dekhein kis NCERT chapter se pichhle saalon me kitne sawaal aaye hain, aur kisi bhi chapter ke saare PYQ 1-tap me practice karein:</p>
+            ${[...bySub.entries()].map(([sName, rows]) => {
+              const subTotal = rows.reduce((acc, r) => acc + r.count, 0);
+              return `
+                <div class="card card-compact" style="border:1px solid var(--border-light);">
+                  <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+                    <strong style="color:var(--navy-900);">${esc(sName)}</strong>
+                    <span class="badge badge-navy">${subTotal} Qs Total</span>
+                  </div>
+                  <div class="stack" style="gap:6px;">
+                    ${rows.map((r) => {
+                      const yrBadges = Object.entries(r.years).sort((a, b) => Number(b[0]) - Number(a[0])).map(([y, c]) => `${y}: ${c}Q`).join(' • ');
+                      return `
+                        <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--bg-subtle);">
+                          <div style="min-width:0;flex:1;">
+                            <strong style="font-size:0.86rem;">${esc(r.chapterTitle)}</strong>
+                            <div class="small-note">${esc(yrBadges)}</div>
+                          </div>
+                          <div class="row-wrap" style="gap:6px;align-items:center;">
+                            <span class="badge ${r.count >= 5 ? 'badge-danger' : (r.count >= 3 ? 'badge-warning' : 'badge-sky')}">${r.count} Qs</span>
+                            ${r.chapterId ? `<button type="button" class="btn btn-primary btn-sm" data-w-ch="${esc(r.chapterId)}" data-w-lbl="${esc(r.chapterTitle)}">Practice</button>` : ''}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `,
+        [{ label: 'Close', className: 'btn btn-secondary', close: true }],
+        { wide: true }
+      );
+      bodyEl?.querySelectorAll('[data-w-ch]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const chId = b.getAttribute('data-w-ch');
+          const lbl = b.getAttribute('data-w-lbl');
+          global.ARApp.closeDialog();
+          startPyqExam('all', { syllabusChapterId: chId, filterLabel: lbl, questionCount: 'all' });
+        });
+      });
     });
 
-    container.querySelectorAll('[data-pyq-preview]').forEach((box) => {
-      box.addEventListener('click', () => {
-        const yr = Number(box.getAttribute('data-pyq-preview'));
-        const meta = pyqByYear.get(yr);
-        if (!meta) {
-          global.ARApp.showToast(`Ask Parent to upload the JMI ${yr} Question Paper PDF from Parent Portal.`, 'info');
+    container.querySelectorAll('[data-pyq-booklet]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const yr = Number(el.getAttribute('data-pyq-booklet'));
+        const yrQs = (pyqQsByYear.get(yr) || []).sort((a, b) => (Number(a.questionNumber) || 999) - (Number(b.questionNumber) || 999));
+        if (yrQs.length === 0) {
+          global.ARApp.showToast(`Parent Portal → PYQ tab se JMI ${yr} ka JSON upload karein.`, 'info');
           return;
         }
-        const dlgBody = global.ARApp.openCustomDialog(
-          `JMI ${yr} Question Paper (3D View)`,
-          `
-            <div class="stack" style="align-items:center;gap:14px;">
-              <div class="pyq-3d-modal-showcase">
-                ${global.ARApp.buildPyq3dBookHtml(yr, meta, esc)}
-              </div>
-              <div class="small-note" style="text-align:center;">
-                <strong>${esc(meta.fileName)}</strong> (${(Number(meta.fileSize || 0) / (1024 * 1024)).toFixed(2)} MB)<br>
-                Attempt 25 JMI MCQs directly from this paper (70s/Q, locked option) or read the full PDF.
-              </div>
-            </div>
-          `,
-          [
-            { label: 'Read Full PDF', className: 'btn btn-secondary', id: 'pyq-mod-read' },
-            { label: 'Start 25Q Timed Test', className: 'btn btn-primary', id: 'pyq-mod-test' }
-          ]
+        const meta = pyqByYear.get(yr) || {};
+        const bMeta = meta.bookletMeta || {};
+        const yrSubjects = [];
+        const yrSubSeen = new Map();
+        for (const q of yrQs) {
+          const sId = q.syllabusSubjectId || 'general';
+          const sName = q.syllabusSubjectName || sId;
+          if (!yrSubSeen.has(sId)) {
+            const obj = { subjectId: sId, subjectName: sName, count: 0 };
+            yrSubSeen.set(sId, obj);
+            yrSubjects.push(obj);
+          }
+          yrSubSeen.get(sId).count += 1;
+        }
+        let activeSubFilter = 'all';
+        let showPaperPreview = false;
+
+        const bodyEl = global.ARApp.openCustomDialog(
+          `JMI Entrance Question Booklet — ${yr}`,
+          '<div id="pyq-booklet-host"></div>',
+          [{ label: 'Close', className: 'btn btn-secondary', close: true }],
+          { wide: true }
         );
-        document.getElementById('pyq-mod-read')?.addEventListener('click', () => {
-          global.ARApp.closeDialog();
-          global.ARApp.openPyqPdfReaderDialog(yr, meta);
-        });
-        document.getElementById('pyq-mod-test')?.addEventListener('click', () => {
-          global.ARApp.closeDialog();
-          startPyqTest(yr);
-        });
+        const host = bodyEl?.querySelector('#pyq-booklet-host');
+        if (!host) return;
+
+        function drawBooklet() {
+          const filtered = activeSubFilter === 'all' ? yrQs : yrQs.filter((q) => (q.syllabusSubjectId || 'general') === activeSubFilter);
+          const durMin = Math.max(1, Math.round((filtered.length * 70) / 60));
+          const instr = Array.isArray(bMeta.instructions) && bMeta.instructions.length > 0 ? bMeta.instructions : [
+            'Same Daily MCQ Exam Mode: 70 seconds per question, selected option locks immediately.',
+            'Filter by any syllabus subject below (e.g. History only, Maths only) or take the Full Question Booklet.',
+            'Wrong questions automatically save to Mistake Notebook & Results history.'
+          ];
+          host.innerHTML = `
+            <div class="stack" style="gap:12px;">
+              <div class="card card-navy" style="padding:14px 16px;text-align:center;">
+                <div style="font-size:0.74rem;letter-spacing:0.08em;text-transform:uppercase;color:#bae6fd;font-weight:800;">
+                  ${esc(bMeta.bookletCode || 'BOOKLET SET-A')} &bull; OFFICIAL PATTERN
+                </div>
+                <h3 style="margin:4px 0;color:#fff;font-size:1.06rem;">${esc(bMeta.examTitle || `JAMIA MILLIA ISLAMIA — CLASS IX ENTRANCE (${yr})`)}</h3>
+                <div class="row-wrap" style="justify-content:center;gap:12px;margin-top:6px;font-size:0.82rem;color:#e0f2fe;">
+                  <span>Questions: <strong>${filtered.length}</strong></span>
+                  <span>Max Time: <strong>${durMin} min (70s/Q)</strong></span>
+                  <span>Marks: <strong>${filtered.length}</strong></span>
+                </div>
+              </div>
+
+              <div class="card card-compact" style="border-left:4px solid var(--sky-600);background:var(--sky-50);">
+                <strong style="color:var(--navy-900);font-size:0.88rem;">General Instructions for Candidate:</strong>
+                <ol style="margin:6px 0 0 18px;padding:0;font-size:0.82rem;color:var(--text-secondary);">
+                  ${instr.map((line) => `<li style="margin-bottom:3px;">${esc(line)}</li>`).join('')}
+                </ol>
+              </div>
+
+              <div>
+                <div class="small-note" style="font-weight:700;margin-bottom:6px;">Filter by Subject (Jo syllabus poora ho gaya ho wo chunein):</div>
+                <div class="row-wrap" style="gap:6px;">
+                  <button type="button" class="filter-chip ${activeSubFilter === 'all' ? 'active' : ''}" data-bk-sub="all">Full Paper (${yrQs.length})</button>
+                  ${yrSubjects.map((s) => `
+                    <button type="button" class="filter-chip ${activeSubFilter === s.subjectId ? 'active' : ''}" data-bk-sub="${esc(s.subjectId)}">${esc(s.subjectName)} (${s.count})</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="row-wrap" style="justify-content:space-between;gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="bk-toggle-preview">
+                  ${showPaperPreview ? 'Hide Questions List' : `📜 Read ${filtered.length} Booklet Questions`}
+                </button>
+                <button type="button" class="btn btn-primary" id="bk-start-exam">
+                  🚀 Start ${activeSubFilter === 'all' ? 'Full' : esc(yrSubSeen.get(activeSubFilter)?.subjectName || '')} Timed Test (${filtered.length} Qs)
+                </button>
+              </div>
+
+              ${showPaperPreview ? `
+                <div class="stack" style="gap:8px;max-height:46vh;overflow-y:auto;">
+                  ${filtered.map((q, idx) => `
+                    <div class="card card-compact" style="border:1px solid var(--border-light);">
+                      <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:4px;">
+                        <span class="badge badge-navy">Q${q.questionNumber || (idx + 1)}</span>
+                        <span class="badge badge-sky">${esc(q.syllabusSubjectName || '')}${q.syllabusChapterTitle ? ` • ${esc(q.syllabusChapterTitle)}` : ''}</span>
+                      </div>
+                      <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(q.question)}</div>
+                      <div class="grid-2" style="gap:4px 12px;font-size:0.84rem;">
+                        ${(q.options || []).map((opt, oi) => `<div><strong>(${['A', 'B', 'C', 'D'][oi]})</strong> ${esc(opt)}</div>`).join('')}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `;
+          host.querySelectorAll('[data-bk-sub]').forEach((b) => {
+            b.addEventListener('click', () => {
+              activeSubFilter = b.getAttribute('data-bk-sub') || 'all';
+              drawBooklet();
+            });
+          });
+          host.querySelector('#bk-toggle-preview')?.addEventListener('click', () => {
+            showPaperPreview = !showPaperPreview;
+            drawBooklet();
+          });
+          host.querySelector('#bk-start-exam')?.addEventListener('click', () => {
+            global.ARApp.closeDialog();
+            startPyqExam(yr, {
+              syllabusSubjectId: activeSubFilter === 'all' ? '' : activeSubFilter,
+              filterLabel: activeSubFilter === 'all' ? 'Full Booklet' : (yrSubSeen.get(activeSubFilter)?.subjectName || ''),
+              questionCount: 'all',
+              preserveOrder: true
+            });
+          });
+        }
+        drawBooklet();
       });
     });
   }

@@ -13,7 +13,7 @@ const {
   extractRawTextFromPdfWithGemini,
   classifyAndFormatDocQuestionsBatch
 } = require('../lib/gemini');
-const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson } = require('../lib/docParser');
+const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson, parseParentPyqJson } = require('../lib/docParser');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
@@ -884,13 +884,117 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, completed: false, chunkIndex, uploadedCount, totalChunks });
   }
 
-  if (action === 'delete_pyq_pdf') {
+  if (action === 'import_pyq_json') {
+    const year = Number(body.year);
+    const rawJson = body.rawJson;
+    const replaceExisting = body.replaceExisting !== false;
+    if (!Number.isInteger(year) || year < 2016 || year > 2026) {
+      return sendError(res, 400, 'Select a valid PYQ year between 2016 and 2026.', 'INVALID_PYQ_YEAR');
+    }
+    if (!rawJson) {
+      return sendError(res, 400, 'PYQ JSON content is required.', 'BAD_REQUEST');
+    }
+
+    const [subjects, chapters] = await Promise.all([
+      db.collection('subjects').find({}).toArray(),
+      db.collection('chapters').find({}).toArray()
+    ]);
+
+    let parsedOut;
+    try {
+      parsedOut = parseParentPyqJson(rawJson, {
+        year,
+        subjects,
+        chapters,
+        createdBy: req.auth.user.username
+      });
+    } catch (parseErr) {
+      return sendError(res, 400, `Invalid PYQ JSON: ${parseErr.message}`, 'INVALID_JSON');
+    }
+
+    const pyqChapterId = `pyq-${year}`;
+    if (replaceExisting) {
+      await db.collection('questions').deleteMany({ chapterId: pyqChapterId });
+    }
+    if (parsedOut.validDocs.length > 0) {
+      await db.collection('questions').insertMany(parsedOut.validDocs);
+    }
+
+    const allYearQs = await db.collection('questions').find({ chapterId: pyqChapterId }).toArray();
+    const aggSubMap = new Map();
+    const aggChMap = new Map();
+    for (const q of allYearQs) {
+      const sId = q.syllabusSubjectId || 'general';
+      const sName = q.syllabusSubjectName || sId;
+      if (!aggSubMap.has(sId)) aggSubMap.set(sId, { subjectId: sId, subjectName: sName, track: q.syllabusTrack || 'general', count: 0 });
+      aggSubMap.get(sId).count += 1;
+
+      const cKey = q.syllabusChapterId || `${sId}::${q.syllabusChapterTitle || q.topic || 'General'}`;
+      if (!aggChMap.has(cKey)) {
+        aggChMap.set(cKey, {
+          chapterId: q.syllabusChapterId || null,
+          chapterTitle: q.syllabusChapterTitle || q.topic || 'General',
+          subjectId: sId,
+          subjectName: sName,
+          track: q.syllabusTrack || 'general',
+          count: 0
+        });
+      }
+      aggChMap.get(cKey).count += 1;
+    }
+
+    const pyqPaper = {
+      year,
+      title: `JMI Class 9 Entrance ${year}`,
+      hasJsonQuestions: true,
+      questionCount: allYearQs.length,
+      subjectCounts: [...aggSubMap.values()].sort((a, b) => b.count - a.count),
+      chapterWeightage: [...aggChMap.values()].sort((a, b) => b.count - a.count),
+      bookletMeta: parsedOut.bookletMeta,
+      uploadedAt: now.getTime(),
+      uploadedBy: req.auth.user.username
+    };
+
+    await Promise.all([
+      db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: `pyq_paper:${year}` },
+        {
+          $set: {
+            userId: student.userId,
+            recordKey: `pyq_paper:${year}`,
+            recordType: 'pyq_paper',
+            pyqYear: year,
+            value: pyqPaper,
+            updatedAt: now
+          },
+          $setOnInsert: { createdAt: now }
+        },
+        { upsert: true }
+      ),
+      db.collection('pyqPdfChunks').deleteMany({ year })
+    ]);
+
+    return sendJson(res, 200, {
+      ok: true,
+      year,
+      savedCount: parsedOut.validDocs.length,
+      skippedCount: parsedOut.skippedCount,
+      questionCount: allYearQs.length,
+      subjectCounts: pyqPaper.subjectCounts,
+      chapterWeightage: pyqPaper.chapterWeightage,
+      bookletMeta: pyqPaper.bookletMeta,
+      pyqPaper
+    });
+  }
+
+  if (action === 'delete_pyq_pdf' || action === 'delete_pyq_paper') {
     const year = Number(body.year);
     if (!Number.isInteger(year) || year < 2016 || year > 2026) {
       return sendError(res, 400, 'Invalid PYQ year.', 'INVALID_PYQ_YEAR');
     }
     await Promise.all([
       db.collection('studentProgress').deleteOne({ userId: student.userId, recordKey: `pyq_paper:${year}` }),
+      db.collection('questions').deleteMany({ chapterId: `pyq-${year}` }),
       db.collection('pyqPdfChunks').deleteMany({ year })
     ]);
     return sendJson(res, 200, { ok: true, year });
