@@ -3953,6 +3953,25 @@ html[data-theme="dark"] .tt-live-banner {
   border-color: rgba(56, 189, 248, 0.24);
 }
 
+html[data-theme="dark"] .hero-title,
+html[data-theme="dark"] .goal-value,
+html[data-theme="dark"] .splash-card,
+html[data-theme="dark"] .btn-sky,
+html[data-theme="dark"] .btn-success,
+html[data-theme="dark"] .exam-topbar,
+html[data-theme="dark"] .exam-timer-pill,
+html[data-theme="dark"] .legend-dot.state-answered,
+html[data-theme="dark"] .legend-dot.state-review,
+html[data-theme="dark"] .option-btn.is-correct .option-key,
+html[data-theme="dark"] .option-btn.is-wrong .option-key {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .hero-sub,
+html[data-theme="dark"] .goal-label {
+  color: rgba(224, 242, 254, 0.92);
+}
+
 html[data-theme="dark"] .learn-hero .page-title,
 html[data-theme="dark"] .learn-subject-group > .section-heading,
 html[data-theme="dark"] .chapter-title,
@@ -4140,6 +4159,140 @@ html[data-theme="dark"] .stu-heat-cell.is-goal {
   background: #16a34a;
   border-color: #22c55e;
   color: #ffffff;
+}
+
+/* =========================================================
+   Tap-to-Expand Vocabulary, Dictionary A-Z Bar & 5 Daily Words
+   ========================================================= */
+.vocab-acc-card {
+  padding: 11px 14px;
+  border-radius: 14px;
+}
+
+.vocab-acc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vocab-acc-trigger {
+  flex: 1 1 160px;
+  min-width: 0;
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.vocab-acc-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  color: var(--navy-900);
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+.vocab-acc-card.is-expanded .vocab-acc-chevron {
+  transform: rotate(180deg);
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.vocab-acc-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.dict-az-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0 12px;
+}
+
+.dict-az-btn {
+  min-width: 31px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border-medium);
+  background: var(--white);
+  color: var(--navy-900);
+  font-size: 0.76rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.dict-az-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.dict-az-btn.active {
+  background: var(--sky-600);
+  border-color: var(--sky-600);
+  color: #ffffff;
+}
+
+.wod-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wod-pill {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wod-pill-text {
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.wod-pill-text strong {
+  color: var(--navy-900);
+  display: block;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wod-pill-text span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--teal-700);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fdict-example-head {

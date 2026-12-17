@@ -22,8 +22,39 @@
     const prev = await getRecentEntries();
     const norm = String(entry.word).trim().toLowerCase();
     const filtered = prev.filter((item) => String(item.word || '').trim().toLowerCase() !== norm);
-    const next = [{ ...entry, savedAt: Date.now() }, ...filtered].slice(0, 40);
+    const next = [{ ...entry, savedAt: Date.now() }, ...filtered].slice(0, 80);
     await global.ARStorage.setKV(RECENT_KV_KEY, next);
+  }
+
+  async function autoSaveEntryToOfflineWordBank(entry) {
+    if (!entry || !entry.word || !global.ARStorage?.saveVocabularyList) return null;
+    const uid = global.ARAuth?.getCurrentUser()?.userId || 'ali.raja';
+    const wordId = `dict_${String(entry.word).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+    const hindiList = Array.isArray(entry.hindiMeanings) ? entry.hindiMeanings : [];
+    const doc = {
+      wordId,
+      chapterId: entry.chapterId || 'dictionary-saved',
+      subjectId: entry.subjectId || 'english-grammar',
+      word: entry.word,
+      englishMeaning: entry.englishMeaning || '',
+      hindiMeaning: entry.hindiMeaning || hindiList[0] || '',
+      hindiDefinition: entry.hindiDefinition || '',
+      hindiMeanings: hindiList,
+      hindiExample: entry.hindiExample || '',
+      meanings: entry.meanings || [],
+      synonyms: entry.synonyms || [],
+      antonyms: entry.antonyms || [],
+      ncertLine: entry.exampleSentence || entry.ncertLine || '',
+      exampleSentence: entry.exampleSentence || '',
+      pronunciation: entry.pronunciation || '',
+      savedByUsers: [uid],
+      favouriteByUsers: Array.isArray(entry.favouriteByUsers) ? entry.favouriteByUsers : [],
+      masteredByUsers: Array.isArray(entry.masteredByUsers) ? entry.masteredByUsers : []
+    };
+    try {
+      await global.ARStorage.saveVocabularyList([doc]);
+    } catch (_e) {}
+    return doc;
   }
 
   function buildAutoDictionarySpeech(entry) {
@@ -159,6 +190,7 @@
     ]);
 
     let query = String(initialQuery || '').trim();
+    let activeLetter = 'all';
     let liveResult = null;
     let searching = false;
     let errorMsg = '';
@@ -198,26 +230,10 @@
       scope.querySelectorAll('[data-dict-save-wb]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           if (!liveResult) return;
-          const uid = global.ARAuth?.getCurrentUser()?.userId || 'ali';
-          const wordId = `dict_${String(liveResult.word).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-          await global.ARStorage.saveVocabularyList([{
-            wordId,
-            chapterId: 'dictionary-saved',
-            subjectId: 'english-grammar',
-            word: liveResult.word,
-            englishMeaning: liveResult.englishMeaning,
-            hindiMeaning: liveResult.hindiMeaning,
-            hindiDefinition: liveResult.hindiDefinition,
-            meanings: liveResult.meanings || [],
-            synonyms: liveResult.synonyms || [],
-            antonyms: liveResult.antonyms || [],
-            ncertLine: liveResult.exampleSentence || '',
-            exampleSentence: liveResult.exampleSentence || '',
-            pronunciation: liveResult.pronunciation || '',
-            savedByUsers: [uid],
-            favouriteByUsers: [],
-            masteredByUsers: []
-          }]);
+          const savedDoc = await autoSaveEntryToOfflineWordBank(liveResult);
+          if (savedDoc && !vocabWords.some((v) => v.wordId === savedDoc.wordId)) {
+            vocabWords.push(savedDoc);
+          }
           btn.textContent = 'Saved ✓';
           btn.disabled = true;
           global.ARApp.showToast(`"${liveResult.word}" saved to your Word Bank!`, 'success');
@@ -270,6 +286,10 @@
         if (res && res.entry) {
           liveResult = res.entry;
           await saveRecentEntry(res.entry);
+          const savedDoc = await autoSaveEntryToOfflineWordBank(res.entry);
+          if (savedDoc && !vocabWords.some((v) => v.wordId === savedDoc.wordId)) {
+            vocabWords.push(savedDoc);
+          }
           if (shouldSpeak) speakDictionaryAuto(liveResult);
         }
       } catch (err) {
@@ -282,11 +302,33 @@
 
     async function draw() {
       const latestRecent = await getRecentEntries();
+      const offlineMap = new Map();
+      [...latestRecent, ...vocabWords].forEach((item) => {
+        const w = String(item?.word || '').trim();
+        if (!w) return;
+        const key = w.toLowerCase();
+        if (!offlineMap.has(key)) offlineMap.set(key, item);
+      });
+      const allOfflineSorted = [...offlineMap.values()].sort((a, b) =>
+        String(a.word || '').localeCompare(String(b.word || ''))
+      );
+      const letterCounts = new Map();
+      allOfflineSorted.forEach((item) => {
+        const first = String(item.word || '').trim().charAt(0).toUpperCase();
+        if (/^[A-Z]$/.test(first)) {
+          letterCounts.set(first, (letterCounts.get(first) || 0) + 1);
+        }
+      });
+      const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+      const letterFiltered = activeLetter === 'all'
+        ? allOfflineSorted.slice(0, 30)
+        : allOfflineSorted.filter((item) => String(item.word || '').trim().charAt(0).toUpperCase() === activeLetter);
+
       const lowerQ = query.trim().toLowerCase();
       const offlineMatches = lowerQ
-        ? vocabWords.filter((w) =>
+        ? allOfflineSorted.filter((w) =>
             `${w.word} ${w.hindiMeaning} ${w.englishMeaning}`.toLowerCase().includes(lowerQ)
-          ).slice(0, 8)
+          ).slice(0, 12)
         : [];
 
       container.innerHTML = `
@@ -339,17 +381,39 @@
               `).join('')}
             </div>
           </div>
-        ` : (!liveResult && !searching ? `
-          <div class="card">
-            <h2 class="section-heading">Offline Chapter Word Bank (${vocabWords.length} Words Ready)</h2>
-            <p class="small-note" style="margin-top:0;">Tap any word below or type above to look up any word in English &amp; Hindi:</p>
-            <div class="row-wrap" style="gap:8px;">
-              ${(vocabWords.slice(0, 18).length > 0 ? vocabWords.slice(0, 18).map((w) => w.word) : ['Constitution', 'Combustion', 'Sovereign', 'Friction', 'Linear', 'Biodiversity', 'Secularism', 'Metallurgy'])
-                .map((word) => `<button type="button" class="filter-chip" data-dict-recent="${esc(word)}">${esc(word)}</button>`)
-                .join('')}
-            </div>
+        ` : ''}
+
+        <div class="card">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+            <h2 class="section-heading" style="margin:0;">Saved Offline A&ndash;Z Dictionary (${allOfflineSorted.length} Words)</h2>
+            <span class="small-note">Tap any letter (A, B, C...) to browse offline words</span>
           </div>
-        ` : '')}
+          <div class="dict-az-bar" role="tablist" aria-label="Filter saved words A to Z">
+            <button type="button" class="dict-az-btn ${activeLetter === 'all' ? 'active' : ''}" data-dict-az="all">All (${allOfflineSorted.length})</button>
+            ${ALPHABET.map((ltr) => {
+              const cnt = letterCounts.get(ltr) || 0;
+              return `<button type="button" class="dict-az-btn ${activeLetter === ltr ? 'active' : ''}" data-dict-az="${ltr}" ${cnt === 0 ? 'disabled' : ''} title="${cnt} words">${ltr}</button>`;
+            }).join('')}
+          </div>
+          ${letterFiltered.length === 0 ? `
+            <p class="small-note" style="margin:0;">No saved words under "${esc(activeLetter)}" yet. Search or tap words in Revision/Mistakes to auto-save!</p>
+          ` : `
+            <div class="stack" style="gap:8px;">
+              ${letterFiltered.map((w) => `
+                <div class="card card-compact row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+                  <div style="flex:1;min-width:160px;">
+                    <strong style="color:var(--navy-900);">${esc(w.word)}</strong>
+                    <span class="small-note" style="margin-left:6px;">(${esc(w.hindiMeaning || (Array.isArray(w.hindiMeanings) ? w.hindiMeanings[0] : '') || '')})</span>
+                    ${w.englishMeaning ? `<div class="small-note">${esc(w.englishMeaning)}</div>` : ''}
+                  </div>
+                  <div class="row-wrap" style="gap:6px;">
+                    <button type="button" class="btn btn-subtle btn-sm" data-dict-recent="${esc(w.word)}">Open Full</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
       `;
 
       container.querySelector('#dict-back-btn')?.addEventListener('click', () => global.ARApp.goBack('dashboard'));
@@ -361,6 +425,12 @@
       });
       container.querySelectorAll('[data-dict-recent]').forEach((btn) => {
         btn.addEventListener('click', () => performSearch(btn.getAttribute('data-dict-recent')));
+      });
+      container.querySelectorAll('[data-dict-az]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeLetter = btn.getAttribute('data-dict-az') || 'all';
+          draw();
+        });
       });
 
       bindResultActions(container);
@@ -792,6 +862,7 @@
       if (res && res.entry) {
         floatingState.result = res.entry;
         await saveRecentEntry(res.entry);
+        await autoSaveEntryToOfflineWordBank(res.entry);
         if (shouldSpeak) speakDictionaryAuto(floatingState.result);
       } else {
         floatingState.error = 'Meaning load nahi ho paayi.';
@@ -875,7 +946,7 @@
               </div>
               <div class="row-wrap" style="gap:5px;">
                 ${speechReady ? `<button type="button" class="btn btn-secondary btn-sm" id="fdict-speak-btn">&#128266;</button>` : ''}
-                <button type="button" class="btn btn-sky btn-sm" id="fdict-save-btn">+ Save</button>
+                <span class="badge badge-success" style="font-size:0.65rem;">Auto-Saved ✓</span>
               </div>
             </div>
             ${(floatingState.result.hindiDefinition || floatingState.result.englishMeaning) ? `

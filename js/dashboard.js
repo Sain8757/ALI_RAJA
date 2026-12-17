@@ -63,7 +63,14 @@
     const goalReached = summary.todayQuestions >= summary.dailyGoal;
     const continueCh = summary.continueChapter;
     const recChapter = summary.weakChapters[0] || null;
-    const wod = global.ARVocab ? global.ARVocab.pickWordOfDay(vocabWords) : null;
+    const wods = global.ARVocab?.pickWordsOfDay
+      ? global.ARVocab.pickWordsOfDay(vocabWords, 5)
+      : (global.ARVocab?.pickWordOfDay && global.ARVocab.pickWordOfDay(vocabWords) ? [global.ARVocab.pickWordOfDay(vocabWords)] : []);
+    const wod = wods[0] || null;
+    const hr = new Date().getHours();
+    const timeGreeting = hr >= 4 && hr < 12
+      ? 'Good Morning'
+      : (hr >= 12 && hr < 17 ? 'Good Afternoon' : (hr >= 17 && hr < 21 ? 'Good Evening' : 'Good Night'));
     const chapterLookup = new Map(subjects.flatMap((s) => (s.chapters || []).map((c) => [c.id, { ...c, subjectName: s.shortName || s.name }])));
     const assignedChapters = (Array.isArray(studyPlan?.targetChapterIds) ? studyPlan.targetChapterIds : [])
       .map((id) => chapterLookup.get(id))
@@ -103,7 +110,7 @@
               <span class="hero-pill" style="gap:5px;">${ico('flame', 13)} Streak: ${summary.streak}d</span>
               <span class="hero-pill" style="gap:5px;">${ico('book', 13)} ${summary.overallPrepPct}% Syllabus</span>
             </div>
-            <h1 class="hero-title">Assalamu Alaikum, ${esc(settings.studentName)}</h1>
+            <h1 class="hero-title">Assalamu Alaikum &bull; ${timeGreeting}, ${esc(settings.studentName)}</h1>
             <p class="hero-sub">
               ${studyPlan && studyPlan.focusNote
                 ? `<strong>Parent&rsquo;s Focus:</strong> ${esc(studyPlan.focusNote)}`
@@ -533,24 +540,33 @@
         </div>
       </dialog>
 
-      ${wod ? `
+      ${wods.length > 0 ? `
         <section class="card card-sky" style="margin-bottom:18px;">
-          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;">
-            <div class="row-wrap" style="gap:11px;align-items:center;flex:1 1 220px;min-width:0;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+            <div class="row-wrap" style="gap:10px;align-items:center;">
               <span class="stu-action-ico is-teal">${ico('dictionary', 20)}</span>
-              <div style="flex:1;min-width:0;">
-                <span class="badge badge-navy">Word of the Day</span>
-                <strong style="margin-left:8px;font-size:1rem;color:var(--navy-900);">${esc(wod.word)}</strong>
-                <div class="small-note" style="margin-top:3px;">(${esc(wod.hindiMeaning)}) — ${esc(wod.englishMeaning)}</div>
+              <div>
+                <span class="badge badge-navy">Today&rsquo;s ${wods.length} Words</span>
+                <div class="small-note" style="margin-top:3px;">Tap any word to see full meaning or listen</div>
               </div>
             </div>
-            <div class="row-wrap" style="gap:8px;">
-              ${global.ARSpeech && global.ARSpeech.isSupported() ? `
-                <button type="button" class="btn btn-secondary btn-sm" id="dash-wod-speak">${ico('volume', 14)} Listen</button>
-              ` : ''}
+            <div class="row-wrap" style="gap:6px;">
               <button type="button" class="btn btn-secondary btn-sm" id="dash-dict-btn">${ico('dictionary', 14)} Dictionary</button>
               <button type="button" class="btn btn-secondary btn-sm" id="dash-vocab-btn">${ico('book', 14)} Vocabulary &rarr;</button>
             </div>
+          </div>
+          <div class="wod-grid">
+            ${wods.map((w, idx) => `
+              <div class="wod-pill">
+                <div class="wod-pill-text" data-dash-wod-open="${idx}">
+                  <strong>${esc(w.word)}</strong>
+                  <span>${esc(w.hindiMeaning || w.englishMeaning || '')}</span>
+                </div>
+                ${global.ARSpeech && global.ARSpeech.isSupported() ? `
+                  <button type="button" class="btn btn-subtle btn-sm" data-dash-wod-speak="${idx}" style="min-height:30px;padding:4px 8px;" aria-label="Listen ${esc(w.word)}">${ico('volume', 14)}</button>
+                ` : ''}
+              </div>
+            `).join('')}
           </div>
         </section>
       ` : ''}
@@ -639,13 +655,25 @@
     container.querySelector('#dash-dict-btn')?.addEventListener('click', () => {
       global.ARApp.navigate('dictionary', { word: wod?.word || '' });
     });
-    container.querySelector('#dash-wod-speak')?.addEventListener('click', () => {
-      if (wod && global.ARSpeech) {
-        global.ARSpeech.speakBilingual(
-          `${wod.word}. ${wod.englishMeaning || ''}`,
-          `${wod.hindiMeaning || ''}. ${wod.hindiDefinition || ''}`
-        );
-      }
+    container.querySelectorAll('[data-dash-wod-open]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const w = wods[Number(el.getAttribute('data-dash-wod-open'))];
+        if (w && global.ARVocab?.openWordPopup) global.ARVocab.openWordPopup(w);
+        else if (w) global.ARApp.navigate('dictionary', { word: w.word });
+      });
+    });
+    container.querySelectorAll('[data-dash-wod-speak]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const w = wods[Number(btn.getAttribute('data-dash-wod-speak'))];
+        if (w && global.ARSpeech) {
+          global.ARSpeech.primeForGesture?.();
+          global.ARSpeech.speakBilingual(
+            `${w.word}. ${w.englishMeaning || ''}`,
+            `${w.hindiMeaning || ''}. ${w.hindiDefinition || ''}`
+          );
+        }
+      });
     });
     container.querySelectorAll('[data-open-mission-ch]').forEach((btn) => {
       btn.addEventListener('click', () => {

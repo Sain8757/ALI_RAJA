@@ -19,12 +19,26 @@
     return Array.isArray(word[field]) && word[field].includes(uid);
   }
 
-  function pickWordOfDay(allWords) {
-    if (!allWords || allWords.length === 0) return null;
+  function pickWordsOfDay(allWords, count = 5) {
+    if (!Array.isArray(allWords) || allWords.length === 0) return [];
     const today = global.ARStorage.todayKey();
     let hash = 0;
     for (let i = 0; i < today.length; i++) hash = (hash * 31 + today.charCodeAt(i)) >>> 0;
-    return allWords[hash % allWords.length];
+    const out = [];
+    const used = new Set();
+    const limit = Math.min(count, allWords.length);
+    for (let step = 0; out.length < limit && step < allWords.length * 2; step++) {
+      const idx = (hash + step * 7) % allWords.length;
+      const item = allWords[idx];
+      if (!item || used.has(item.wordId || item.word)) continue;
+      used.add(item.wordId || item.word);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function pickWordOfDay(allWords) {
+    return pickWordsOfDay(allWords, 1)[0] || null;
   }
 
   function isWordEnriched(word) {
@@ -82,41 +96,59 @@
     `;
   }
 
-  function renderWordCard(word, esc) {
+  function renderWordCard(word, esc, opts = {}) {
     const saved = isFlagged(word, 'savedByUsers');
     const fav = isFlagged(word, 'favouriteByUsers');
     const mastered = isFlagged(word, 'masteredByUsers');
+    const expanded = Boolean(opts.expanded);
 
     return `
-      <article class="card card-compact vocab-card" data-word-id="${esc(word.wordId)}">
-        <div class="row-wrap" style="justify-content:space-between;margin-bottom:6px;">
-          <div>
-            <strong style="font-size:1.08rem;color:var(--navy-900);">${esc(word.word)}</strong>
-            ${word.pronunciation ? `<span class="small-note" style="margin-left:6px;">/${esc(word.pronunciation)}/</span>` : ''}
-          </div>
-          <div class="row-wrap" style="gap:6px;">
+      <article class="card card-compact vocab-card vocab-acc-card ${expanded ? 'is-expanded' : ''}" data-word-id="${esc(word.wordId)}">
+        <div class="vocab-acc-header">
+          <button type="button" class="vocab-acc-trigger" data-vocab-expand="${esc(word.wordId)}" aria-expanded="${expanded ? 'true' : 'false'}">
+            <span class="vocab-acc-chevron" aria-hidden="true">&#9662;</span>
+            <div style="min-width:0;flex:1;">
+              <strong style="font-size:1.02rem;color:var(--navy-900);">${esc(word.word)}</strong>
+              ${word.pronunciation ? `<span class="small-note" style="margin-left:6px;">/${esc(word.pronunciation)}/</span>` : ''}
+            </div>
+          </button>
+          <div class="row-wrap" style="gap:5px;">
             <button type="button" class="btn btn-sm btn-subtle" data-vocab-speak="${esc(word.wordId)}" title="Listen pronunciation">
-              🔊 Listen
+              &#128266;
             </button>
             <button type="button" class="btn btn-sm ${saved ? 'btn-primary' : 'btn-subtle'}" data-vocab-act="toggle_save" data-vocab-id="${esc(word.wordId)}">
               ${saved ? '✓ Saved' : 'Save'}
-            </button>
-            <button type="button" class="btn btn-sm ${fav ? 'btn-warning' : 'btn-subtle'}" data-vocab-act="toggle_favourite" data-vocab-id="${esc(word.wordId)}">
-              ${fav ? '★ Fav' : '☆ Fav'}
             </button>
             <button type="button" class="btn btn-sm ${mastered ? 'btn-success' : 'btn-subtle'}" data-vocab-act="mark_mastered" data-vocab-id="${esc(word.wordId)}">
               ${mastered ? 'Mastered' : 'Got It'}
             </button>
           </div>
         </div>
-        <div style="font-size:0.93rem;color:var(--text-primary);margin-bottom:4px;">
-          <strong>English:</strong> ${esc(word.englishMeaning)}
-        </div>
-        <div style="font-size:0.93rem;color:var(--navy-800);margin-bottom:6px;">
-          <strong>Hindi:</strong> ${esc(word.hindiMeaning)} ${word.hindiDefinition ? `— <span class="small-note">${esc(word.hindiDefinition)}</span>` : ''}
-        </div>
-        ${renderLexicalDetailsHtml(word, esc)}
-        ${word.exampleSentence ? `<div class="small-note" style="font-style:italic;margin-top:6px;">Example: "${esc(word.exampleSentence)}"</div>` : ''}
+        ${expanded ? `
+          <div class="vocab-acc-body">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+              <div style="font-size:0.92rem;color:var(--navy-800);font-weight:700;">
+                Hindi: ${esc(word.hindiMeaning || '—')}
+                ${word.hindiDefinition ? `— <span class="small-note" style="font-weight:500;">${esc(word.hindiDefinition)}</span>` : ''}
+              </div>
+              <button type="button" class="btn btn-sm ${fav ? 'btn-warning' : 'btn-subtle'}" data-vocab-act="toggle_favourite" data-vocab-id="${esc(word.wordId)}">
+                ${fav ? '★ Fav' : '☆ Fav'}
+              </button>
+            </div>
+            ${word.englishMeaning ? `
+              <div style="font-size:0.9rem;color:var(--text-primary);margin-bottom:8px;">
+                <strong>English:</strong> ${esc(word.englishMeaning)}
+              </div>
+            ` : ''}
+            ${renderLexicalDetailsHtml(word, esc)}
+            ${(word.exampleSentence || word.hindiExample) ? `
+              <div class="small-note" style="font-style:italic;margin-top:8px;">
+                <strong>Example:</strong> ${esc(word.exampleSentence || '')}
+                ${word.hindiExample ? `<div style="font-style:normal;color:var(--teal-700);font-weight:600;margin-top:2px;">${esc(word.hindiExample)}</div>` : ''}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
       </article>
     `;
   }
@@ -230,6 +262,7 @@
     const words = await global.ARStorage.getAllVocabulary(chapter.id);
     let searchTerm = '';
     let filterMode = 'all';
+    const expandedIds = new Set();
 
     function draw() {
       const enrichedCount = words.filter(isWordEnriched).length;
@@ -237,12 +270,15 @@
       const visible = words.filter((w) => {
         if (filterMode === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
         if (filterMode === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
+        if (filterMode === 'pending' && isFlagged(w, 'masteredByUsers')) return false;
+        if (filterMode === 'mastered' && !isFlagged(w, 'masteredByUsers')) return false;
         if (searchTerm) {
           const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning} ${(w.meanings || []).join(' ')} ${(w.synonyms || []).join(' ')} ${(w.antonyms || []).join(' ')} ${w.ncertLine || ''}`.toLowerCase();
           if (!hay.includes(searchTerm.toLowerCase())) return false;
         }
         return true;
       });
+      const allExpanded = visible.length > 0 && visible.every((w) => expandedIds.has(w.wordId));
 
       const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
 
@@ -275,8 +311,13 @@
               <input id="vb-search" type="search" class="input" style="max-width:260px;" placeholder="Search word, synonym, meaning..." value="${esc(searchTerm)}">
               <div class="row-wrap" style="gap:6px;">
                 <button type="button" class="filter-chip ${filterMode === 'all' ? 'active' : ''}" data-vb-filter="all">All (${words.length})</button>
+                <button type="button" class="filter-chip ${filterMode === 'pending' ? 'active' : ''}" data-vb-filter="pending">Pending</button>
+                <button type="button" class="filter-chip ${filterMode === 'mastered' ? 'active' : ''}" data-vb-filter="mastered">Mastered</button>
                 <button type="button" class="filter-chip ${filterMode === 'saved' ? 'active' : ''}" data-vb-filter="saved">Saved</button>
                 <button type="button" class="filter-chip ${filterMode === 'fav' ? 'active' : ''}" data-vb-filter="fav">Favourites</button>
+                <button type="button" class="btn btn-subtle btn-sm" id="vb-expand-all" ${visible.length === 0 ? 'disabled' : ''}>
+                  ${allExpanded ? 'Collapse All' : 'Expand All'}
+                </button>
                 <button type="button" class="btn btn-secondary btn-sm" id="vb-gen-btn" ${!navigator.onLine ? 'disabled' : ''}>
                   ${navigator.onLine ? (needsUpgrade ? 'Generate / Upgrade 25+ Words (AI)' : 'Generate More Words (AI)') : 'Offline (Internet Needed for AI)'}
                 </button>
@@ -306,8 +347,9 @@
               </p>
             </div>
           ` : `
-            <div class="stack" style="gap:10px;">
-              ${visible.map((w) => renderWordCard(w, esc)).join('')}
+            <div class="small-note" style="margin-bottom:4px;">Word par tap karein poori meaning, synonyms &amp; example dekhne ke liye:</div>
+            <div class="stack" style="gap:8px;">
+              ${visible.map((w) => renderWordCard(w, esc, { expanded: expandedIds.has(w.wordId) })).join('')}
             </div>
           `}
         </div>
@@ -402,6 +444,25 @@
           await toggleWordFlag(btn.getAttribute('data-vocab-id'), btn.getAttribute('data-vocab-act'));
           draw();
         });
+      });
+
+      panel.querySelectorAll('[data-vocab-expand]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const wid = btn.getAttribute('data-vocab-expand');
+          if (!wid) return;
+          if (expandedIds.has(wid)) expandedIds.delete(wid);
+          else expandedIds.add(wid);
+          draw();
+        });
+      });
+
+      panel.querySelector('#vb-expand-all')?.addEventListener('click', () => {
+        if (allExpanded) {
+          visible.forEach((w) => expandedIds.delete(w.wordId));
+        } else {
+          visible.forEach((w) => expandedIds.add(w.wordId));
+        }
+        draw();
       });
     }
 
@@ -759,17 +820,22 @@
     const wod = pickWordOfDay(words);
     let search = '';
     let tab = 'all';
+    const expandedIds = new Set();
 
     function draw() {
       const list = words.filter((w) => {
         if (tab === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
         if (tab === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
+        if (tab === 'pending' && isFlagged(w, 'masteredByUsers')) return false;
+        if (tab === 'mastered' && !isFlagged(w, 'masteredByUsers')) return false;
         if (search) {
           const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning} ${(w.meanings || []).join(' ')} ${(w.synonyms || []).join(' ')} ${(w.antonyms || []).join(' ')} ${w.ncertLine || ''}`.toLowerCase();
           if (!hay.includes(search.toLowerCase())) return false;
         }
         return true;
       });
+      const shown = list.slice(0, 80);
+      const allExpanded = shown.length > 0 && shown.every((w) => expandedIds.has(w.wordId));
 
       container.innerHTML = `
         <div class="page-header">
@@ -798,8 +864,13 @@
             <input id="vh-search" type="search" class="input" style="max-width:280px;" placeholder="Search vocabulary..." value="${esc(search)}">
             <div class="row-wrap" style="gap:6px;">
               <button type="button" class="filter-chip ${tab === 'all' ? 'active' : ''}" data-vh-tab="all">All (${words.length})</button>
+              <button type="button" class="filter-chip ${tab === 'pending' ? 'active' : ''}" data-vh-tab="pending">Pending</button>
+              <button type="button" class="filter-chip ${tab === 'mastered' ? 'active' : ''}" data-vh-tab="mastered">Mastered</button>
               <button type="button" class="filter-chip ${tab === 'saved' ? 'active' : ''}" data-vh-tab="saved">Saved</button>
               <button type="button" class="filter-chip ${tab === 'fav' ? 'active' : ''}" data-vh-tab="fav">Favourites</button>
+              <button type="button" class="btn btn-subtle btn-sm" id="vh-expand-all" ${shown.length === 0 ? 'disabled' : ''}>
+                ${allExpanded ? 'Collapse All' : 'Expand All'}
+              </button>
             </div>
           </div>
         </div>
@@ -810,8 +881,9 @@
             <p class="small-note">Open any chapter and tap "Vocabulary Builder" to generate and save words offline.</p>
           </div>
         ` : `
-          <div class="stack" style="gap:10px;">
-            ${list.slice(0, 80).map((w) => renderWordCard(w, esc)).join('')}
+          <div class="small-note" style="margin-bottom:6px;">Kisi bhi word par tap karein meaning, Hindi definition, synonyms &amp; example dekhne ke liye:</div>
+          <div class="stack" style="gap:8px;">
+            ${shown.map((w) => renderWordCard(w, esc, { expanded: expandedIds.has(w.wordId) })).join('')}
           </div>
         `}
       `;
@@ -828,6 +900,20 @@
           await toggleWordFlag(b.getAttribute('data-vocab-id'), b.getAttribute('data-vocab-act'));
           draw();
         });
+      });
+      container.querySelectorAll('[data-vocab-expand]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const wid = b.getAttribute('data-vocab-expand');
+          if (!wid) return;
+          if (expandedIds.has(wid)) expandedIds.delete(wid);
+          else expandedIds.add(wid);
+          draw();
+        });
+      });
+      container.querySelector('#vh-expand-all')?.addEventListener('click', () => {
+        if (allExpanded) shown.forEach((w) => expandedIds.delete(w.wordId));
+        else shown.forEach((w) => expandedIds.add(w.wordId));
+        draw();
       });
       container.querySelectorAll('[data-vocab-speak]').forEach((b) => {
         b.addEventListener('click', () => {
@@ -847,6 +933,7 @@
 
   global.ARVocab = {
     pickWordOfDay,
+    pickWordsOfDay,
     openWordPopup,
     linkifyText,
     bindGlossaryTaps,
