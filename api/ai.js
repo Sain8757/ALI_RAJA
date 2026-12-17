@@ -17,6 +17,7 @@ const {
   buildTtsCacheId,
   generateTtsAudio
 } = require('../lib/gemini');
+const { isParentDocAiUnlocked } = require('../lib/examEngine');
 
 module.exports = withAuth(async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -136,12 +137,14 @@ module.exports = withAuth(async function handler(req, res) {
       });
       const st = chDoc?.value || {};
       const batchId = chapter.parentDocMeta?.docBatchId || 'parent_doc';
-      const ctDone = st.parentDocChapterTestDoneFor === batchId;
-      const dtDone = st.parentDocDailyTestDoneFor === batchId;
-      if (!(ctDone && dtDone)) {
+      const totalSets = Math.max(1, Math.ceil(parentDocCount / 100));
+      if (!isParentDocAiUnlocked(st, batchId, totalSets)) {
+        const ctDone = st.parentDocChapterTestDoneFor === batchId;
+        const doneArr = st.parentDocDailySetsBatch === batchId && Array.isArray(st.parentDocCompletedSets) ? st.parentDocCompletedSets : [];
+        const dtDone = st.parentDocDailyTestDoneFor === batchId || doneArr.length >= totalSets;
         const missingParts = [
-          !ctDone ? `Chapter Test (${parentDocCount} Qs)` : null,
-          !dtDone ? `Daily Test (${parentDocCount} Qs)` : null
+          !ctDone ? 'Chapter Test' : null,
+          !dtDone ? `Daily MCQ (${doneArr.length}/${totalSets} Sets • ${parentDocCount} Qs)` : null
         ].filter(Boolean).join(' aur ');
         return sendError(
           res,

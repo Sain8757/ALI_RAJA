@@ -142,6 +142,8 @@ module.exports = withAuth(async function handler(req, res) {
             questionIds: qIds,
             usedParentDoc: Boolean(p.usedParentDoc),
             parentDocBatchId: p.parentDocBatchId || null,
+            parentDocSetIndex: Number.isInteger(p.parentDocSetIndex) ? p.parentDocSetIndex : null,
+            parentDocAllInOne: Boolean(p.parentDocAllInOne),
             status: 'submitted',
             clientAttemptId,
             ...graded,
@@ -156,18 +158,36 @@ module.exports = withAuth(async function handler(req, res) {
               db.collection('studentProgress').findOne({ userId: user.userId, recordKey: chKey })
             ]);
             const expectedCnt = Number(chMetaDoc?.parentDocMeta?.count) || 0;
+            const totalSets = Math.max(1, Math.ceil(expectedCnt / 100));
             const batchId = p.parentDocBatchId || chMetaDoc?.parentDocMeta?.docBatchId || 'parent_doc';
-            if (expectedCnt === 0 || graded.totalQuestions >= expectedCnt) {
-              const prevVal = existingChDoc?.value || {};
-              const flagPatch = syntheticFrozen.examType === 'chapter_test'
-                ? { chapterTestDone: true, parentDocChapterTestDoneFor: batchId }
-                : { dailyMcqDone: true, parentDocDailyTestDoneFor: batchId };
-              await db.collection('studentProgress').updateOne(
-                { userId: user.userId, recordKey: chKey },
-                { $set: { userId: user.userId, recordKey: chKey, recordType: 'chapter_state', chapterId: syntheticFrozen.chapterId, value: { ...prevVal, ...flagPatch, updatedAt: Date.now() }, updatedAt: now } },
-                { upsert: true }
-              );
+            const prevVal = existingChDoc?.value || {};
+            const flagPatch = {};
+            if (syntheticFrozen.examType === 'chapter_test') {
+              flagPatch.chapterTestDone = true;
+              flagPatch.parentDocChapterTestDoneFor = batchId;
+            } else {
+              flagPatch.dailyMcqDone = true;
+              if (p.parentDocAllInOne || totalSets === 1) {
+                flagPatch.parentDocDailySetsBatch = batchId;
+                flagPatch.parentDocCompletedSets = Array.from({ length: totalSets }, (_, i) => i);
+                flagPatch.parentDocDailyTestDoneFor = batchId;
+              } else if (Number.isInteger(p.parentDocSetIndex)) {
+                const prevSets = prevVal.parentDocDailySetsBatch === batchId && Array.isArray(prevVal.parentDocCompletedSets)
+                  ? prevVal.parentDocCompletedSets
+                  : [];
+                const nextSets = [...new Set([...prevSets, p.parentDocSetIndex])].sort((a, b) => a - b);
+                flagPatch.parentDocDailySetsBatch = batchId;
+                flagPatch.parentDocCompletedSets = nextSets;
+                if (Array.from({ length: totalSets }, (_, i) => i).every((idx) => nextSets.includes(idx))) {
+                  flagPatch.parentDocDailyTestDoneFor = batchId;
+                }
+              }
             }
+            await db.collection('studentProgress').updateOne(
+              { userId: user.userId, recordKey: chKey },
+              { $set: { userId: user.userId, recordKey: chKey, recordType: 'chapter_state', chapterId: syntheticFrozen.chapterId, value: { ...prevVal, ...flagPatch, updatedAt: Date.now() }, updatedAt: now } },
+              { upsert: true }
+            );
           }
           syncedIds.push(evt.id);
         } catch (err) {

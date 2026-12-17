@@ -818,10 +818,61 @@
     };
   }
 
+  function buildBalancedParentDocSets(docQuestions, setSize = 100) {
+    const clean = (Array.isArray(docQuestions) ? docQuestions : [])
+      .filter((q) => q && q.isParentDoc && !q.disabledByParent)
+      .slice()
+      .sort((a, b) => String(a.id || '').localeCompare(String(b.id || ''), undefined, { numeric: true }));
+
+    if (clean.length === 0) return [];
+    const easy = clean.filter((q) => String(q.difficulty || '').toLowerCase() === 'easy');
+    const hard = clean.filter((q) => {
+      const d = String(q.difficulty || '').toLowerCase();
+      return d === 'hard' || d === 'difficult';
+    });
+    const mod = clean.filter((q) => {
+      const d = String(q.difficulty || '').toLowerCase();
+      return d !== 'easy' && d !== 'hard' && d !== 'difficult';
+    });
+
+    const ordered = [];
+    const buckets = [
+      { list: easy, idx: 0, weight: easy.length },
+      { list: mod, idx: 0, weight: mod.length },
+      { list: hard, idx: 0, weight: hard.length }
+    ];
+    while (ordered.length < clean.length) {
+      let best = null;
+      for (const b of buckets) {
+        if (b.idx >= b.list.length) continue;
+        const ratio = b.idx / b.weight;
+        if (!best || ratio < best.ratio) {
+          best = { bucket: b, ratio };
+        }
+      }
+      if (!best) break;
+      ordered.push(best.bucket.list[best.bucket.idx++]);
+    }
+
+    const size = Math.max(10, Number(setSize) || 100);
+    const sets = [];
+    for (let start = 0; start < ordered.length; start += size) {
+      const slice = ordered.slice(start, start + size);
+      sets.push({
+        setIndex: sets.length,
+        startNum: start + 1,
+        endNum: start + slice.length,
+        questions: slice
+      });
+    }
+    return sets;
+  }
+
   global.ARGenerator = {
     hasProceduralGenerator,
     buildChapterRotationalPool,
     selectRotationalBatch,
+    buildBalancedParentDocSets,
     shuffleOptionsForQuestion,
     shuffleArray
   };

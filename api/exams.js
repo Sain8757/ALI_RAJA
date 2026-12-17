@@ -7,6 +7,8 @@ const {
   buildChapterAutoFillQuestions,
   allocateSelectedChapterQuotas,
   selectQuestionsWithDistribution,
+  buildBalancedParentDocSets,
+  isParentDocAiUnlocked,
   gradeFrozenExam,
   newAttemptId,
   buildGeminiLockScope,
@@ -127,10 +129,25 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
         { projection: { parentDocMeta: 1 } }
       );
       const expectedDocCount = Number(chMetaDoc?.parentDocMeta?.count) || 0;
+      const totalSets = Math.max(1, Math.ceil(expectedDocCount / 100));
       const batchId = examRecord.parentDocBatchId || chMetaDoc?.parentDocMeta?.docBatchId || 'parent_doc';
-      if (expectedDocCount === 0 || graded.totalQuestions >= expectedDocCount) {
-        if (examRecord.examType === 'chapter_test') flagUpdate.parentDocChapterTestDoneFor = batchId;
-        else flagUpdate.parentDocDailyTestDoneFor = batchId;
+      if (examRecord.examType === 'chapter_test') {
+        flagUpdate.parentDocChapterTestDoneFor = batchId;
+      } else {
+        if (examRecord.parentDocAllInOne || totalSets === 1) {
+          flagUpdate.parentDocDailySetsBatch = batchId;
+          flagUpdate.parentDocCompletedSets = Array.from({ length: totalSets }, (_, i) => i);
+          flagUpdate.parentDocDailyTestDoneFor = batchId;
+        } else if (Number.isInteger(examRecord.parentDocSetIndex)) {
+          const prevSets = prevCh.parentDocDailySetsBatch === batchId && Array.isArray(prevCh.parentDocCompletedSets)
+            ? prevCh.parentDocCompletedSets
+            : [];
+          const nextSets = [...new Set([...prevSets, examRecord.parentDocSetIndex])].sort((a, b) => a - b);
+          flagUpdate.parentDocDailySetsBatch = batchId;
+          flagUpdate.parentDocCompletedSets = nextSets;
+          const allDone = Array.from({ length: totalSets }, (_, i) => i).every((idx) => nextSets.includes(idx));
+          if (allDone) flagUpdate.parentDocDailyTestDoneFor = batchId;
+        }
       }
     }
 
@@ -315,6 +332,8 @@ module.exports = withAuth(async function handler(req, res) {
     let usedGeminiPaper = Boolean(useGemini || body.usedGemini);
     let usedParentDocPaper = false;
     let parentDocBatchId = null;
+    let parentDocSetIndex = null;
+    let parentDocAllInOne = false;
     const retakeFromAttemptId = body.retakeFromAttemptId ? String(body.retakeFromAttemptId).trim() : null;
 
     if (retakeFromAttemptId) {
@@ -440,19 +459,57 @@ module.exports = withAuth(async function handler(req, res) {
         });
         const stVal = chStateDoc?.value || {};
         const docBatchId = chapter.parentDocMeta?.docBatchId || parentDocQuestions[0]?.docBatchId || 'parent_doc';
-        const isParentDocUnlocked = stVal.parentDocChapterTestDoneFor === docBatchId && stVal.parentDocDailyTestDoneFor === docBatchId;
+        const sets = buildBalancedParentDocSets(parentDocQuestions, 100);
+        const totalSets = Math.max(1, sets.length);
+        const isParentDocUnlocked = isParentDocAiUnlocked(stVal, docBatchId, totalSets);
 
         if (!isParentDocUnlocked || body.useParentDoc === true) {
-          selectedQuestions = shuffleArray(parentDocQuestions);
           usedParentDocPaper = true;
           parentDocBatchId = docBatchId;
           usedGeminiPaper = false;
           questionLimitSec = 70;
-          durationSec = selectedQuestions.length * 70;
           lockAnswerOnSelect = true;
-          title = examType === 'daily_chapter'
-            ? `Daily Parent Doc Exam (${selectedQuestions.length} Qs) — ${chapter.title}`
-            : `Parent Doc Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
+
+          if (examType === 'daily_chapter') {
+            if (body.parentDocAllInOne === true || totalSets === 1) {
+              selectedQuestions = shuffleArray(parentDocQuestions);
+              parentDocAllInOne = true;
+              title = `Daily MCQ Exam (${selectedQuestions.length} Qs) — ${chapter.title}`;
+            } else {
+              const reqSetIdx = Number(body.parentDocSetIndex);
+              const doneArr = stVal.parentDocDailySetsBatch === docBatchId && Array.isArray(stVal.parentDocCompletedSets)
+                ? stVal.parentDocCompletedSets
+                : [];
+              const firstPending = sets.find((s) => !doneArr.includes(s.setIndex))?.setIndex || 0;
+              const chosenIdx = Number.isInteger(reqSetIdx) && reqSetIdx >= 0 && reqSetIdx < sets.length ? reqSetIdx : firstPending;
+              const chosenSet = sets[chosenIdx] || sets[0];
+              selectedQuestions = shuffleArray(chosenSet.questions);
+              parentDocSetIndex = chosenSet.setIndex;
+              title = `Daily MCQ Set ${chosenSet.setIndex + 1}/${sets.length} (Q${chosenSet.startNum}–${chosenSet.endNum}) — ${chapter.title}`;
+            }
+          } else {
+            const reqDiff = String(body.difficulty || '').trim();
+            if (['Easy', 'Moderate', 'Hard'].includes(reqDiff)) {
+              const diffPool = parentDocQuestions.filter((q) => {
+                const d = q.difficulty === 'Difficult' ? 'Hard' : (q.difficulty || 'Moderate');
+                return d === reqDiff;
+              });
+              selectedQuestions = shuffleArray(diffPool.length > 0 ? diffPool : parentDocQuestions);
+              title = `Chapter Test • ${reqDiff} (${selectedQuestions.length} Qs) — ${chapter.title}`;
+            } else {
+              const desired = [25, 50, 100].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25;
+              const targetCount = Math.min(parentDocQuestions.length, desired);
+              const dist = {
+                Easy: Math.round(targetCount * 0.4),
+                Moderate: Math.round(targetCount * 0.4),
+                Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
+              };
+              selectedQuestions = selectQuestionsWithDistribution(parentDocQuestions, targetCount, dist, recentIds);
+              if (selectedQuestions.length === 0) selectedQuestions = shuffleArray(parentDocQuestions).slice(0, targetCount);
+              title = `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
+            }
+          }
+          durationSec = selectedQuestions.length * 70;
         }
       }
 
@@ -773,6 +830,8 @@ module.exports = withAuth(async function handler(req, res) {
       usedGemini: Boolean(usedGeminiPaper),
       usedParentDoc: Boolean(usedParentDocPaper),
       parentDocBatchId: parentDocBatchId || null,
+      parentDocSetIndex: Number.isInteger(parentDocSetIndex) ? parentDocSetIndex : null,
+      parentDocAllInOne: Boolean(parentDocAllInOne),
       retakeOfAttemptId: retakeFromAttemptId || null,
       assignedTestId: body.assignedTestId ? String(body.assignedTestId).trim() : null,
       startedAt: now,
@@ -833,6 +892,8 @@ module.exports = withAuth(async function handler(req, res) {
         usedGemini: Boolean(frozenExam.usedGemini),
         usedParentDoc: Boolean(frozenExam.usedParentDoc),
         parentDocBatchId: frozenExam.parentDocBatchId || null,
+        parentDocSetIndex: frozenExam.parentDocSetIndex,
+        parentDocAllInOne: Boolean(frozenExam.parentDocAllInOne),
         startedAtMs: now.getTime(),
         deadlineMs: deadlineAt.getTime(),
         questions: selectedQuestions

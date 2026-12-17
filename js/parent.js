@@ -307,7 +307,9 @@
       chapterTests,
       dailyChapterExams,
       pyqPapersList,
-      geminiLocks
+      geminiLocks,
+      aiNotesList,
+      vocabWordsList
     ] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
@@ -320,8 +322,15 @@
       global.ARStorage.getChapterTestResults(),
       global.ARStorage.getDailyChapterExamResults(),
       global.ARStorage.getPyqPapers ? global.ARStorage.getPyqPapers() : [],
-      global.ARStorage.getGeminiLocks ? global.ARStorage.getGeminiLocks() : {}
+      global.ARStorage.getGeminiLocks ? global.ARStorage.getGeminiLocks() : {},
+      global.ARStorage.getAllDownloadedAiNotes ? global.ARStorage.getAllDownloadedAiNotes() : [],
+      global.ARStorage.getAllVocabulary ? global.ARStorage.getAllVocabulary() : []
     ]);
+    const aiNotesByChapter = new Map((aiNotesList || []).map((n) => [n.chapterId, n]));
+    const vocabCountByChapter = new Map();
+    (vocabWordsList || []).forEach((w) => {
+      if (w?.chapterId) vocabCountByChapter.set(w.chapterId, (vocabCountByChapter.get(w.chapterId) || 0) + 1);
+    });
 
     const pyqYears = global.ARApp?.PYQ_YEARS || [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
     const pyqByYear = new Map((pyqPapersList || []).map((p) => [Number(p.year), p]));
@@ -412,6 +421,7 @@
     let historyFilter = 'all';
     let testsSubView = global._parentTestsSub || 'history';
     let mediaSubView = global._parentMediaSub || 'editor';
+    let docImportKind = global._parentDocImportKind || 'mcq';
     let settingsSubView = global._parentSettingsSub || 'targets';
 
     const ctx = {
@@ -1445,7 +1455,7 @@
         <div class="stack par-no-print" style="gap:14px;">
           <div class="par-subpills">
             <button type="button" class="par-subpill ${mediaSubView === 'editor' ? 'active' : ''}" data-msub="editor">${ico('video', 15)} Videos &amp; PDFs</button>
-            <button type="button" class="par-subpill ${mediaSubView === 'docimport' ? 'active' : ''}" data-msub="docimport">${ico('pyq', 15)} Doc Qs Import</button>
+            <button type="button" class="par-subpill ${mediaSubView === 'docimport' ? 'active' : ''}" data-msub="docimport">${ico('pyq', 15)} Doc / JSON Import</button>
             <button type="button" class="par-subpill ${mediaSubView === 'matrix' ? 'active' : ''}" data-msub="matrix">${ico('syllabus', 15)} Book Matrix</button>
             <button type="button" class="par-subpill ${mediaSubView === 'addq' ? 'active' : ''}" data-msub="addq">${ico('plus', 15)} Q-Bank Editor</button>
             <button type="button" class="par-subpill ${mediaSubView === 'covers' ? 'active' : ''}" data-msub="covers">${ico('check', 15)} Checklist &amp; Covers</button>
@@ -1454,9 +1464,9 @@
           ${mediaSubView === 'docimport' ? `
             <div class="stack" style="gap:14px;">
               <div class="card card-sky" style="border-radius:18px;">
-                <h2 class="section-heading" style="margin:0 0 4px;">Chapter Question Doc Importer (AI Easy / Moderate / Hard)</h2>
+                <h2 class="section-heading" style="margin:0 0 4px;">Claude JSON &amp; Doc Importer (MCQs • AI Notes • Vocabulary)</h2>
                 <p class="small-note" style="margin:0 0 12px;">
-                  Apne Chapter ke 100, 200 ya 250+ questions ki <strong>.docx / .pdf / .txt</strong> file upload karein ya neeche paste karein — AI har question ko <strong>Easy</strong>, <strong>Moderate</strong>, aur <strong>Hard</strong> me divide karke seedha Daily Test aur Chapter Test me daal dega. Jab tak Ali saare assigned questions (Chapter Test + Daily Test) nahi kar leta, AI Generate locked rahega!
+                  Claude se <strong>MCQs (100–500 Qs)</strong>, <strong>AI Notes JSON</strong>, ya <strong>Vocabulary JSON</strong> banwa kar upload/paste karein — Gemini AI par <strong>0% pressure</strong>, aur student me saare features proper work karenge!
                 </p>
 
                 <div class="form-field" style="margin-bottom:12px;">
@@ -1464,58 +1474,131 @@
                   <select id="pdoc-ch" class="select" style="background:var(--white);">
                     ${allChapterEntries.map((c) => {
                       const cnt = Number(c.parentDocMeta?.count) || questions.filter((q) => q.chapterId === c.id && q.isParentDoc && !q.disabledByParent).length;
-                      const tag = cnt > 0 ? ` • 📚 ${cnt} Doc Qs` : '';
-                      return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${tag}</option>`;
+                      const hasNotes = aiNotesByChapter.has(c.id);
+                      const vCnt = vocabCountByChapter.get(c.id) || 0;
+                      const tags = [
+                        cnt > 0 ? `${cnt} Qs` : '',
+                        hasNotes ? 'Notes ✓' : '',
+                        vCnt > 0 ? `${vCnt} Vocab` : ''
+                      ].filter(Boolean).join(' • ');
+                      return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${tags ? ` (${tags})` : ''}</option>`;
                     }).join('')}
                   </select>
                 </div>
 
                 <div id="pdoc-status-box" class="par-item-card" style="background:var(--white);margin-bottom:12px;"></div>
 
-                <div class="par-item-card" style="background:var(--white);margin-bottom:12px;border:1px solid var(--border-sky);">
-                  <div class="par-item-head">
-                    <div>
-                      <strong style="color:var(--navy-900);">&#9889; Fastest Method (0% AI Pressure): Claude JSON</strong>
-                      <div class="small-note">Claude se exact JSON banwa kar upload/paste karein — 250 Qs 1 second me bina Gemini AI ke load ho jaayenge (Answers + Explanation + Mistake Notebook ke saath)!</div>
-                    </div>
-                  </div>
-                  <div class="row-wrap" style="gap:8px;align-items:center;">
-                    <select id="pdoc-claude-count" class="select" style="max-width:130px;">
-                      <option value="100">100 Qs</option>
-                      <option value="150">150 Qs</option>
-                      <option value="200">200 Qs</option>
-                      <option value="250" selected>250 Qs</option>
-                    </select>
-                    <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-claude-prompt">&#128203; Copy Claude JSON Prompt</button>
-                  </div>
+                <div class="par-subpills" style="margin-bottom:12px;">
+                  <button type="button" class="par-subpill ${docImportKind === 'mcq' ? 'active' : ''}" data-pdoc-kind="mcq">1. MCQs (100–500 Qs)</button>
+                  <button type="button" class="par-subpill ${docImportKind === 'notes' ? 'active' : ''}" data-pdoc-kind="notes">2. AI Notes (JSON)</button>
+                  <button type="button" class="par-subpill ${docImportKind === 'vocab' ? 'active' : ''}" data-pdoc-kind="vocab">3. Vocabulary (JSON)</button>
                 </div>
 
-                <form id="pdoc-import-form" class="stack" style="gap:10px;">
-                  <div class="form-field">
-                    <label class="form-label" for="pdoc-file">Option 1: Upload File (.json Recommended, .docx, .md, .txt, .pdf — max 3 MB)</label>
-                    <input id="pdoc-file" type="file" accept=".json,.docx,.pdf,.txt,.md,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain" class="input" style="padding:8px;background:var(--white);">
-                  </div>
-                  <div class="form-field">
-                    <label class="form-label" for="pdoc-paste">Option 2: Ya JSON / Questions Text Direct Paste Karein</label>
-                    <textarea id="pdoc-paste" class="textarea" rows="5" placeholder='Claude ka JSON { "questions": [...] } ya plain questions paste karein...'></textarea>
-                  </div>
-                  <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;">
-                    <input type="checkbox" id="pdoc-replace" checked>
-                    Is chapter ke purane Parent Doc questions replace karein (uncheck karne par naye add honge)
-                  </label>
-                  <div id="pdoc-prog-wrap" class="card card-compact hidden" style="background:var(--white);gap:6px;">
-                    <div class="row-wrap" style="justify-content:space-between;align-items:center;">
-                      <span class="small-note" id="pdoc-prog-text" style="font-weight:700;color:var(--navy-900);">Preparing batches...</span>
-                      <button type="button" class="btn btn-danger btn-sm" id="pdoc-stop-btn">Stop</button>
+                ${docImportKind === 'notes' ? `
+                  <div class="par-item-card" style="background:var(--white);margin-bottom:12px;border:1px solid var(--border-sky);">
+                    <div class="par-item-head">
+                      <div>
+                        <strong style="color:var(--navy-900);">&#128221; Claude AI Notes Prompt</strong>
+                        <div class="small-note">Short notes, detailed notes, Hinglish/Hindi points, formulas, definitions, exam tips &amp; examples — 1 click me copy karein!</div>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-notes-prompt">&#128203; Copy Notes Prompt</button>
                     </div>
-                    <div class="progress-track"><div class="progress-fill" id="pdoc-prog-bar" style="width:0%;"></div></div>
                   </div>
-                  <div class="row-wrap" style="justify-content:flex-end;">
-                    <button type="submit" class="btn btn-primary" id="pdoc-run-btn" ${!navigator.onLine ? 'disabled' : ''}>
-                      AI Divide (Easy / Moderate / Hard) &amp; Save
-                    </button>
+                  <form id="pdoc-notes-form" class="stack" style="gap:10px;">
+                    <div class="form-field">
+                      <label class="form-label" for="pdoc-notes-file">Upload AI Notes JSON File (.json)</label>
+                      <input id="pdoc-notes-file" type="file" accept=".json,application/json" class="input" style="padding:8px;background:var(--white);">
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="pdoc-notes-paste">Ya Claude ka Notes JSON Direct Paste Karein</label>
+                      <textarea id="pdoc-notes-paste" class="textarea" rows="5" placeholder='{ "shortNotes": "...", "bulletPoints": [...], "easyHindiExplanation": [...] }'></textarea>
+                    </div>
+                    <div class="row-wrap" style="justify-content:flex-end;">
+                      <button type="submit" class="btn btn-primary" id="pdoc-notes-save-btn" ${!navigator.onLine ? 'disabled' : ''}>Import AI Notes JSON (0% AI Load)</button>
+                    </div>
+                  </form>
+                ` : docImportKind === 'vocab' ? `
+                  <div class="par-item-card" style="background:var(--white);margin-bottom:12px;border:1px solid var(--border-sky);">
+                    <div class="par-item-head">
+                      <div>
+                        <strong style="color:var(--navy-900);">&#128218; Claude Vocabulary Prompt</strong>
+                        <div class="small-note">4 Hindi/English meanings, 3 Synonyms, 3 Antonyms, NCERT line, Hindi definition &amp; example — Vocabulary + A–Z Dictionary sab me chalega!</div>
+                      </div>
+                    </div>
+                    <div class="row-wrap" style="gap:8px;align-items:center;">
+                      <select id="pdoc-vocab-count" class="select" style="max-width:130px;">
+                        <option value="25">25 Words</option>
+                        <option value="40" selected>40 Words</option>
+                        <option value="60">60 Words</option>
+                        <option value="100">100 Words</option>
+                      </select>
+                      <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-vocab-prompt">&#128203; Copy Vocab Prompt</button>
+                    </div>
                   </div>
-                </form>
+                  <form id="pdoc-vocab-form" class="stack" style="gap:10px;">
+                    <div class="form-field">
+                      <label class="form-label" for="pdoc-vocab-file">Upload Vocabulary JSON File (.json)</label>
+                      <input id="pdoc-vocab-file" type="file" accept=".json,application/json" class="input" style="padding:8px;background:var(--white);">
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="pdoc-vocab-paste">Ya Claude ka Vocabulary JSON Direct Paste Karein</label>
+                      <textarea id="pdoc-vocab-paste" class="textarea" rows="5" placeholder='{ "words": [ { "word": "...", "hindiMeaning": "...", "meanings": [...] } ] }'></textarea>
+                    </div>
+                    <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;">
+                      <input type="checkbox" id="pdoc-vocab-replace">
+                      Is chapter ki purani vocabulary replace karein (uncheck karne par naye words merge/add honge)
+                    </label>
+                    <div class="row-wrap" style="justify-content:flex-end;">
+                      <button type="submit" class="btn btn-primary" id="pdoc-vocab-save-btn" ${!navigator.onLine ? 'disabled' : ''}>Import Vocabulary JSON (0% AI Load)</button>
+                    </div>
+                  </form>
+                ` : `
+                  <div class="par-item-card" style="background:var(--white);margin-bottom:12px;border:1px solid var(--border-sky);">
+                    <div class="par-item-head">
+                      <div>
+                        <strong style="color:var(--navy-900);">&#9889; Fastest Method (0% AI Pressure): Claude MCQ JSON</strong>
+                        <div class="small-note">100, 130, 250 ya 500 Qs JSON me banwa kar upload/paste karein! Daily MCQ me 100-100 sets me divide hokar dikhega aur Chapter Test me Easy/Moderate/Hard classified dikhega.</div>
+                      </div>
+                    </div>
+                    <div class="row-wrap" style="gap:8px;align-items:center;">
+                      <select id="pdoc-claude-count" class="select" style="max-width:130px;">
+                        <option value="100">100 Qs</option>
+                        <option value="130">130 Qs</option>
+                        <option value="200">200 Qs</option>
+                        <option value="250" selected>250 Qs</option>
+                        <option value="500">500 Qs</option>
+                      </select>
+                      <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-claude-prompt">&#128203; Copy Claude MCQ Prompt</button>
+                    </div>
+                  </div>
+
+                  <form id="pdoc-import-form" class="stack" style="gap:10px;">
+                    <div class="form-field">
+                      <label class="form-label" for="pdoc-file">Option 1: Upload File (.json Recommended, .docx, .md, .txt, .pdf — max 3 MB)</label>
+                      <input id="pdoc-file" type="file" accept=".json,.docx,.pdf,.txt,.md,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain" class="input" style="padding:8px;background:var(--white);">
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="pdoc-paste">Option 2: Ya JSON / Questions Text Direct Paste Karein</label>
+                      <textarea id="pdoc-paste" class="textarea" rows="5" placeholder='Claude ka JSON { "questions": [...] } ya plain questions paste karein...'></textarea>
+                    </div>
+                    <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;">
+                      <input type="checkbox" id="pdoc-replace" checked>
+                      Is chapter ke purane Parent Doc questions replace karein (uncheck karne par naye add honge)
+                    </label>
+                    <div id="pdoc-prog-wrap" class="card card-compact hidden" style="background:var(--white);gap:6px;">
+                      <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+                        <span class="small-note" id="pdoc-prog-text" style="font-weight:700;color:var(--navy-900);">Preparing batches...</span>
+                        <button type="button" class="btn btn-danger btn-sm" id="pdoc-stop-btn">Stop</button>
+                      </div>
+                      <div class="progress-track"><div class="progress-fill" id="pdoc-prog-bar" style="width:0%;"></div></div>
+                    </div>
+                    <div class="row-wrap" style="justify-content:flex-end;">
+                      <button type="submit" class="btn btn-primary" id="pdoc-run-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                        Import &amp; Divide (Easy / Moderate / Hard)
+                      </button>
+                    </div>
+                  </form>
+                `}
               </div>
             </div>
           ` : mediaSubView === 'editor' ? `
@@ -2493,6 +2576,29 @@
       const pdocStatusBox = panel.querySelector('#pdoc-status-box');
       let pdocCancelled = false;
 
+      panel.querySelectorAll('[data-pdoc-kind]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          docImportKind = btn.getAttribute('data-pdoc-kind') || 'mcq';
+          global._parentDocImportKind = docImportKind;
+          renderMediaTab(panel);
+        });
+      });
+
+      async function copyPromptWithFallback(promptText, fallbackBoxSelector, successToast) {
+        try {
+          await navigator.clipboard.writeText(promptText);
+          global.ARApp.showToast(successToast, 'success');
+        } catch (_err) {
+          const box = fallbackBoxSelector ? panel.querySelector(fallbackBoxSelector) : null;
+          if (box) {
+            box.value = promptText;
+            box.focus();
+            box.select();
+          }
+          global.ARApp.showToast('Prompt box me aa gaya — Copy kar lein!', 'info');
+        }
+      }
+
       function syncDocImportStatus(chId) {
         if (!pdocStatusBox || !chId) return;
         global._parentMediaChapterId = chId;
@@ -2515,38 +2621,40 @@
           hard = Number(ch.parentDocMeta.hard) || 0;
         }
         const batchId = ch?.parentDocMeta?.docBatchId || docQs[0]?.docBatchId || 'parent_doc';
+        const totalSets = count > 0 ? Math.max(1, Math.ceil(count / 100)) : 0;
         const st = chapterStates[chId] || {};
+        const doneArr = st.parentDocDailySetsBatch === batchId && Array.isArray(st.parentDocCompletedSets) ? st.parentDocCompletedSets : [];
         const ctDone = count > 0 && st.parentDocChapterTestDoneFor === batchId;
-        const dtDone = count > 0 && st.parentDocDailyTestDoneFor === batchId;
+        const dtDone = count > 0 && (
+          st.parentDocDailyTestDoneFor === batchId ||
+          (totalSets > 0 && Array.from({ length: totalSets }, (_, i) => i).every((idx) => doneArr.includes(idx)))
+        );
         const unlocked = count === 0 || (ctDone && dtDone);
-
-        if (count === 0) {
-          pdocStatusBox.innerHTML = `
-            <div class="par-item-head">
-              <strong>Is chapter me koi Parent Doc Question assign nahi hai</strong>
-              <span class="badge badge-success">AI Generate Open ✓</span>
-            </div>
-            <div class="small-note">Ali abhi khud bhi NCERT PDF se AI MCQs generate kar sakta hai. Jab aap Doc upload karenge tab pehle poore assigned questions complete karne honge.</div>
-          `;
-          return;
-        }
+        const hasNotes = aiNotesByChapter.has(chId);
+        const vocabCnt = vocabCountByChapter.get(chId) || 0;
 
         pdocStatusBox.innerHTML = `
           <div class="par-item-head">
-            <strong>Assigned Parent Doc: ${count} Questions</strong>
-            <span class="badge ${unlocked ? 'badge-success' : 'badge-warning'}">${unlocked ? 'AI Unlocked ✓' : 'AI Generate Locked 🔒'}</span>
+            <strong>${count > 0 ? `Assigned MCQs: ${count} Qs (${totalSets} Daily Set${totalSets > 1 ? 's' : ''})` : 'No Parent Doc MCQs Yet'}</strong>
+            <span class="badge ${unlocked ? 'badge-success' : 'badge-warning'}">${count === 0 ? 'AI Generate Open ✓' : (unlocked ? 'AI Unlocked ✓' : 'AI Generate Locked 🔒')}</span>
           </div>
           <div class="par-item-metrics">
-            <span class="par-metric-chip is-right">Easy: ${easy}</span>
-            <span class="par-metric-chip">Moderate: ${moderate}</span>
-            <span class="par-metric-chip is-warn">Hard: ${hard}</span>
-            <span class="par-metric-chip ${ctDone ? 'is-right' : 'is-warn'}">Chapter Test: ${ctDone ? 'Done ✓' : 'Pending'}</span>
-            <span class="par-metric-chip ${dtDone ? 'is-right' : 'is-warn'}">Daily Test: ${dtDone ? 'Done ✓' : 'Pending'}</span>
+            ${count > 0 ? `
+              <span class="par-metric-chip is-right">Easy: ${easy}</span>
+              <span class="par-metric-chip">Moderate: ${moderate}</span>
+              <span class="par-metric-chip is-warn">Hard: ${hard}</span>
+              <span class="par-metric-chip ${ctDone ? 'is-right' : 'is-warn'}">Chapter Test: ${ctDone ? 'Done ✓' : 'Pending'}</span>
+              <span class="par-metric-chip ${dtDone ? 'is-right' : 'is-warn'}">Daily Sets: ${dtDone ? totalSets : doneArr.length}/${totalSets}</span>
+            ` : ''}
+            <span class="par-metric-chip ${hasNotes ? 'is-right' : ''}">AI Notes: ${hasNotes ? 'Ready ✓' : 'None'}</span>
+            <span class="par-metric-chip ${vocabCnt >= 25 ? 'is-right' : ''}">Vocabulary: ${vocabCnt} Words</span>
           </div>
           <div class="row-wrap" style="gap:6px;margin-top:4px;">
-            <button type="button" class="btn btn-secondary btn-sm" id="pdoc-view-bank">View / Edit Questions</button>
-            ${!unlocked ? `<button type="button" class="btn btn-subtle btn-sm" id="pdoc-unlock-ai" ${!navigator.onLine ? 'disabled' : ''}>Unlock AI Early</button>` : ''}
-            <button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-doc" ${!navigator.onLine ? 'disabled' : ''}>Clear All Doc Qs</button>
+            ${count > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="pdoc-view-bank">View / Edit MCQs</button>` : ''}
+            ${count > 0 && !unlocked ? `<button type="button" class="btn btn-subtle btn-sm" id="pdoc-unlock-ai" ${!navigator.onLine ? 'disabled' : ''}>Unlock AI Early</button>` : ''}
+            ${count > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-doc" ${!navigator.onLine ? 'disabled' : ''}>Clear MCQs</button>` : ''}
+            ${hasNotes ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-notes" ${!navigator.onLine ? 'disabled' : ''}>Clear Notes</button>` : ''}
+            ${vocabCnt > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-vocab" ${!navigator.onLine ? 'disabled' : ''}>Clear Vocab</button>` : ''}
           </div>
         `;
 
@@ -2579,6 +2687,28 @@
             global.ARApp.showToast(err.message || 'Could not clear Doc questions.', 'danger');
           }
         });
+
+        pdocStatusBox.querySelector('#pdoc-clear-notes')?.addEventListener('click', async () => {
+          try {
+            await global.ARApi.parentAction('clear_chapter_ai_notes', { chapterId: chId });
+            await global.ARStorage.hydrateFromServer();
+            global.ARApp.showToast('Chapter AI Notes cleared.', 'success');
+            renderParentDashboard(container);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not clear AI Notes.', 'danger');
+          }
+        });
+
+        pdocStatusBox.querySelector('#pdoc-clear-vocab')?.addEventListener('click', async () => {
+          try {
+            const res = await global.ARApi.parentAction('clear_chapter_vocab', { chapterId: chId });
+            await global.ARStorage.hydrateFromServer();
+            global.ARApp.showToast(`Cleared ${res.deletedCount || 0} vocabulary word(s).`, 'success');
+            renderParentDashboard(container);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not clear vocabulary.', 'danger');
+          }
+        });
       }
 
       if (pdocChSel) {
@@ -2588,6 +2718,136 @@
 
       panel.querySelector('#pdoc-stop-btn')?.addEventListener('click', () => {
         pdocCancelled = true;
+      });
+
+      panel.querySelector('#pdoc-copy-notes-prompt')?.addEventListener('click', () => {
+        const chId = pdocChSel?.value;
+        const ch = chapterMap.get(chId);
+        const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        const promptText = [
+          `Create complete, exam-ready Class 8 NCERT / JMI Class 9 Entrance Study Notes JSON for:`,
+          `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
+          `Chapter: ${ch?.title || 'Selected Chapter'}`,
+          `Return ONLY valid JSON with EXACT keys:`,
+          `{`,
+          `  "shortNotes": "4-6 sentence crisp summary",`,
+          `  "detailedNotes": ["Detailed paragraph 1", "Detailed paragraph 2", "Detailed paragraph 3"],`,
+          `  "bulletPoints": ["Point 1", "Point 2", "... (8 to 12 crisp points)"],`,
+          `  "easyHindiExplanation": ["सरल हिंदी बिंदु 1 (with English terms in brackets)", "... (5 to 8 clear Devanagari Hindi points)"],`,
+          `  "importantDefinitions": [{"term": "...", "definition": "..."}],`,
+          `  "importantConcepts": ["Concept 1", "Concept 2", "..."],`,
+          `  "examples": [{"title": "...", "problem": "...", "solution": "..."}],`,
+          `  "formulas": [{"name": "...", "formula": "...", "explanation": "..."}],`,
+          `  "examOrientedPoints": ["High-yield JMI entrance tip 1", "..."],`,
+          `  "lastMinuteRevision": ["Quick 1-line recall point 1", "..."],`,
+          `  "glossaryWords": [`,
+          `    {`,
+          `      "word": "Key term",`,
+          `      "pronunciation": "phonetic",`,
+          `      "englishMeaning": "Clear English definition",`,
+          `      "hindiMeaning": "सरल हिंदी शब्द",`,
+          `      "hindiDefinition": "आसान हिंदी परिभाषा",`,
+          `      "hindiMeanings": ["अर्थ 1", "अर्थ 2", "अर्थ 3", "अर्थ 4"],`,
+          `      "meanings": ["1. Core meaning", "2. Everyday sense", "3. NCERT context", "4. Bilingual meaning"],`,
+          `      "synonyms": ["syn1", "syn2", "syn3"],`,
+          `      "antonyms": ["ant1", "ant2", "ant3"],`,
+          `      "ncertLine": "NCERT textbook sentence using this term",`,
+          `      "exampleSentence": "Short Class 8 example sentence",`,
+          `      "hindiExample": "आसान हिंदी उदाहरण वाक्य"`,
+          `    }`,
+          `  ]`,
+          `}`,
+          `Include 10-12 key glossaryWords inside glossaryWords. Return ONLY valid JSON.`
+        ].join('\n');
+        copyPromptWithFallback(promptText, '#pdoc-notes-paste', 'Claude AI Notes JSON Prompt copied!');
+      });
+
+      panel.querySelector('#pdoc-copy-vocab-prompt')?.addEventListener('click', () => {
+        const chId = pdocChSel?.value;
+        const ch = chapterMap.get(chId);
+        const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        const vCnt = Number(panel.querySelector('#pdoc-vocab-count')?.value || 40);
+        const promptText = [
+          `Generate EXACTLY ${vCnt} important chapter vocabulary / terminology entries for Class 8 NCERT / JMI Class 9 Entrance:`,
+          `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
+          `Chapter: ${ch?.title || 'Selected Chapter'}`,
+          `Return ONLY valid JSON with EXACT keys:`,
+          `{`,
+          `  "words": [`,
+          `    {`,
+          `      "word": "Chapter keyword or difficult English word",`,
+          `      "pronunciation": "phonetic guide e.g. reh-shuh-nuhl",`,
+          `      "englishMeaning": "Clear Class 8 English definition",`,
+          `      "hindiMeaning": "सरल हिंदी शब्द/अर्थ",`,
+          `      "hindiDefinition": "आसान हिंदी में 1 वाक्य की परिभाषा",`,
+          `      "hindiMeanings": ["1. पहला हिंदी अर्थ", "2. दूसरा आसान हिंदी अर्थ", "3. परीक्षा से जुड़ा हिंदी अर्थ", "4. दैनिक बोलचाल का हिंदी अर्थ"],`,
+          `      "meanings": ["1. Core NCERT meaning", "2. Simple everyday meaning", "3. Contextual meaning", "4. Bilingual easy meaning"],`,
+          `      "synonyms": ["syn1", "syn2", "syn3"],`,
+          `      "antonyms": ["ant1", "ant2", "ant3"],`,
+          `      "ncertLine": "Faithful Class 8 NCERT sentence showing how this word is used",`,
+          `      "exampleSentence": "Short educational English example sentence",`,
+          `      "hindiExample": "सरल हिंदी उदाहरण वाक्य"`,
+          `    }`,
+          `  ]`,
+          `}`,
+          `Rules: Every word MUST have 4 meanings, 4 hindiMeanings, 3 synonyms, 3 antonyms, ncertLine, and examples. Return ONLY valid JSON.`
+        ].join('\n');
+        copyPromptWithFallback(promptText, '#pdoc-vocab-paste', `Claude ${vCnt}-Word Vocab JSON Prompt copied!`);
+      });
+
+      panel.querySelector('#pdoc-notes-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const chId = pdocChSel?.value;
+        if (!chId) return;
+        const file = panel.querySelector('#pdoc-notes-file')?.files?.[0] || null;
+        const pasted = panel.querySelector('#pdoc-notes-paste')?.value.trim() || '';
+        if (!file && pasted.length < 15) {
+          global.ARApp.showToast('Pehle AI Notes .json file chunein ya paste karein.', 'warning');
+          return;
+        }
+        const btn = panel.querySelector('#pdoc-notes-save-btn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving Notes JSON...'; }
+        try {
+          const rawJson = file ? await file.text() : pasted;
+          const res = await global.ARApi.parentAction('import_notes_json', { chapterId: chId, rawJson });
+          await global.ARStorage.hydrateFromServer();
+          global.ARApp.showToast(
+            `AI Notes imported!${res.savedGlossaryCount ? ` (+${res.savedGlossaryCount} glossary words)` : ''}`,
+            'success'
+          );
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Invalid AI Notes JSON.', 'danger');
+          if (btn) { btn.disabled = !navigator.onLine; btn.textContent = 'Import AI Notes JSON (0% AI Load)'; }
+        }
+      });
+
+      panel.querySelector('#pdoc-vocab-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const chId = pdocChSel?.value;
+        if (!chId) return;
+        const file = panel.querySelector('#pdoc-vocab-file')?.files?.[0] || null;
+        const pasted = panel.querySelector('#pdoc-vocab-paste')?.value.trim() || '';
+        const replaceExisting = Boolean(panel.querySelector('#pdoc-vocab-replace')?.checked);
+        if (!file && pasted.length < 15) {
+          global.ARApp.showToast('Pehle Vocabulary .json file chunein ya paste karein.', 'warning');
+          return;
+        }
+        const btn = panel.querySelector('#pdoc-vocab-save-btn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving Vocab JSON...'; }
+        try {
+          const rawJson = file ? await file.text() : pasted;
+          const res = await global.ARApi.parentAction('import_vocab_json', { chapterId: chId, rawJson, replaceExisting });
+          await global.ARStorage.hydrateFromServer();
+          global.ARApp.showToast(
+            `Saved ${res.savedCount || 0} words! (Chapter Total: ${res.totalChapterVocab || res.savedCount})`,
+            'success'
+          );
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Invalid Vocabulary JSON.', 'danger');
+          if (btn) { btn.disabled = !navigator.onLine; btn.textContent = 'Import Vocabulary JSON (0% AI Load)'; }
+        }
       });
 
       panel.querySelector('#pdoc-copy-claude-prompt')?.addEventListener('click', async () => {
@@ -2618,19 +2878,7 @@
           `}`,
           `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Include NCERT conceptual, formula, and JMI entrance twist questions.`
         ].join('\n');
-
-        try {
-          await navigator.clipboard.writeText(promptText);
-          global.ARApp.showToast(`Claude ${qCnt}-Q JSON Prompt copied! Ab Claude me paste karein.`, 'success');
-        } catch (_err) {
-          const box = panel.querySelector('#pdoc-paste');
-          if (box) {
-            box.value = promptText;
-            box.focus();
-            box.select();
-          }
-          global.ARApp.showToast('Prompt box me aa gaya — Copy kar lein!', 'info');
-        }
+        copyPromptWithFallback(promptText, '#pdoc-paste', `Claude ${qCnt}-Q MCQ JSON Prompt copied! Ab Claude me paste karein.`);
       });
 
       panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {

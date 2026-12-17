@@ -284,10 +284,10 @@
 
       panel.innerHTML = `
         <div class="stack">
-          ${!hasNcertPdf ? `
+          ${!hasNcertPdf && words.length === 0 ? `
             <div class="notice-banner is-warning">
               <div>
-                <strong>NCERT Book PDF Upload Nahi Hai:</strong> Is chapter ki Vocabulary generate karne ke liye pehle Parent Portal se NCERT Book PDF upload karein.
+                <strong>NCERT Book PDF Upload Nahi Hai:</strong> Is chapter ki Vocabulary generate karne ke liye pehle Parent Portal se NCERT Book PDF (ya Claude JSON Vocab) upload karein.
               </div>
             </div>
           ` : ''}

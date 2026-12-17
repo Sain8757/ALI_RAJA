@@ -682,7 +682,8 @@ async function run() {
 
   console.log('7c. Verifying Parent Doc parser (.docx ZIP XML, 250-Q batch splitting & .json zero-AI import)...');
   const zlib = require('zlib');
-  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions } = require('../lib/docParser');
+  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson } = require('../lib/docParser');
+  const { buildBalancedParentDocSets, isParentDocAiUnlocked } = require('../lib/examEngine');
 
   const sampleXml = '<w:document><w:body><w:p><w:r><w:t>1. What is 2 + 2?</w:t></w:r></w:p><w:p><w:r><w:t>A) 3 B) 4 C) 5 D) 6</w:t></w:r></w:p></w:body></w:document>';
   const fnameBuf = Buffer.from('word/document.xml', 'utf8');
@@ -766,6 +767,49 @@ async function run() {
   assert.strictEqual(parsedJsonOut.validDocs[2].isParentDoc, true);
   assert.strictEqual(parsedJsonOut.validDocs[2].isAIGenerated, false);
   assert.strictEqual(parsedJsonOut.validDocs[1].explanation, '15 x 15 = 225.');
+
+  const fake500 = Array.from({ length: 500 }, (_, i) => ({
+    id: `docq_m_${i}`,
+    isParentDoc: true,
+    difficulty: i < 200 ? 'Easy' : (i < 400 ? 'Moderate' : 'Hard')
+  }));
+  const balancedSets = buildBalancedParentDocSets(fake500, 100);
+  assert.strictEqual(balancedSets.length, 5);
+  assert.strictEqual(balancedSets[0].questions.length, 100);
+  assert.strictEqual(balancedSets[4].startNum, 401);
+  assert.strictEqual(balancedSets[4].endNum, 500);
+  assert.strictEqual(isParentDocAiUnlocked({ parentDocChapterTestDoneFor: 'b1', parentDocDailySetsBatch: 'b1', parentDocCompletedSets: [0, 1, 2, 3] }, 'b1', 5), false);
+  assert.strictEqual(isParentDocAiUnlocked({ parentDocChapterTestDoneFor: 'b1', parentDocDailySetsBatch: 'b1', parentDocCompletedSets: [0, 1, 2, 3, 4] }, 'b1', 5), true);
+
+  const notesParsed = parseParentAiNotesJson(JSON.stringify({
+    shortNotes: 'Overview of rational numbers.',
+    bulletPoints: ['Closure holds under addition'],
+    easyHindiExplanation: ['परिमेय संख्या p/q रूप में होती है'],
+    glossaryWords: [{ word: 'Rational', englishMeaning: 'Ratio', hindiMeaning: 'परिमेय', meanings: ['1', '2', '3', '4'], synonyms: ['a', 'b', 'c'], antonyms: ['x', 'y', 'z'], ncertLine: 'NCERT' }]
+  }), { chapterId: 'math-old-01', subjectId: 'math-old', userId: 'parent' });
+  assert.strictEqual(notesParsed.notesDoc.id, 'ainotes_math-old-01');
+  assert.strictEqual(notesParsed.notesDoc.content.bulletPoints.length, 1);
+  assert.strictEqual(notesParsed.glossaryWords.length, 1);
+
+  const vocabParsed = parseParentVocabJson(JSON.stringify({
+    words: [{
+      word: 'Commutative',
+      pronunciation: 'kuh-myoo-tuh-tiv',
+      englishMeaning: 'Order does not change result',
+      hindiMeaning: 'क्रमविनिमेय',
+      hindiDefinition: 'संख्याओं का क्रम बदलने पर उत्तर नहीं बदलता',
+      hindiMeanings: ['अर्थ 1', 'अर्थ 2', 'अर्थ 3', 'अर्थ 4'],
+      meanings: ['1. Order swap', '2. Everyday', '3. Math law', '4. Bilingual'],
+      synonyms: ['interchangeable', 'reversible', 'equivalent'],
+      antonyms: ['non-commutative', 'ordered', 'fixed'],
+      ncertLine: 'Addition is commutative for rational numbers.',
+      exampleSentence: 'a + b = b + a',
+      hindiExample: '2 + 3 = 3 + 2 यही क्रमविनिमेय नियम है।'
+    }]
+  }), { chapterId: 'math-old-01', subjectId: 'math-old' });
+  assert.strictEqual(vocabParsed.length, 1);
+  assert.strictEqual(vocabParsed[0].hindiMeanings.length, 4);
+  assert.strictEqual(vocabParsed[0].isParentImported, true);
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

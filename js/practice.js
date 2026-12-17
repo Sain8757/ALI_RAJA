@@ -959,10 +959,10 @@
 
     panel.innerHTML = `
       <div class="stack">
-        ${!hasNcertPdf ? `
+        ${!hasNcertPdf && !c ? `
           <div class="notice-banner is-warning">
             <div>
-              <strong>NCERT Book PDF Upload Nahi Hai:</strong> AI Notes generate karne ke liye pehle Parent Portal se is chapter ka NCERT Book PDF upload karein.
+              <strong>NCERT Book PDF Upload Nahi Hai:</strong> AI Notes generate karne ke liye pehle Parent Portal se is chapter ka NCERT Book PDF (ya Claude JSON Notes) upload karein.
             </div>
           </div>
         ` : ''}
@@ -1342,14 +1342,32 @@
       hardCount = Number(meta.hard) || 0;
     }
     const batchId = meta?.docBatchId || docQs[0]?.docBatchId || 'parent_doc';
+    const sets = docQs.length > 0 && global.ARGenerator?.buildBalancedParentDocSets
+      ? global.ARGenerator.buildBalancedParentDocSets(docQs, 100)
+      : (docCount > 0 ? Array.from({ length: Math.max(1, Math.ceil(docCount / 100)) }, (_, i) => ({
+          setIndex: i,
+          startNum: i * 100 + 1,
+          endNum: Math.min(docCount, (i + 1) * 100),
+          questions: []
+        })) : []);
+    const totalSets = sets.length;
+    const completedSetsArr = chState?.parentDocDailySetsBatch === batchId && Array.isArray(chState?.parentDocCompletedSets)
+      ? chState.parentDocCompletedSets
+      : [];
     const ctDone = docCount > 0 && chState?.parentDocChapterTestDoneFor === batchId;
-    const dtDone = docCount > 0 && chState?.parentDocDailyTestDoneFor === batchId;
+    const dtDone = docCount > 0 && (
+      chState?.parentDocDailyTestDoneFor === batchId ||
+      (totalSets > 0 && Array.from({ length: totalSets }, (_, i) => i).every((idx) => completedSetsArr.includes(idx)))
+    );
     return {
       docCount,
       easyCount,
       moderateCount,
       hardCount,
       batchId,
+      sets,
+      totalSets,
+      completedSets: completedSetsArr,
       ctDone,
       dtDone,
       isLockedByDoc: docCount > 0 && !(ctDone && dtDone)
@@ -1364,7 +1382,8 @@
     const isDailyLocked = !docInfo.isLockedByDoc && Boolean(dailyLock?.locked && Array.isArray(dailyLock.questionIds) && dailyLock.questionIds.length > 0);
     const practiceLock = geminiLocks[`chapter_practice:${chapter.id}`];
     const isPracticeLocked = !docInfo.isLockedByDoc && Boolean(practiceLock?.locked && Array.isArray(practiceLock.questionIds) && practiceLock.questionIds.length > 0);
-    const testDurationText = global.ARTimer.formatHumanDuration((docInfo.docCount > 0 && docInfo.isLockedByDoc ? docInfo.docCount : 100) * 70);
+    const firstPendingSet = docInfo.sets.find((s) => !docInfo.completedSets.includes(s.setIndex)) || docInfo.sets[0];
+    const doneSetCount = docInfo.sets.filter((s) => docInfo.completedSets.includes(s.setIndex) || docInfo.dtDone).length;
 
     panel.innerHTML = `
       <div class="stack">
@@ -1372,13 +1391,13 @@
           <div class="notice-banner ${docInfo.isLockedByDoc ? 'is-warning' : 'is-success'}">
             <div>
               <strong>${docInfo.isLockedByDoc ? '&#128274; Parent Doc Assignment Active' : '&#9989; Parent Doc Complete — AI Unlocked!'}:</strong>
-              Parent ne is chapter ke <strong>${docInfo.docCount} Questions</strong> upload kiye hain
+              Parent ne is chapter me <strong>${docInfo.docCount} Questions</strong> upload kiye hain
               (Easy: <strong>${docInfo.easyCount}</strong> • Moderate: <strong>${docInfo.moderateCount}</strong> • Hard: <strong>${docInfo.hardCount}</strong>).
               <div class="row-wrap" style="gap:6px;margin-top:6px;">
-                <span class="badge ${docInfo.ctDone ? 'badge-success' : 'badge-warning'}">1. Chapter Test (${docInfo.docCount} Qs): ${docInfo.ctDone ? 'Done ✓' : 'Pending'}</span>
-                <span class="badge ${docInfo.dtDone ? 'badge-success' : 'badge-warning'}">2. Daily Test (${docInfo.docCount} Qs): ${docInfo.dtDone ? 'Done ✓' : 'Pending'}</span>
+                <span class="badge ${docInfo.ctDone ? 'badge-success' : 'badge-warning'}">1. Chapter Test: ${docInfo.ctDone ? 'Done ✓' : 'Pending'}</span>
+                <span class="badge ${docInfo.dtDone ? 'badge-success' : 'badge-warning'}">2. Daily MCQ Sets: ${doneSetCount}/${docInfo.totalSets} (${docInfo.docCount} Qs)</span>
               </div>
-              ${docInfo.isLockedByDoc ? `<div class="small-note" style="margin-top:4px;">Jab tak dono (${docInfo.docCount}-Q Chapter Test + ${docInfo.docCount}-Q Daily Test) complete nahi hote, <strong>AI Question Generate</strong> locked rahega.</div>` : ''}
+              ${docInfo.isLockedByDoc ? `<div class="small-note" style="margin-top:4px;">Jab tak saare <strong>${docInfo.docCount} Questions (${docInfo.totalSets} Sets) + Chapter Test</strong> complete nahi hote, <strong>AI Question Generate</strong> locked rahega.</div>` : ''}
             </div>
           </div>
         ` : (!hasNcertPdf ? `
@@ -1411,20 +1430,29 @@
         <div class="card card-navy">
           <div class="row-wrap" style="justify-content:space-between;">
             <div>
-              <span class="badge badge-sky">${docInfo.isLockedByDoc ? `${docInfo.docCount} Qs • ${testDurationText} • Parent Doc` : '100 Qs • 116m 40s (70s/Q) • NCERT PDF Based'}</span>
-              <h2 style="margin:8px 0 4px;">${docInfo.isLockedByDoc ? `Parent Doc Daily Exam (${docInfo.docCount} Qs)` : 'Daily Chapter MCQ Examination'}</h2>
+              <span class="badge badge-sky">${docInfo.docCount > 0 && docInfo.isLockedByDoc ? `${docInfo.docCount} Qs • ${docInfo.totalSets} Balanced Set${docInfo.totalSets > 1 ? 's' : ''} (100 Qs/Set)` : '100 Qs • 116m 40s (70s/Q) • NCERT PDF Based'}</span>
+              <h2 style="margin:8px 0 4px;">${docInfo.isLockedByDoc ? `Daily MCQ Exam (${docInfo.docCount} Parent Questions)` : 'Daily Chapter MCQ Examination'}</h2>
               <p style="margin:0;color:var(--sky-100);font-size:0.92rem;">
                 ${docInfo.isLockedByDoc
-                  ? `AI Classified Distribution: <strong>${docInfo.easyCount} Easy • ${docInfo.moderateCount} Moderate • ${docInfo.hardCount} Hard</strong>. 70 seconds per question!`
+                  ? (docInfo.totalSets > 1
+                    ? `Bina sir bhari hue aaram se <strong>100-100 question sets</strong> me complete karein — ya ek saath poore ${docInfo.docCount} Qs dein.`
+                    : `AI Classified: <strong>${docInfo.easyCount} Easy • ${docInfo.moderateCount} Moderate • ${docInfo.hardCount} Hard</strong>. 70 seconds per question!`)
                   : 'Distribution: <strong>40 Easy • 40 Moderate • 20 Hard</strong> from uploaded NCERT PDF. 70 seconds per question &amp; option locks once selected!'}
               </p>
             </div>
             <div class="row-wrap" style="gap:8px;">
-              ${docInfo.docCount > 0 ? `
-                <button type="button" class="btn btn-sky" id="dc-parent-doc-btn">
-                  ${docInfo.dtDone ? `Retake ${docInfo.docCount}-Q Parent Doc Exam` : `Start ${docInfo.docCount}-Q Parent Doc Daily Exam`} &rarr;
+              ${docInfo.docCount > 0 ? (docInfo.totalSets > 1 ? `
+                <button type="button" class="btn btn-sky" data-dc-doc-set="${firstPendingSet ? firstPendingSet.setIndex : 0}">
+                  Start Set ${(firstPendingSet ? firstPendingSet.setIndex : 0) + 1} (${firstPendingSet ? (firstPendingSet.questions.length || (firstPendingSet.endNum - firstPendingSet.startNum + 1)) : 100} Qs) &rarr;
                 </button>
-              ` : ''}
+                <button type="button" class="btn btn-secondary" id="dc-parent-all-btn">
+                  Start All ${docInfo.docCount} Qs Together
+                </button>
+              ` : `
+                <button type="button" class="btn btn-sky" id="dc-parent-all-btn">
+                  ${docInfo.dtDone ? `Retake ${docInfo.docCount}-Q Daily Exam` : `Start ${docInfo.docCount}-Q Daily Exam`} &rarr;
+                </button>
+              `) : ''}
               ${!docInfo.isLockedByDoc ? `
                 <button type="button" class="btn ${docInfo.docCount > 0 ? 'btn-secondary' : 'btn-sky'}" id="dc-start-btn" ${(strictBlocked && !isDailyLocked) || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>
                   ${isDailyLocked ? `Retake Locked ${dailyLock.totalQuestions}-Q Paper &rarr;` : 'Start 100-Q AI Daily Exam'}
@@ -1440,13 +1468,43 @@
           ` : `
             <p class="small-note" style="margin:10px 0 0;color:var(--sky-200);">
               ${docInfo.isLockedByDoc
-                ? `Parent Doc Mode: Poore ${docInfo.docCount} assigned questions complete karein (Chapter Test + Daily Test) — tabhi AI generate khulega.`
+                ? `Parent Doc Mode: Poore ${docInfo.docCount} questions (${docInfo.totalSets} sets) + Chapter Test complete karte hi AI Generate unlock ho jaayega.`
                 : (isDailyLocked
                   ? 'Locked Paper Mode: Reuses your exact generated questions with 0 extra Gemini calls until 100% is achieved.'
                   : 'Offline Mode: Uses locally cached questions &amp; procedural variants without requiring internet.')}
             </p>
           `}
         </div>
+
+        ${docInfo.docCount > 0 && docInfo.totalSets > 1 ? `
+          <div class="card">
+            <h3 class="section-heading" style="margin-bottom:4px;">100-Question Divided Sets (${doneSetCount}/${docInfo.totalSets} Complete)</h3>
+            <p class="small-note" style="margin-top:0;">Har set me Easy, Moderate aur Hard balanced hain. Sabhi sets pure karne par AI Generate unlock hoga.</p>
+            <div class="grid-2" style="gap:10px;">
+              ${docInfo.sets.map((s) => {
+                const isSetDone = docInfo.dtDone || docInfo.completedSets.includes(s.setIndex);
+                const sCnt = s.questions.length || (s.endNum - s.startNum + 1);
+                const sEasy = s.questions.filter((q) => String(q.difficulty || '').toLowerCase() === 'easy').length;
+                const sHard = s.questions.filter((q) => ['hard', 'difficult'].includes(String(q.difficulty || '').toLowerCase())).length;
+                const sMod = Math.max(0, sCnt - sEasy - sHard);
+                return `
+                  <div class="card card-compact ${isSetDone ? '' : 'card-sky'}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <div class="row-wrap" style="gap:6px;align-items:center;">
+                        <strong style="color:var(--navy-900);">Set ${s.setIndex + 1} (${sCnt} Qs)</strong>
+                        <span class="badge ${isSetDone ? 'badge-success' : 'badge-warning'}">${isSetDone ? 'Done ✓' : 'Pending'}</span>
+                      </div>
+                      <div class="small-note" style="margin-top:2px;">Q${s.startNum}–${s.endNum}${s.questions.length ? ` • Easy ${sEasy} • Mod ${sMod} • Hard ${sHard}` : ''}</div>
+                    </div>
+                    <button type="button" class="btn ${isSetDone ? 'btn-secondary' : 'btn-primary'} btn-sm" data-dc-doc-set="${s.setIndex}">
+                      ${isSetDone ? 'Retake' : `Start Set ${s.setIndex + 1} →`}
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         <div class="card">
           <h3 class="section-heading">Quick Untimed Practice (20 Qs / Batch)</h3>
@@ -1465,7 +1523,7 @@
             <button type="button" class="btn btn-secondary btn-sm" data-cp-diff="Hard">Hard</button>
             <button type="button" class="btn ${docInfo.isLockedByDoc || isPracticeLocked ? 'btn-warning' : 'btn-sky'} btn-sm" id="cp-gen-ai-mcqs" ${docInfo.isLockedByDoc || (!isPracticeLocked && !navigator.onLine) ? 'disabled' : ''}>
               ${docInfo.isLockedByDoc
-                ? `🔒 AI Locked (Do ${docInfo.docCount} Qs Tests First)`
+                ? `🔒 AI Locked (Finish All ${docInfo.docCount} Qs First)`
                 : (isPracticeLocked
                   ? `Retry Locked ${practiceLock.totalQuestions} AI Qs (${practiceLock.lastCorrectCount}/${practiceLock.totalQuestions})`
                   : (navigator.onLine ? 'AI Generate 20 Fresh Class 8 Qs' : 'Offline'))}
@@ -1530,8 +1588,37 @@
       });
     });
 
-    panel.querySelector('#dc-parent-doc-btn')?.addEventListener('click', async () => {
-      const btn = panel.querySelector('#dc-parent-doc-btn');
+    panel.querySelectorAll('[data-dc-doc-set]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const setIdx = Number(btn.getAttribute('data-dc-doc-set'));
+        const chosenSet = docInfo.sets.find((s) => s.setIndex === setIdx) || docInfo.sets[0];
+        const qLen = chosenSet ? (chosenSet.questions.length || (chosenSet.endNum - chosenSet.startNum + 1)) : Math.min(100, docInfo.docCount);
+        const origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = `Loading Set ${setIdx + 1}...`;
+        try {
+          await global.ARExamination.launchPreparedChapterExam(rootContainer, {
+            examType: 'daily_chapter',
+            section,
+            chapter,
+            questionCount: qLen,
+            durationMinutes: Math.round((qLen * 70) / 60),
+            useGemini: false,
+            useParentDoc: true,
+            parentDocSetIndex: setIdx,
+            fallbackPool: chQuestions
+          });
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not start Daily MCQ Set.', 'danger');
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
+      });
+    });
+
+    panel.querySelector('#dc-parent-all-btn')?.addEventListener('click', async () => {
+      const btn = panel.querySelector('#dc-parent-all-btn');
+      const origLabel = btn.textContent;
       btn.disabled = true;
       btn.textContent = `Loading ${docInfo.docCount}-Q Exam...`;
       try {
@@ -1543,12 +1630,13 @@
           durationMinutes: Math.round((docInfo.docCount * 70) / 60),
           useGemini: false,
           useParentDoc: true,
+          parentDocAllInOne: true,
           fallbackPool: chQuestions
         });
       } catch (err) {
         global.ARApp.showToast(err.message || 'Could not start Parent Doc exam.', 'danger');
         btn.disabled = false;
-        btn.textContent = `${docInfo.dtDone ? 'Retake' : 'Start'} ${docInfo.docCount}-Q Parent Doc Exam →`;
+        btn.textContent = origLabel;
       }
     });
 
@@ -1693,20 +1781,23 @@
     const weakPoolCount = chQuestions.length + chMistakes.length;
     const ctLock = geminiLocks[`chapter_test:${chapter.id}`];
     const isCtLocked = !docInfo.isLockedByDoc && Boolean(ctLock?.locked && Array.isArray(ctLock.questionIds) && ctLock.questionIds.length > 0);
+    const doneSetCount = docInfo.sets.filter((s) => docInfo.completedSets.includes(s.setIndex) || docInfo.dtDone).length;
 
     panel.innerHTML = `
       <div class="stack">
         ${docInfo.docCount > 0 ? `
           <div class="notice-banner ${docInfo.isLockedByDoc ? 'is-warning' : 'is-success'}">
             <div>
-              <strong>${docInfo.isLockedByDoc ? '&#128274; Parent Doc Assignment Active' : '&#9989; Parent Doc Complete — AI Unlocked!'}:</strong>
-              Parent ne is chapter ke <strong>${docInfo.docCount} Questions</strong> assign kiye hain
-              (Easy: <strong>${docInfo.easyCount}</strong> • Moderate: <strong>${docInfo.moderateCount}</strong> • Hard: <strong>${docInfo.hardCount}</strong>).
+              <strong>${docInfo.isLockedByDoc ? '&#128274; Parent Classified Chapter Bank' : '&#9989; Parent Doc Complete — AI Unlocked!'}:</strong>
+              Parent ne <strong>${docInfo.docCount} Questions</strong> Easy, Moderate aur Hard me divide karke assign kiye hain.
               <div class="row-wrap" style="gap:6px;margin-top:6px;">
-                <span class="badge ${docInfo.ctDone ? 'badge-success' : 'badge-warning'}">1. Chapter Test (${docInfo.docCount} Qs): ${docInfo.ctDone ? 'Done ✓' : 'Pending'}</span>
-                <span class="badge ${docInfo.dtDone ? 'badge-success' : 'badge-warning'}">2. Daily Test (${docInfo.docCount} Qs): ${docInfo.dtDone ? 'Done ✓' : 'Pending'}</span>
+                <span class="badge badge-success">Easy: ${docInfo.easyCount} Qs</span>
+                <span class="badge badge-sky">Moderate: ${docInfo.moderateCount} Qs</span>
+                <span class="badge badge-warning">Hard: ${docInfo.hardCount} Qs</span>
+                <span class="badge ${docInfo.ctDone ? 'badge-success' : 'badge-warning'}">Chapter Test: ${docInfo.ctDone ? 'Done ✓' : 'Pending'}</span>
+                <span class="badge ${docInfo.dtDone ? 'badge-success' : 'badge-warning'}">Daily MCQ: ${doneSetCount}/${docInfo.totalSets} Sets</span>
               </div>
-              ${docInfo.isLockedByDoc ? `<div class="small-note" style="margin-top:4px;">Poore <strong>${docInfo.docCount} Questions</strong> ka Chapter Test + Daily Test dekar submit karte hi AI Question Generate khul jaayega!</div>` : ''}
+              ${docInfo.isLockedByDoc ? `<div class="small-note" style="margin-top:4px;">Poore <strong>${docInfo.docCount} Questions (Daily MCQ Sets)</strong> + ek Chapter Test complete hone tak AI Generate locked rahega.</div>` : ''}
             </div>
           </div>
         ` : (!hasNcertPdf ? `
@@ -1737,10 +1828,10 @@
           </div>
         ` : ''}
         <div class="card">
-          <h2 class="section-heading">${docInfo.isLockedByDoc ? `Parent Doc Chapter Test (${docInfo.docCount} Questions • 70s/Q)` : 'Adaptive Chapter Test Engine (70s/Q • Locked Option)'}</h2>
+          <h2 class="section-heading">Adaptive Chapter Test Engine (70s/Q • Locked Option)</h2>
           <p class="small-note" style="margin-top:0;">
             ${docInfo.isLockedByDoc
-              ? `Parent ke uploaded Doc se poore <strong>${docInfo.docCount} Questions</strong> (${docInfo.easyCount} Easy • ${docInfo.moderateCount} Moderate • ${docInfo.hardCount} Hard). 70 seconds per question.`
+              ? `Parent ke uploaded bank (${docInfo.docCount} Qs) se Easy, Moderate &amp; Hard mix ya specific difficulty level test start karein.`
               : 'Every question is generated from your uploaded <strong>NCERT Book PDF</strong> (Easy + Moderate + Hard mixed, Class 8 standard). 70 seconds per question; option locks once selected.'}
           </p>
           ${weakTopics.length > 0 ? `
@@ -1754,21 +1845,30 @@
               Generate fresh NCERT PDF questions with Gemini AI (online)
             </label>
           ` : ''}
+          ${docInfo.docCount > 0 ? `
+            <div style="margin-bottom:12px;">
+              <div class="small-note" style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">Classified by Difficulty (Parent Bank):</div>
+              <div class="row-wrap" style="gap:8px;">
+                ${docInfo.easyCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm" data-ct-doc-diff="Easy">Easy Test (${docInfo.easyCount} Qs)</button>` : ''}
+                ${docInfo.moderateCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm" data-ct-doc-diff="Moderate">Moderate Test (${docInfo.moderateCount} Qs)</button>` : ''}
+                ${docInfo.hardCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm" data-ct-doc-diff="Hard">Hard Test (${docInfo.hardCount} Qs)</button>` : ''}
+              </div>
+            </div>
+          ` : ''}
           <div class="row-wrap" style="gap:10px;">
-            ${docInfo.docCount > 0 ? `
-              <button type="button" class="btn btn-primary" id="ct-parent-doc-btn">
-                ${docInfo.ctDone ? `Retake ${docInfo.docCount}-Q Parent Doc Chapter Test` : `Start Full ${docInfo.docCount}-Q Parent Doc Chapter Test`} &rarr;
-              </button>
-            ` : ''}
-            ${!docInfo.isLockedByDoc ? (isCtLocked ? `
+            ${isCtLocked ? `
               <button type="button" class="btn btn-primary" id="ct-retake-locked">
                 Retake Locked ${ctLock.totalQuestions}-Q Paper (Score ${ctLock.totalQuestions}/${ctLock.totalQuestions} to Unlock) &rarr;
               </button>
+            ` : (docInfo.isLockedByDoc ? `
+              <button type="button" class="btn btn-primary" data-ct-doc-size="25">${Math.min(25, docInfo.docCount)} Questions</button>
+              ${docInfo.docCount > 25 ? `<button type="button" class="btn btn-secondary" data-ct-doc-size="50">${Math.min(50, docInfo.docCount)} Questions</button>` : ''}
+              ${docInfo.docCount > 50 ? `<button type="button" class="btn btn-secondary" data-ct-doc-size="100">${Math.min(100, docInfo.docCount)} Questions</button>` : ''}
             ` : `
-              <button type="button" class="btn ${docInfo.docCount > 0 ? 'btn-secondary' : 'btn-primary'}" data-ct-size="25" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[25]}</button>
+              <button type="button" class="btn btn-primary" data-ct-size="25" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[25]}</button>
               <button type="button" class="btn btn-secondary" data-ct-size="50" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[50]}</button>
               <button type="button" class="btn btn-secondary" data-ct-size="100" ${strictBlocked || (chQuestions.length === 0 && !navigator.onLine) ? 'disabled' : ''}>${sizeLabels[100]}</button>
-            `) : ''}
+            `)}
             <button type="button" class="btn btn-sky" id="ct-weak-btn" ${weakPoolCount === 0 ? 'disabled' : ''}>
               ${weakTopics.length > 0 ? 'Practice Weak Topics (15 Qs)' : 'Quick Untimed Drill (15 Qs)'}
             </button>
@@ -1809,26 +1909,54 @@
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
     });
 
-    panel.querySelector('#ct-parent-doc-btn')?.addEventListener('click', async () => {
-      const btn = panel.querySelector('#ct-parent-doc-btn');
-      btn.disabled = true;
-      btn.textContent = `Loading ${docInfo.docCount}-Q Test...`;
-      try {
-        await global.ARExamination.launchPreparedChapterExam(rootContainer, {
-          examType: 'chapter_test',
-          section,
-          chapter,
-          questionCount: docInfo.docCount,
-          durationMinutes: Math.round((docInfo.docCount * 70) / 60),
-          useGemini: false,
-          useParentDoc: true,
-          fallbackPool: chQuestions
-        });
-      } catch (err) {
-        global.ARApp.showToast(err.message || 'Could not start Parent Doc chapter test.', 'danger');
-        btn.disabled = false;
-        btn.textContent = `${docInfo.ctDone ? 'Retake' : 'Start Full'} ${docInfo.docCount}-Q Parent Doc Chapter Test →`;
-      }
+    panel.querySelectorAll('[data-ct-doc-diff]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const diff = btn.getAttribute('data-ct-doc-diff');
+        const origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = `Loading ${diff} Test...`;
+        try {
+          await global.ARExamination.launchPreparedChapterExam(rootContainer, {
+            examType: 'chapter_test',
+            section,
+            chapter,
+            difficulty: diff,
+            useGemini: false,
+            useParentDoc: true,
+            fallbackPool: chQuestions
+          });
+        } catch (err) {
+          global.ARApp.showToast(err.message || `Could not start ${diff} test.`, 'danger');
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
+      });
+    });
+
+    panel.querySelectorAll('[data-ct-doc-size]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const desired = Number(btn.getAttribute('data-ct-doc-size')) || 25;
+        const size = Math.min(docInfo.docCount, desired);
+        const origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = `Loading ${size}-Q Test...`;
+        try {
+          await global.ARExamination.launchPreparedChapterExam(rootContainer, {
+            examType: 'chapter_test',
+            section,
+            chapter,
+            questionCount: size,
+            durationMinutes: Math.round((size * 70) / 60),
+            useGemini: false,
+            useParentDoc: true,
+            fallbackPool: chQuestions
+          });
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not start chapter test.', 'danger');
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
+      });
     });
 
     panel.querySelector('#ct-retake-locked')?.addEventListener('click', async () => {

@@ -13,7 +13,7 @@ const {
   extractRawTextFromPdfWithGemini,
   classifyAndFormatDocQuestionsBatch
 } = require('../lib/gemini');
-const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions } = require('../lib/docParser');
+const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson } = require('../lib/docParser');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
@@ -1226,6 +1226,8 @@ module.exports = withAuth(async function handler(req, res) {
     const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1, subjectId: 1, parentDocMeta: 1 } });
     if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
     const batchId = chapter.parentDocMeta?.docBatchId || 'parent_doc';
+    const totalSets = Math.max(1, Math.ceil((Number(chapter.parentDocMeta?.count) || 1) / 100));
+    const allSets = Array.from({ length: totalSets }, (_, i) => i);
     const recKey = `chapter:${chapterId}`;
     const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: recKey });
     const prev = existingDoc?.value || {};
@@ -1241,6 +1243,8 @@ module.exports = withAuth(async function handler(req, res) {
           value: {
             ...prev,
             parentDocChapterTestDoneFor: batchId,
+            parentDocDailySetsBatch: batchId,
+            parentDocCompletedSets: allSets,
             parentDocDailyTestDoneFor: batchId,
             updatedAt: Date.now()
           },
@@ -1250,6 +1254,110 @@ module.exports = withAuth(async function handler(req, res) {
       { upsert: true }
     );
     return sendJson(res, 200, { ok: true, chapterId, unlockedBatchId: batchId });
+  }
+
+  if (action === 'import_notes_json') {
+    const chapterId = String(body.chapterId || '').trim();
+    const rawJsonInput = body.notes !== undefined ? body.notes : body.rawJson;
+    if (!chapterId || rawJsonInput === undefined) {
+      return sendError(res, 400, 'chapterId and AI Notes JSON are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    let parsedOut;
+    try {
+      parsedOut = parseParentAiNotesJson(rawJsonInput, {
+        chapterId,
+        subjectId: chapter.subjectId,
+        userId: req.auth.user.userId
+      });
+    } catch (parseErr) {
+      return sendError(res, 400, parseErr.message || 'Invalid AI Notes JSON.', 'INVALID_JSON');
+    }
+
+    await db.collection('aiContent').updateOne(
+      { id: parsedOut.notesDoc.id },
+      { $set: parsedOut.notesDoc },
+      { upsert: true }
+    );
+
+    let savedGlossaryCount = 0;
+    if (Array.isArray(parsedOut.glossaryWords) && parsedOut.glossaryWords.length > 0) {
+      try {
+        const vocabDocs = parseParentVocabJson(parsedOut.glossaryWords, { chapterId, subjectId: chapter.subjectId });
+        const ops = vocabDocs.map((doc) => {
+          const { savedByUsers, favouriteByUsers, masteredByUsers, createdAt, ...updatable } = doc;
+          return {
+            updateOne: {
+              filter: { wordId: doc.wordId },
+              update: { $set: updatable, $setOnInsert: { savedByUsers, favouriteByUsers, masteredByUsers, createdAt } },
+              upsert: true
+            }
+          };
+        });
+        if (ops.length > 0) {
+          await db.collection('vocabulary').bulkWrite(ops, { ordered: false });
+          savedGlossaryCount = ops.length;
+        }
+      } catch (_e) {}
+    }
+
+    return sendJson(res, 200, { ok: true, chapterId, notesDoc: parsedOut.notesDoc, savedGlossaryCount });
+  }
+
+  if (action === 'clear_chapter_ai_notes') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    await db.collection('aiContent').deleteOne({ id: `ainotes_${chapterId}` });
+    return sendJson(res, 200, { ok: true, chapterId });
+  }
+
+  if (action === 'import_vocab_json') {
+    const chapterId = String(body.chapterId || '').trim();
+    const replaceExisting = body.replaceExisting === true;
+    const rawJsonInput = body.words !== undefined ? body.words : body.rawJson;
+    if (!chapterId || rawJsonInput === undefined) {
+      return sendError(res, 400, 'chapterId and Vocabulary JSON are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    let vocabDocs;
+    try {
+      vocabDocs = parseParentVocabJson(rawJsonInput, { chapterId, subjectId: chapter.subjectId });
+    } catch (parseErr) {
+      return sendError(res, 400, parseErr.message || 'Invalid Vocabulary JSON.', 'INVALID_JSON');
+    }
+
+    if (replaceExisting) {
+      await db.collection('vocabulary').deleteMany({ chapterId });
+    }
+
+    const ops = vocabDocs.map((doc) => {
+      const { savedByUsers, favouriteByUsers, masteredByUsers, createdAt, ...updatable } = doc;
+      return {
+        updateOne: {
+          filter: { wordId: doc.wordId },
+          update: {
+            $set: updatable,
+            $setOnInsert: { savedByUsers, favouriteByUsers, masteredByUsers, createdAt }
+          },
+          upsert: true
+        }
+      };
+    });
+    await db.collection('vocabulary').bulkWrite(ops, { ordered: false });
+    const totalChapterVocab = await db.collection('vocabulary').countDocuments({ chapterId });
+
+    return sendJson(res, 200, { ok: true, chapterId, savedCount: vocabDocs.length, totalChapterVocab });
+  }
+
+  if (action === 'clear_chapter_vocab') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const delRes = await db.collection('vocabulary').deleteMany({ chapterId });
+    return sendJson(res, 200, { ok: true, chapterId, deletedCount: delRes.deletedCount || 0 });
   }
 
   if (action === 'restore_backup') {

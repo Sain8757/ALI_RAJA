@@ -842,6 +842,8 @@
         title: rec.title,
         usedParentDoc: Boolean(rec.usedParentDoc),
         parentDocBatchId: rec.parentDocBatchId || null,
+        parentDocSetIndex: Number.isInteger(rec.parentDocSetIndex) ? rec.parentDocSetIndex : null,
+        parentDocAllInOne: Boolean(rec.parentDocAllInOne),
         startedAt: rec.startedAt,
         deadlineAt: rec.deadlineAt || (rec.startedAt + (rec.durationSec || 3600) * 1000),
         submittedAt: rec.submittedAt,
