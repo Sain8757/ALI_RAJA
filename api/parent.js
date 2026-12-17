@@ -299,7 +299,7 @@ module.exports = withAuth(async function handler(req, res) {
       title,
       body: msgBody,
       createdAt,
-      from: auth.user.username || 'parent',
+      from: (req.auth && req.auth.user && req.auth.user.username) || 'parent',
       acknowledgedAt: null
     };
 
