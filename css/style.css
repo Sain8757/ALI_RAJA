@@ -294,6 +294,9 @@ button {
   border-radius: var(--radius-pill);
   transition: background var(--transition), color var(--transition), box-shadow var(--transition);
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .nav-pill:hover {
@@ -3712,6 +3715,96 @@ body {
   font-size: 0.81rem;
   line-height: 1.4;
   color: var(--navy-900);
+}
+
+/* =========================================================
+   Student App — iPad & Mobile Crisp Icon Badges & Subject Cards
+   ========================================================= */
+.snap-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.stu-ico-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stu-action-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.stu-ico-badge.is-sky, .stu-action-ico.is-sky { background: #e0f2fe; color: #0369a1; }
+.stu-ico-badge.is-green, .stu-action-ico.is-green { background: #dcfce7; color: #047857; }
+.stu-ico-badge.is-indigo, .stu-action-ico.is-indigo { background: #ede9fe; color: #6d28d9; }
+.stu-ico-badge.is-amber, .stu-action-ico.is-amber { background: #fef3c7; color: #b45309; }
+.stu-ico-badge.is-teal, .stu-action-ico.is-teal { background: #ccfbf1; color: #0f766e; }
+.stu-ico-badge.is-rose, .stu-action-ico.is-rose { background: #ffe4e6; color: #be123c; }
+
+.stu-action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stu-subject-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+}
+
+.stu-live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  margin-right: 5px;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
+}
+
+@media (max-width: 640px) {
+  .stu-ico-badge {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .stu-ico-badge svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .stu-action-ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
+  .stu-action-ico svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .stu-subject-card {
+    padding: 11px 12px;
+    border-radius: 13px;
+  }
 }
 
 .fdict-example-head {

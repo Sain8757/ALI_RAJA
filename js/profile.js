@@ -30,66 +30,87 @@
       subjects, questions, attempts, mockExams, studyLogs, mistakes, settings, chapterStates, chapterTests, dailyChapterExams
     });
     const esc = global.ARAnalytics.escapeHtml;
+    const ico = (name, size = 17) => (global.ARApp?.ico ? global.ARApp.ico(name, size) : '');
 
     container.innerHTML = `
-      <div class="page-header">
-        <div>
-          <span class="badge badge-navy">Student Profile</span>
-          <h1 class="page-title" style="margin-top:6px;">${esc(settings.studentName)}</h1>
-          <p class="page-subtitle">Username: <code>${esc(user?.username || 'ali.raja')}</code> • JMI Class 9 Entrance 2027</p>
+      <div class="par-app-hero" style="margin-bottom:16px;">
+        <div class="par-hero-left">
+          <div class="par-avatar">AR</div>
+          <div>
+            <h1 class="par-hero-title">${esc(settings.studentName)}</h1>
+            <p class="par-hero-sub">Username: ${esc(user?.username || 'ali.raja')} &bull; JMI Class 9 Entrance 2027</p>
+          </div>
         </div>
-        <div class="row-wrap" style="gap:8px;">
-          <button type="button" class="btn btn-secondary btn-sm" id="prof-install-btn">Install App</button>
-          <button type="button" class="btn btn-danger btn-sm" id="prof-logout-btn">Sign Out</button>
+        <div class="par-hero-actions">
+          <button type="button" class="par-icon-pill" id="prof-install-btn">${ico('download', 15)} <span class="par-pill-txt">Install App</span></button>
+          <button type="button" class="par-icon-pill is-danger" id="prof-logout-btn">${ico('logout', 15)} <span class="par-pill-txt">Sign Out</span></button>
         </div>
       </div>
 
-      <div class="grid-4" style="margin-bottom:20px;">
+      <div class="grid-4" style="margin-bottom:16px;">
         <div class="stat-tile">
-          <div class="stat-label">Syllabus Done</div>
+          <div class="snap-top">
+            <span class="stat-label">Syllabus Done</span>
+            <span class="stu-ico-badge is-sky">${ico('book', 16)}</span>
+          </div>
           <div class="stat-val">${summary.chaptersCompleted}/${summary.totalChapters}</div>
           <div class="stat-hint">${summary.overallPrepPct}% complete</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">Offline AI Notes</div>
+          <div class="snap-top">
+            <span class="stat-label">Offline AI Notes</span>
+            <span class="stu-ico-badge is-indigo">${ico('sparkles', 16)}</span>
+          </div>
           <div class="stat-val">${downloadedNotes.length}</div>
           <div class="stat-hint">Chapters cached locally</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">Saved Glossary</div>
+          <div class="snap-top">
+            <span class="stat-label">Saved Glossary</span>
+            <span class="stu-ico-badge is-teal">${ico('dictionary', 16)}</span>
+          </div>
           <div class="stat-val">${vocab.length}</div>
           <div class="stat-hint">Words ready offline</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">Cloud Sync</div>
+          <div class="snap-top">
+            <span class="stat-label">Cloud Sync</span>
+            <span class="stu-ico-badge ${syncStatus.pending > 0 ? 'is-amber' : 'is-green'}">${ico('cloud', 16)}</span>
+          </div>
           <div class="stat-val" style="color:${syncStatus.pending > 0 ? 'var(--warning-text)' : 'var(--success-text)'};">
             ${syncStatus.pending > 0 ? `${syncStatus.pending} Pending` : 'Synced'}
           </div>
-          <div class="stat-hint">${syncStatus.lastSyncedAt ? new Date(syncStatus.lastSyncedAt).toLocaleTimeString() : 'Local cache active'}</div>
+          <div class="stat-hint">${syncStatus.lastSyncedAt ? new Date(syncStatus.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Local cache active'}</div>
         </div>
       </div>
 
-      <div class="grid-2" style="margin-bottom:20px;">
+      <div class="grid-2" style="margin-bottom:16px;">
         <div class="card card-sky">
-          <h2 class="section-heading">Offline &amp; Sync Controls</h2>
+          <div class="row-wrap" style="gap:10px;align-items:center;margin-bottom:8px;">
+            <span class="stu-action-ico is-sky">${ico('cloud', 20)}</span>
+            <h2 class="section-heading" style="margin:0;">Offline &amp; Sync Controls</h2>
+          </div>
           <p class="small-note" style="margin-top:0;">
             All offline exams, practice attempts, and chapter progress are saved in IndexedDB and synced automatically when online.
           </p>
           <div class="row-wrap" style="gap:8px;">
             <button type="button" class="btn btn-primary btn-sm" id="prof-sync-now" ${!navigator.onLine ? 'disabled' : ''}>
-              ${navigator.onLine ? 'Sync Now with Cloud' : 'Offline (Will Sync When Online)'}
+              ${ico('refresh', 14)} ${navigator.onLine ? 'Sync Now with Cloud' : 'Offline (Will Sync When Online)'}
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" id="prof-view-perf">Detailed Analytics</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="prof-view-perf">${ico('trophy', 14)} Detailed Analytics</button>
           </div>
         </div>
 
         <div class="card">
-          <h2 class="section-heading">Achievements (${achievements.length})</h2>
+          <div class="row-wrap" style="gap:10px;align-items:center;margin-bottom:8px;">
+            <span class="stu-action-ico is-amber">${ico('trophy', 20)}</span>
+            <h2 class="section-heading" style="margin:0;">Achievements (${achievements.length})</h2>
+          </div>
           ${achievements.length > 0 ? `
             <div class="stack" style="gap:8px;">
               ${achievements.map((a) => `
                 <div class="card card-compact">
-                  <strong style="color:var(--navy-900);">★ ${esc(a.title)}</strong>
+                  <strong style="color:var(--navy-900);display:inline-flex;align-items:center;gap:6px;">${ico('trophy', 14)} ${esc(a.title)}</strong>
                   <div class="small-note">${esc(a.description)}</div>
                 </div>
               `).join('')}
@@ -98,44 +119,53 @@
         </div>
       </div>
 
-      <div class="card card-sky" style="margin-bottom:20px;" id="prof-alerts-card">
-        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
-          <div>
-            <h2 class="section-heading" style="margin:0;">Timetable Voice &amp; iPad Study Alerts</h2>
-            <p class="small-note" style="margin:4px 0 0;" id="prof-alert-desc">
-              Timetable ke time par chapter open na karne par app bolegi (&ldquo;Ali ye chapter kar lo&rdquo; / &ldquo;Kar lo bhai!&rdquo;) aur iPad par push alert bhejegi.
-            </p>
+      <div class="card card-sky" style="margin-bottom:16px;" id="prof-alerts-card">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+          <div class="row-wrap" style="gap:10px;align-items:center;">
+            <span class="stu-action-ico is-indigo">${ico('bell', 20)}</span>
+            <div>
+              <h2 class="section-heading" style="margin:0;">Timetable Voice &amp; iPad Study Alerts</h2>
+              <p class="small-note" style="margin:3px 0 0;" id="prof-alert-desc">
+                Timetable ke time par chapter open na karne par app bolegi (&ldquo;Ali ye chapter kar lo&rdquo;) aur iPad par push alert bhejegi.
+              </p>
+            </div>
           </div>
           <span class="badge badge-neutral" id="prof-push-badge">Checking...</span>
         </div>
         <div class="row-wrap" style="gap:8px;">
-          <button type="button" class="btn btn-secondary btn-sm" id="prof-voice-toggle">🔊 Voice Alerts: ON</button>
-          <button type="button" class="btn btn-primary btn-sm" id="prof-push-toggle">Enable iPad Background Alerts</button>
-          <button type="button" class="btn btn-sky btn-sm" id="prof-wakeup-test">⏰ Test 8 AM Wake-Up</button>
-          <button type="button" class="btn btn-sky btn-sm" id="prof-alert-test" ${!navigator.onLine ? 'disabled' : ''}>Test Voice &amp; Alert</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="prof-voice-toggle">${ico('volume', 14)} Voice Alerts: ON</button>
+          <button type="button" class="btn btn-primary btn-sm" id="prof-push-toggle">${ico('bell', 14)} Enable iPad Background Alerts</button>
+          <button type="button" class="btn btn-sky btn-sm" id="prof-wakeup-test">${ico('clock', 14)} Test 8 AM Wake-Up</button>
+          <button type="button" class="btn btn-sky btn-sm" id="prof-alert-test" ${!navigator.onLine ? 'disabled' : ''}>${ico('zap', 14)} Test Voice &amp; Alert</button>
         </div>
       </div>
 
       <div class="card" style="margin-bottom:14px;">
         <div class="row-wrap" style="justify-content:space-between;">
-          <div>
-            <h2 class="section-heading" style="margin:0;">Parent Monitoring Access</h2>
-            <p class="small-note" style="margin:4px 0 0;">Parent dashboard is protected under a separate Parent account (<code>parent</code>).</p>
+          <div class="row-wrap" style="gap:10px;align-items:center;">
+            <span class="stu-action-ico is-teal">${ico('shield', 20)}</span>
+            <div>
+              <h2 class="section-heading" style="margin:0;">Parent Monitoring Access</h2>
+              <p class="small-note" style="margin:4px 0 0;">Parent dashboard is protected under a separate Parent account (<code>parent</code>).</p>
+            </div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="prof-switch-parent">Switch to Parent Login</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="prof-switch-parent">${ico('shield', 14)} Switch to Parent Login</button>
         </div>
       </div>
 
       <div class="card card-sky">
         <div class="par-refresh-card">
-          <div>
-            <h2 class="section-heading" style="margin:0;">App Update &amp; Hard Refresh</h2>
-            <p class="small-note" style="margin:4px 0 0;">
-              Naye changes ya UI update turant laane ke liye yahan tap karein — baar-baar Safari se Add to Home Screen nahi karna padega.
-            </p>
+          <div class="row-wrap" style="gap:10px;align-items:center;">
+            <span class="stu-action-ico is-sky">${ico('refresh', 19)}</span>
+            <div>
+              <h2 class="section-heading" style="margin:0;">App Update &amp; Hard Refresh</h2>
+              <p class="small-note" style="margin:3px 0 0;">
+                Naye changes ya UI update turant laane ke liye yahan tap karein — baar-baar Safari se Add to Home Screen nahi karna padega.
+              </p>
+            </div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="prof-hard-refresh-btn" ${!navigator.onLine ? 'disabled' : ''}>
-            &#8635; Hard Refresh App
+            ${ico('refresh', 14)} Hard Refresh App
           </button>
         </div>
       </div>

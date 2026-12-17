@@ -47,6 +47,16 @@
     });
 
     const esc = global.ARAnalytics.escapeHtml;
+    const ico = (name, size = 18) => (global.ARApp?.ico ? global.ARApp.ico(name, size) : '');
+    const subjectMeta = (idOrKey) => {
+      const k = String(idOrKey || '').toLowerCase();
+      if (k.includes('math')) return { icon: 'math', tone: 'is-indigo' };
+      if (k.includes('science')) return { icon: 'science', tone: 'is-green' };
+      if (k.includes('history')) return { icon: 'history', tone: 'is-amber' };
+      if (k.includes('geo')) return { icon: 'geography', tone: 'is-teal' };
+      if (k.includes('civics') || k.includes('explor') || k.includes('social')) return { icon: 'civics', tone: 'is-sky' };
+      return { icon: 'english', tone: 'is-rose' };
+    };
     const latestScoreText = summary.latestMock
       ? `${summary.latestMock.score}/${summary.latestMock.maxScore} (${summary.latestMock.percentage}%)`
       : 'No mock yet';
@@ -87,9 +97,9 @@
         <div class="hero-grid">
           <div>
             <div class="row-wrap" style="gap:8px;margin-bottom:10px;">
-              <span class="hero-eyebrow" style="margin:0;">YOUR JMI STUDY SPACE</span>
-              <span class="hero-pill">Streak: ${summary.streak}d</span>
-              <span class="hero-pill">${summary.overallPrepPct}% Syllabus</span>
+              <span class="hero-eyebrow" style="margin:0;">${ico('sparkles', 13)} YOUR JMI STUDY SPACE</span>
+              <span class="hero-pill" style="gap:5px;">${ico('flame', 13)} Streak: ${summary.streak}d</span>
+              <span class="hero-pill" style="gap:5px;">${ico('book', 13)} ${summary.overallPrepPct}% Syllabus</span>
             </div>
             <h1 class="hero-title">Assalamu Alaikum, ${esc(settings.studentName)}</h1>
             <p class="hero-sub">
@@ -100,24 +110,24 @@
             <div class="row-wrap" style="gap:8px;">
               ${continueCh ? `
                 <button type="button" class="btn btn-sky" id="dash-continue-btn">
-                  Continue learning
+                  ${ico('play', 16)} Continue learning
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-secondary" id="dash-buddy-btn">Ask AI Tutor</button>
-              <button type="button" class="btn btn-secondary" id="dash-focus-btn">&#9201;&#65039; Focus Timer</button>
+              <button type="button" class="btn btn-secondary" id="dash-buddy-btn">${ico('sparkles', 16)} Ask AI Tutor</button>
+              <button type="button" class="btn btn-secondary" id="dash-focus-btn">${ico('clock', 16)} Focus Timer</button>
             </div>
           </div>
 
           <div class="goal-panel">
             <div class="goal-top">
-              <span class="goal-label">Today’s questions</span>
+              <span class="goal-label" style="display:inline-flex;align-items:center;gap:6px;">${ico('target', 15)} Today&rsquo;s questions</span>
               <span class="goal-value">${summary.todayQuestions} / ${summary.dailyGoal} Qs</span>
             </div>
             <div class="progress-track progress-track-light" role="progressbar" aria-valuenow="${summary.dailyProgressPct}" aria-valuemin="0" aria-valuemax="100">
               <div class="progress-fill progress-fill-sky" style="width:${summary.dailyProgressPct}%;"></div>
             </div>
             <div class="goal-top" style="margin-top:12px;">
-              <span class="goal-label" style="font-size:0.78rem;">Study time today</span>
+              <span class="goal-label" style="font-size:0.78rem;display:inline-flex;align-items:center;gap:5px;">${ico('clock', 13)} Study time today</span>
               <span class="goal-value" style="font-size:0.9rem;">${summary.todayMinutes} / ${summary.dailyMinutesGoal} min</span>
             </div>
             <div class="progress-track progress-track-light" style="height:6px;" role="progressbar" aria-valuenow="${minutesPct}" aria-valuemin="0" aria-valuemax="100">
@@ -134,43 +144,61 @@
 
       <section class="dash-snapshot-strip" aria-label="Quick Study Snapshot">
         <button type="button" class="snap-tile" data-nav="learn">
-          <span class="snap-label">Chapters Done</span>
+          <div class="snap-top">
+            <span class="snap-label">Chapters</span>
+            <span class="stu-ico-badge is-sky">${ico('book', 16)}</span>
+          </div>
           <strong class="snap-value">${summary.chaptersCompleted}/${summary.totalChapters}</strong>
           <span class="snap-sub">${summary.overallPrepPct}% mastery</span>
         </button>
         <button type="button" class="snap-tile" data-nav="performance">
-          <span class="snap-label">Avg Accuracy</span>
+          <div class="snap-top">
+            <span class="snap-label">Accuracy</span>
+            <span class="stu-ico-badge is-green">${ico('check', 16)}</span>
+          </div>
           <strong class="snap-value">${summary.averageAccuracy}%</strong>
           <span class="snap-sub">${summary.totalQuestionsPracticed} Qs solved</span>
         </button>
         <button type="button" class="snap-tile" data-nav="mistakes">
-          <span class="snap-label">Mistakes Queue</span>
+          <div class="snap-top">
+            <span class="snap-label">Mistakes</span>
+            <span class="stu-ico-badge is-amber">${ico('alert', 16)}</span>
+          </div>
           <strong class="snap-value">${summary.totalMistakes}</strong>
           <span class="snap-sub">Review &amp; master</span>
         </button>
         <button type="button" class="snap-tile" data-nav="practice">
-          <span class="snap-label">Starred Qs</span>
+          <div class="snap-top">
+            <span class="snap-label">Starred</span>
+            <span class="stu-ico-badge is-indigo">${ico('bookmark', 16)}</span>
+          </div>
           <strong class="snap-value">${bookmarkedIds.length}</strong>
-          <span class="snap-sub">Important revision</span>
+          <span class="snap-sub">Important Qs</span>
         </button>
         <button type="button" class="snap-tile" data-nav="vocab">
-          <span class="snap-label">Vocab Bank</span>
+          <div class="snap-top">
+            <span class="snap-label">Vocab</span>
+            <span class="stu-ico-badge is-teal">${ico('dictionary', 16)}</span>
+          </div>
           <strong class="snap-value">${vocabWords.length}</strong>
-          <span class="snap-sub">Synonyms &amp; meanings</span>
+          <span class="snap-sub">Saved words</span>
         </button>
       </section>
 
       ${jmiScoreboard ? `
         <section class="card dash-jmi-card" style="margin-bottom:20px;" aria-label="JMI 2027 Countdown and Subject Target Scoreboard">
           <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
-            <div>
-              <span class="badge badge-navy">JMI Entrance 2027 Readiness</span>
-              <h2 class="section-heading" style="margin:6px 0 0;">
-                ${jmiScoreboard.daysLeft} Days Left • Projected Score: ${jmiScoreboard.totalProjected}/100
-              </h2>
+            <div class="row-wrap" style="gap:11px;align-items:center;">
+              <span class="stu-action-ico is-indigo">${ico('trophy', 20)}</span>
+              <div>
+                <span class="badge badge-navy">JMI Entrance 2027 Readiness</span>
+                <h2 class="section-heading" style="margin:4px 0 0;">
+                  ${jmiScoreboard.daysLeft} Days Left • Projected Score: ${jmiScoreboard.totalProjected}/100
+                </h2>
+              </div>
             </div>
             <div class="row-wrap" style="gap:8px;align-items:center;">
-              <label class="small-note" for="dash-target-date" style="font-weight:700;">Exam Date:</label>
+              <label class="small-note" for="dash-target-date" style="font-weight:700;display:inline-flex;align-items:center;gap:5px;">${ico('calendar', 14)} Exam Date:</label>
               <input id="dash-target-date" type="date" class="input" style="padding:5px 8px;font-size:0.82rem;width:auto;" value="${esc(jmiScoreboard.targetDateIso)}">
             </div>
           </div>
@@ -191,8 +219,8 @@
           <div class="row-wrap" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light);justify-content:space-between;gap:10px;">
             <span class="small-note">Boost speed &amp; quick revision before 70s/Q tests:</span>
             <div class="row-wrap" style="gap:8px;">
-              <button type="button" class="btn btn-secondary btn-sm" id="dash-vault-btn">Formulas &amp; Dates Vault</button>
-              <button type="button" class="btn btn-primary btn-sm" id="dash-sprint-btn">Speed Maths Sprint &rarr;</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-vault-btn">${ico('bookmark', 14)} Formulas &amp; Dates Vault</button>
+              <button type="button" class="btn btn-primary btn-sm" id="dash-sprint-btn">${ico('zap', 14)} Speed Maths Sprint &rarr;</button>
             </div>
           </div>
         </section>
@@ -200,37 +228,49 @@
 
       ${memoryQueue.length > 0 ? `
         <section class="card dash-memory-card" style="margin-bottom:20px;" aria-label="Smart Memory Revision Queue">
-          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <div>
-              <span class="badge badge-warning">Spaced Repetition</span>
-              <h2 class="section-heading" style="margin:6px 0 0;">Revise Again Today (Don&rsquo;t Forget!)</h2>
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:10px;">
+            <div class="row-wrap" style="gap:10px;align-items:center;">
+              <span class="stu-action-ico is-amber">${ico('repeat', 20)}</span>
+              <div>
+                <span class="badge badge-warning">Spaced Repetition</span>
+                <h2 class="section-heading" style="margin:4px 0 0;">Revise Again Today (Don&rsquo;t Forget!)</h2>
+              </div>
             </div>
-            <span class="small-note">Chapters studied earlier or needing accuracy boost</span>
+            <span class="small-note">Chapters needing accuracy boost</span>
           </div>
           <div class="assigned-chapters-grid">
-            ${memoryQueue.map((item) => `
-              <button type="button" class="assigned-ch-pill" data-rev-q-ch="${esc(item.chapter.id)}" data-rev-q-tab="${esc(item.tab)}">
-                <div style="text-align:left;">
-                  <div class="small-note" style="font-weight:700;">${esc(item.subjectName)}</div>
-                  <strong style="color:var(--navy-900);">${esc(item.chapter.title)}</strong>
-                  <div style="margin-top:4px;"><span class="badge ${item.badgeCls}">${esc(item.reason)}</span></div>
-                </div>
-                <span class="btn btn-secondary btn-sm">Revise &rarr;</span>
-              </button>
-            `).join('')}
+            ${memoryQueue.map((item) => {
+              const sm = subjectMeta(item.chapter.subjectId || item.subjectName);
+              return `
+                <button type="button" class="assigned-ch-pill" data-rev-q-ch="${esc(item.chapter.id)}" data-rev-q-tab="${esc(item.tab)}">
+                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;min-width:0;">
+                    <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 16)}</span>
+                    <div style="text-align:left;min-width:0;">
+                      <div class="small-note" style="font-weight:700;">${esc(item.subjectName)}</div>
+                      <strong style="color:var(--navy-900);display:block;">${esc(item.chapter.title)}</strong>
+                      <div style="margin-top:3px;"><span class="badge ${item.badgeCls}">${esc(item.reason)}</span></div>
+                    </div>
+                  </div>
+                  <span class="btn btn-secondary btn-sm">Revise &rarr;</span>
+                </button>
+              `;
+            }).join('')}
           </div>
         </section>
       ` : ''}
 
       ${dailyMission ? `
         <section class="card card-sky" style="margin-bottom:20px;" id="dash-daily-mission-card">
-          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <div>
-              <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">
-                Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4 Done
-              </span>
-              <h2 class="section-heading" style="margin:6px 0 0;">Har Roz 4 Chapters Khatam Karo (5/5 Sections Each)</h2>
-              <p class="small-note" style="margin:2px 0 0;">1 Maths + 1 Science + 1 SST (History &rarr; Geography &rarr; Civics &rarr; Exploring Society) + 1 English</p>
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;">
+            <div class="row-wrap" style="gap:11px;align-items:center;">
+              <span class="stu-action-ico ${dailyMission.completedCount >= 4 ? 'is-green' : 'is-sky'}">${ico('target', 20)}</span>
+              <div>
+                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">
+                  Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4 Done
+                </span>
+                <h2 class="section-heading" style="margin:4px 0 0;">Har Roz 4 Chapters Khatam Karo (5/5 Sections Each)</h2>
+                <p class="small-note" style="margin:2px 0 0;">1 Maths + 1 Science + 1 SST + 1 English</p>
+              </div>
             </div>
             <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}% Today</span>
           </div>
@@ -241,17 +281,21 @@
             ${dailyMission.items.map((item) => {
               const ch = item.chapter;
               if (!ch) return '';
+              const sm = subjectMeta(item.key || ch.subjectId);
               return `
                 <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
-                  <div style="text-align:left;">
-                    <div class="small-note" style="font-weight:700;">
-                      ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})
-                    </div>
-                    <strong style="color:var(--navy-900);">${esc(ch.title)}</strong>
-                    <div class="small-note" style="margin-top:2px;">
-                      ${item.completed
-                        ? '✓ All 5/5 sections complete!'
-                        : `${item.sectionsCompletedCount}/5 done &bull; Remaining: ${esc(item.missing.join(', '))}`}
+                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;min-width:0;">
+                    <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 17)}</span>
+                    <div style="text-align:left;min-width:0;">
+                      <div class="small-note" style="font-weight:700;">
+                        ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})
+                      </div>
+                      <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
+                      <div class="small-note" style="margin-top:2px;">
+                        ${item.completed
+                          ? '✓ All 5/5 sections complete!'
+                          : `${item.sectionsCompletedCount}/5 done &bull; Next: ${esc(item.nextTabLabel)}`}
+                      </div>
                     </div>
                   </div>
                   <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
@@ -267,9 +311,12 @@
       ${pendingParentTests.length > 0 ? `
         <section class="card" style="margin-bottom:20px;border-left:4px solid var(--navy-900);background:var(--sky-50);">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <div>
-              <span class="badge badge-warning">Special Test Assigned by Parent</span>
-              <h2 class="section-heading" style="margin:6px 0 0;">Parent Scheduled Tests (${pendingParentTests.length} Pending)</h2>
+            <div class="row-wrap" style="gap:10px;align-items:center;">
+              <span class="stu-action-ico is-amber">${ico('bell', 20)}</span>
+              <div>
+                <span class="badge badge-warning">Special Test Assigned by Parent</span>
+                <h2 class="section-heading" style="margin:4px 0 0;">Parent Scheduled Tests (${pendingParentTests.length} Pending)</h2>
+              </div>
             </div>
             <span class="small-note">Complete today before bedtime</span>
           </div>
@@ -282,7 +329,7 @@
                     ${t.questionCount} Qs &bull; ${esc(t.difficultyMode || 'Mixed')}${t.mistakesOnly ? ' &bull; Pending Mistakes Focus' : ''} &bull; Due: ${esc(t.dueDateKey || 'Today')}
                   </div>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" data-start-parent-test="${esc(t.testId)}">Start Test &rarr;</button>
+                <button type="button" class="btn btn-primary btn-sm" data-start-parent-test="${esc(t.testId)}">${ico('play', 14)} Start Test &rarr;</button>
               </div>
             `).join('')}
           </div>
@@ -292,20 +339,27 @@
       ${assignedChapters.length > 0 ? `
         <section class="card assigned-chapters-card" style="margin-bottom:20px;">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <div>
-              <span class="badge badge-navy">Assigned by Parent Today</span>
-              <h2 class="section-heading" style="margin:6px 0 0;">Today&rsquo;s Target Chapters (${assignedChapters.length})</h2>
+            <div class="row-wrap" style="gap:10px;align-items:center;">
+              <span class="stu-action-ico is-teal">${ico('target', 20)}</span>
+              <div>
+                <span class="badge badge-navy">Assigned by Parent Today</span>
+                <h2 class="section-heading" style="margin:4px 0 0;">Today&rsquo;s Target Chapters (${assignedChapters.length})</h2>
+              </div>
             </div>
             <span class="small-note">Complete Notes, Video, Vocab &amp; NCERT Test</span>
           </div>
           <div class="assigned-chapters-grid">
             ${assignedChapters.map((ch) => {
               const st = summary.chapterStats[ch.id] || {};
+              const sm = subjectMeta(ch.subjectId || ch.subjectName);
               return `
                 <button type="button" class="assigned-ch-pill ${st.isCompleted ? 'is-done' : ''}" data-open-assigned="${esc(ch.id)}">
-                  <div style="text-align:left;">
-                    <div class="small-note" style="font-weight:700;">${esc(ch.subjectName)}</div>
-                    <strong style="color:var(--navy-900);">${esc(ch.title)}</strong>
+                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;min-width:0;">
+                    <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 16)}</span>
+                    <div style="text-align:left;min-width:0;">
+                      <div class="small-note" style="font-weight:700;">${esc(ch.subjectName)}</div>
+                      <strong style="color:var(--navy-900);">${esc(ch.title)}</strong>
+                    </div>
                   </div>
                   <span class="badge ${st.isCompleted ? 'badge-success' : 'badge-sky'}">${st.isCompleted ? 'Done ✓' : 'Open &rarr;'}</span>
                 </button>
@@ -318,7 +372,10 @@
       <section class="grid-3" style="margin-bottom:20px;" aria-label="Quick Actions">
         <button type="button" class="action-card" id="dash-quick-chapter-test">
           <div>
-            <span class="badge badge-sky">Practice</span>
+            <div class="stu-action-head">
+              <span class="stu-action-ico is-sky">${ico('practice', 20)}</span>
+              <span class="badge badge-sky">Practice</span>
+            </div>
             <h2 class="action-card-title" style="margin-top:10px;">Practice a chapter</h2>
             <p class="action-card-desc">Choose one chapter and try a short or full test.</p>
           </div>
@@ -330,7 +387,10 @@
 
         <button type="button" class="action-card action-card-featured" data-nav="tests">
           <div>
-            <span class="badge badge-sky">Exam practice</span>
+            <div class="stu-action-head">
+              <span class="stu-action-ico is-indigo">${ico('tests', 20)}</span>
+              <span class="badge badge-sky">Exam practice</span>
+            </div>
             <h2 class="action-card-title" style="margin-top:10px;">Full mock exam</h2>
             <p class="action-card-desc">Try a complete JMI-style exam and check your score.</p>
           </div>
@@ -342,7 +402,10 @@
 
         <button type="button" class="action-card" id="dash-rec-rev-btn">
           <div>
-            <span class="badge ${summary.totalMistakes > 0 ? 'badge-warning' : 'badge-success'}">Recommended Revision</span>
+            <div class="stu-action-head">
+              <span class="stu-action-ico ${summary.totalMistakes > 0 ? 'is-amber' : 'is-green'}">${ico('repeat', 20)}</span>
+              <span class="badge ${summary.totalMistakes > 0 ? 'badge-warning' : 'badge-success'}">Recommended Revision</span>
+            </div>
             <h2 class="action-card-title" style="margin-top:10px;">
               ${recChapter ? esc(recChapter.title.replace(/^Chapter \d+:\s*/i, '')) : 'Mistake Notebook'}
             </h2>
@@ -361,38 +424,44 @@
 
       <section class="card card-sky" style="margin-bottom:20px;">
         <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:16px;">
-          <div>
-            <span class="badge badge-navy">Gemini AI • Class 8</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Selected-Chapter Exam</h2>
-            <p class="action-card-desc">Choose chapters for a 25-question mixed exam (Easy + Moderate + Hard, 70s/question, locked option).</p>
+          <div class="row-wrap" style="gap:12px;align-items:center;">
+            <span class="stu-action-ico is-indigo">${ico('sparkles', 22)}</span>
+            <div>
+              <span class="badge badge-navy">Gemini AI • Class 8</span>
+              <h2 class="action-card-title" style="margin-top:6px;">Selected-Chapter Exam</h2>
+              <p class="action-card-desc">Choose chapters for a 25-question mixed exam (Easy + Moderate + Hard, 70s/question).</p>
+            </div>
           </div>
-          <button type="button" class="btn btn-primary" id="dash-open-ai-exam">Choose Chapters</button>
+          <button type="button" class="btn btn-primary" id="dash-open-ai-exam">${ico('sparkles', 15)} Choose Chapters</button>
         </div>
       </section>
 
       <section class="timetable-card live-schedule-card" style="margin-bottom:20px;">
-        <div style="flex:1;min-width:220px;">
-          <div class="row-wrap" style="gap:8px;align-items:center;">
-            <span class="badge ${scheduleSummary?.currentBlock ? 'badge-success' : 'badge-navy'}">
-              ${scheduleSummary?.currentBlock ? 'LIVE NOW' : (scheduleSummary?.dayLabel || 'Mon–Sat + Sunday Plan')}
-            </span>
-            ${scheduleSummary?.currentBlock ? `
-              <span class="small-note" style="font-weight:700;color:var(--navy-900);">
-                ${global.ARSchedule.displayTime(scheduleSummary.currentBlock.start)} – ${global.ARSchedule.displayTime(scheduleSummary.currentBlock.end)}
-                (${scheduleSummary.minutesLeft}m left)
+        <div class="row-wrap" style="gap:12px;align-items:center;flex:1;min-width:220px;">
+          <span class="stu-action-ico is-green">${ico('calendar', 21)}</span>
+          <div style="flex:1;min-width:190px;">
+            <div class="row-wrap" style="gap:8px;align-items:center;">
+              <span class="badge ${scheduleSummary?.currentBlock ? 'badge-success' : 'badge-navy'}">
+                ${scheduleSummary?.currentBlock ? '<span class="stu-live-dot"></span> LIVE NOW' : (scheduleSummary?.dayLabel || 'Mon–Sat + Sunday Plan')}
               </span>
-            ` : ''}
+              ${scheduleSummary?.currentBlock ? `
+                <span class="small-note" style="font-weight:700;color:var(--navy-900);">
+                  ${global.ARSchedule.displayTime(scheduleSummary.currentBlock.start)} – ${global.ARSchedule.displayTime(scheduleSummary.currentBlock.end)}
+                  (${scheduleSummary.minutesLeft}m left)
+                </span>
+              ` : ''}
+            </div>
+            <h2 class="action-card-title" style="margin-top:6px;">
+              ${scheduleSummary?.currentBlock ? esc(scheduleSummary.currentBlock.title) : 'Daily study timetable'}
+            </h2>
+            <p class="action-card-desc">
+              ${scheduleSummary?.nextBlock
+                ? `Next up at ${global.ARSchedule.displayTime(scheduleSummary.nextBlock.start)}: <strong>${esc(scheduleSummary.nextBlock.title)}</strong>`
+                : 'Interactive daily schedule with chapter focus tracking and Sunday revision slots.'}
+            </p>
           </div>
-          <h2 class="action-card-title" style="margin-top:8px;">
-            ${scheduleSummary?.currentBlock ? esc(scheduleSummary.currentBlock.title) : 'Daily study timetable'}
-          </h2>
-          <p class="action-card-desc">
-            ${scheduleSummary?.nextBlock
-              ? `Next up at ${global.ARSchedule.displayTime(scheduleSummary.nextBlock.start)}: <strong>${esc(scheduleSummary.nextBlock.title)}</strong>`
-              : 'Interactive daily schedule with chapter focus tracking and Sunday revision slots.'}
-          </p>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" id="dash-view-timetable">Open Interactive Timetable</button>
+        <button type="button" class="btn btn-primary btn-sm" id="dash-view-timetable">${ico('clock', 15)} Open Timetable</button>
       </section>
 
       <dialog id="dash-ai-exam-dialog" style="width:min(760px, calc(100% - 24px));max-height:88vh;padding:0;border:1px solid var(--border-light);border-radius:8px;color:var(--text-primary);">
@@ -449,17 +518,20 @@
       ${wod ? `
         <section class="card card-sky" style="margin-bottom:20px;">
           <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;">
-            <div>
-              <span class="badge badge-navy">Word of the Day</span>
-              <strong style="margin-left:8px;font-size:1.05rem;color:var(--navy-900);">${esc(wod.word)}</strong>
-              <span class="small-note" style="margin-left:6px;">(${esc(wod.hindiMeaning)}) — ${esc(wod.englishMeaning)}</span>
+            <div class="row-wrap" style="gap:11px;align-items:center;">
+              <span class="stu-action-ico is-teal">${ico('dictionary', 20)}</span>
+              <div>
+                <span class="badge badge-navy">Word of the Day</span>
+                <strong style="margin-left:8px;font-size:1.05rem;color:var(--navy-900);">${esc(wod.word)}</strong>
+                <div class="small-note" style="margin-top:3px;">(${esc(wod.hindiMeaning)}) — ${esc(wod.englishMeaning)}</div>
+              </div>
             </div>
             <div class="row-wrap" style="gap:8px;">
               ${global.ARSpeech && global.ARSpeech.isSupported() ? `
-                <button type="button" class="btn btn-secondary btn-sm" id="dash-wod-speak">&#128266; Listen</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="dash-wod-speak">${ico('volume', 14)} Listen</button>
               ` : ''}
-              <button type="button" class="btn btn-secondary btn-sm" id="dash-dict-btn">Dictionary</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="dash-vocab-btn">Vocabulary Builder &rarr;</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-dict-btn">${ico('dictionary', 14)} Dictionary</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-vocab-btn">${ico('book', 14)} Vocabulary &rarr;</button>
             </div>
           </div>
         </section>
@@ -467,7 +539,7 @@
 
       <section aria-label="10 Independent Syllabus Sections">
         <h2 class="section-heading">
-          <span>Your subjects and chapters</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;">${ico('book', 19)} Your subjects and chapters</span>
           <span class="small-note">${summary.overallPrepPct}% complete</span>
         </h2>
         <p class="page-subtitle" style="margin:-8px 0 14px;">Pick a subject, then open a chapter to learn and practise.</p>
@@ -475,13 +547,19 @@
           ${subjects.map((sub) => {
             const st = summary.subjectStats.find((x) => x.id === sub.id) || { completedChapters: 0, totalChapters: (sub.chapters || []).length, accuracy: null };
             const pct = st.totalChapters > 0 ? Math.round((st.completedChapters / st.totalChapters) * 100) : 0;
+            const sm = subjectMeta(sub.id || sub.name);
             return `
-              <button type="button" class="card card-compact action-card" style="gap:8px;" data-open-section="${esc(sub.id)}">
-                <div class="row-wrap" style="justify-content:space-between;width:100%;">
-                  <strong style="color:var(--navy-900);">${esc(sub.name)}</strong>
-                  <span class="badge badge-sky">${st.totalChapters} Units</span>
+              <button type="button" class="card card-compact action-card stu-subject-card" style="gap:10px;" data-open-section="${esc(sub.id)}">
+                <div class="row-wrap" style="justify-content:space-between;width:100%;align-items:center;gap:10px;">
+                  <div class="row-wrap" style="gap:11px;align-items:center;flex-wrap:nowrap;min-width:0;">
+                    <span class="stu-action-ico ${sm.tone}">${ico(sm.icon, 21)}</span>
+                    <div style="text-align:left;min-width:0;">
+                      <strong style="color:var(--navy-900);display:block;font-size:0.98rem;">${esc(sub.name)}</strong>
+                      <span class="small-note">Done: ${st.completedChapters}/${st.totalChapters} &bull; Acc: ${st.accuracy !== null ? st.accuracy + '%' : '—'}</span>
+                    </div>
+                  </div>
+                  <span class="badge ${pct >= 100 ? 'badge-success' : 'badge-sky'}">${st.totalChapters} Units</span>
                 </div>
-                <div class="small-note">Done: ${st.completedChapters}/${st.totalChapters} • Accuracy: ${st.accuracy !== null ? st.accuracy + '%' : '—'}</div>
                 <div class="progress-track">
                   <div class="progress-fill" style="width:${pct}%;"></div>
                 </div>
