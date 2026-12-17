@@ -65,6 +65,17 @@
           ${entry.hindiDefinition ? `<div style="margin-top:6px;"><strong>Hindi Definition:</strong> ${esc(entry.hindiDefinition)}</div>` : ''}
         </div>
 
+        ${Array.isArray(entry.hindiMeanings) && entry.hindiMeanings.length > 0 ? `
+          <div style="margin-top:12px;">
+            <div class="small-note" style="font-weight:700;color:var(--teal-700);margin-bottom:6px;">हिंदी अर्थ (Hindi Meanings)</div>
+            <div class="vocab-meanings-grid">
+              ${entry.hindiMeanings.slice(0, 4).map((m, idx) => `
+                <div class="vocab-meaning-pill"><strong>${idx + 1}.</strong> ${esc(m.replace(/^\d+[.)]\s*/, ''))}</div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
         ${meanings.length > 0 ? `
           <div style="margin-top:12px;">
             <div class="small-note" style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">4 Meanings &amp; Uses</div>
@@ -305,7 +316,417 @@
     }
   }
 
+  // =========================================================
+  // Floating "D" Quick Hindi Dictionary (Revision & Mistakes)
+  // =========================================================
+  const FLOATING_STOP_WORDS = new Set([
+    'that', 'this', 'with', 'from', 'your', 'have', 'what', 'when', 'where', 'which',
+    'will', 'would', 'should', 'could', 'there', 'their', 'about', 'after', 'before',
+    'because', 'between', 'under', 'above', 'below', 'while', 'during', 'through',
+    'each', 'other', 'some', 'such', 'only', 'also', 'more', 'most', 'very', 'just',
+    'been', 'being', 'were', 'they', 'them', 'then', 'than', 'into', 'over', 'both',
+    'answer', 'correct', 'wrong', 'question', 'explanation', 'chapter', 'revision',
+    'mistake', 'mistakes', 'section', 'pending', 'completed', 'complete', 'practice',
+    'notebook', 'option', 'options', 'total', 'score', 'marked', 'today'
+  ]);
+
+  const floatingState = {
+    allowed: false,
+    open: false,
+    tapMode: true,
+    loading: false,
+    query: '',
+    result: null,
+    error: '',
+    pageWords: [],
+    fabEl: null,
+    panelEl: null,
+    docListenerBound: false
+  };
+
+  function isFloatingContextAllowed(route, params = {}) {
+    if (!global.ARAuth || !global.ARAuth.isStudent || !global.ARAuth.isStudent()) return false;
+    if (route === 'mistakes') return true;
+    if (route === 'chapter') {
+      const tab = String(params?.tab || '').trim();
+      return tab === 'revision' || tab === 'notes';
+    }
+    return false;
+  }
+
+  function extractPageWords() {
+    const main = document.getElementById('main-content');
+    if (!main) return [];
+    const text = String(main.innerText || main.textContent || '');
+    const tokens = text.match(/\b[A-Za-z]{4,22}\b/g) || [];
+    const counts = new Map();
+    for (const raw of tokens) {
+      const lower = raw.toLowerCase();
+      if (FLOATING_STOP_WORDS.has(lower)) continue;
+      if (!counts.has(lower)) counts.set(lower, { word: raw, count: 0 });
+      counts.get(lower).count += 1;
+    }
+    return [...counts.values()]
+      .sort((a, b) => (b.word.length - a.word.length) || (a.count - b.count))
+      .slice(0, 12)
+      .map((item) => item.word);
+  }
+
+  function extractWordFromPoint(clientX, clientY) {
+    let node = null;
+    let offset = 0;
+    let caretRect = null;
+
+    if (typeof document.caretRangeFromPoint === 'function') {
+      const range = document.caretRangeFromPoint(clientX, clientY);
+      if (range && range.startContainer) {
+        node = range.startContainer;
+        offset = range.startOffset;
+        try { caretRect = range.getBoundingClientRect(); } catch (_e) {}
+      }
+    } else if (typeof document.caretPositionFromPoint === 'function') {
+      const pos = document.caretPositionFromPoint(clientX, clientY);
+      if (pos && pos.offsetNode) {
+        node = pos.offsetNode;
+        offset = pos.offset;
+      }
+    }
+
+    if (!node || node.nodeType !== 3) return '';
+    if (caretRect && (Math.abs(caretRect.top - clientY) > 36 || clientX < caretRect.left - 24 || clientX > caretRect.right + 24)) {
+      return '';
+    }
+
+    const txt = String(node.nodeValue || '');
+    if (!txt) return '';
+    const isWordChar = (ch) => /[A-Za-z0-9'\-\u0900-\u097F]/.test(ch);
+    let idx = Math.min(Math.max(0, offset), Math.max(0, txt.length - 1));
+    if (!isWordChar(txt[idx]) && idx > 0 && isWordChar(txt[idx - 1])) {
+      idx -= 1;
+    }
+    if (!isWordChar(txt[idx])) return '';
+
+    let start = idx;
+    let end = idx + 1;
+    while (start > 0 && isWordChar(txt[start - 1])) start -= 1;
+    while (end < txt.length && isWordChar(txt[end])) end += 1;
+
+    return txt.slice(start, end).replace(/^['-]+|['-]+$/g, '').trim();
+  }
+
+  function buildHindiMeaningsList(entry) {
+    if (!entry) return [];
+    const list = [];
+    if (Array.isArray(entry.hindiMeanings)) {
+      for (const item of entry.hindiMeanings) {
+        const clean = String(item || '').replace(/^\d+[.)]\s*/, '').trim();
+        if (clean && !list.includes(clean)) list.push(clean);
+      }
+    }
+    if (list.length < 3 && entry.hindiMeaning) {
+      const hm = String(entry.hindiMeaning).trim();
+      if (hm && !list.includes(hm)) list.push(hm);
+    }
+    if (list.length < 3 && entry.hindiDefinition) {
+      const hd = String(entry.hindiDefinition).trim();
+      if (hd && !list.includes(hd)) list.push(hd);
+    }
+    if (list.length < 3 && Array.isArray(entry.meanings)) {
+      for (const m of entry.meanings) {
+        const clean = String(m || '').replace(/^\d+[.)]\s*/, '').trim();
+        if (clean && /[\u0900-\u097F]/.test(clean) && !list.includes(clean)) {
+          list.push(clean);
+        }
+      }
+    }
+    return list.slice(0, 4);
+  }
+
+  function ensureFloatingDom() {
+    if (!floatingState.fabEl) {
+      const fab = document.createElement('button');
+      fab.type = 'button';
+      fab.id = 'floating-dict-fab';
+      fab.className = 'fdict-fab hidden';
+      fab.setAttribute('aria-label', 'Open Floating Hindi Dictionary');
+      fab.title = 'Hindi Dictionary (Tap any word)';
+      fab.innerHTML = '<span>D</span><span class="fdict-fab-badge">HI</span>';
+      fab.addEventListener('click', () => {
+        const selText = typeof window.getSelection === 'function' ? String(window.getSelection().toString() || '').trim() : '';
+        floatingState.open = !floatingState.open;
+        if (floatingState.open) {
+          floatingState.pageWords = extractPageWords();
+          renderFloatingPanel();
+          if (selText && selText.length <= 200) {
+            lookupFloatingWord(selText);
+          } else {
+            setTimeout(() => document.getElementById('fdict-input')?.focus(), 40);
+          }
+        } else {
+          renderFloatingPanel();
+        }
+      });
+      document.body.appendChild(fab);
+      floatingState.fabEl = fab;
+    }
+
+    if (!floatingState.panelEl) {
+      const panel = document.createElement('aside');
+      panel.id = 'floating-dict-panel';
+      panel.className = 'fdict-panel hidden';
+      panel.setAttribute('aria-label', 'Floating Hindi Dictionary');
+      document.body.appendChild(panel);
+      floatingState.panelEl = panel;
+    }
+
+    if (!floatingState.docListenerBound) {
+      floatingState.docListenerBound = true;
+      document.addEventListener('click', (e) => {
+        if (!floatingState.allowed || !floatingState.open || !floatingState.tapMode) return;
+        const target = e.target;
+        if (!(target instanceof Element)) return;
+        if (target.closest('#floating-dict-panel, #floating-dict-fab, #app-dialog, button, a, input, select, textarea, label, summary, header, nav')) {
+          return;
+        }
+        const main = document.getElementById('main-content');
+        if (!main || !main.contains(target)) return;
+
+        const tappedWord = extractWordFromPoint(e.clientX, e.clientY);
+        if (tappedWord && tappedWord.length >= 2) {
+          lookupFloatingWord(tappedWord);
+        }
+      });
+    }
+  }
+
+  async function lookupFloatingWord(rawText) {
+    const term = String(rawText || '').trim().slice(0, 200);
+    if (!term) return;
+    floatingState.query = term;
+    floatingState.error = '';
+
+    const lower = term.toLowerCase();
+    const recentHit = (await getRecentEntries()).find((e) => String(e.word || '').toLowerCase() === lower);
+    if (recentHit && Array.isArray(recentHit.hindiMeanings) && recentHit.hindiMeanings.length >= 3) {
+      floatingState.result = recentHit;
+      floatingState.loading = false;
+      renderFloatingPanel();
+      return;
+    }
+
+    if (!navigator.onLine || !global.ARApi?.getCsrfToken()) {
+      const vocabWords = await global.ARStorage.getAllVocabulary();
+      const localHit = recentHit || vocabWords.find((w) => String(w.word || '').toLowerCase() === lower);
+      if (localHit) {
+        floatingState.result = localHit;
+      } else {
+        floatingState.result = null;
+        floatingState.error = 'Offline Mode: Naya word search karne ke liye internet zaroori hai.';
+      }
+      floatingState.loading = false;
+      renderFloatingPanel();
+      return;
+    }
+
+    floatingState.loading = true;
+    renderFloatingPanel();
+    try {
+      const res = await global.ARApi.aiRequest({
+        action: 'dictionary',
+        word: term,
+        requireHindiMeanings: true
+      });
+      if (res && res.entry) {
+        floatingState.result = res.entry;
+        await saveRecentEntry(res.entry);
+      } else {
+        floatingState.error = 'Meaning load nahi ho paayi.';
+      }
+    } catch (err) {
+      floatingState.error = err.message || 'Could not look up this word.';
+    } finally {
+      floatingState.loading = false;
+      renderFloatingPanel();
+    }
+  }
+
+  function renderFloatingPanel() {
+    ensureFloatingDom();
+    const esc = global.ARAnalytics.escapeHtml;
+    const { fabEl, panelEl } = floatingState;
+
+    if (!floatingState.allowed) {
+      fabEl.classList.add('hidden');
+      panelEl.classList.add('hidden');
+      document.body.classList.remove('fdict-tap-active');
+      return;
+    }
+
+    fabEl.classList.remove('hidden');
+    fabEl.classList.toggle('is-open', floatingState.open);
+    fabEl.innerHTML = floatingState.open
+      ? '<span>&times;</span>'
+      : '<span>D</span><span class="fdict-fab-badge">HI</span>';
+
+    document.body.classList.toggle('fdict-tap-active', floatingState.open && floatingState.tapMode);
+
+    if (!floatingState.open) {
+      panelEl.classList.add('hidden');
+      return;
+    }
+
+    panelEl.classList.remove('hidden');
+    const hindiList = buildHindiMeaningsList(floatingState.result);
+    const speechReady = global.ARSpeech && global.ARSpeech.isSupported();
+
+    panelEl.innerHTML = `
+      <div class="fdict-head">
+        <div class="fdict-head-title">
+          <span class="fdict-d-pill">D</span>
+          <span>Hindi Dictionary</span>
+        </div>
+        <div class="row-wrap" style="gap:6px;align-items:center;">
+          <button type="button" class="fdict-tap-toggle ${floatingState.tapMode ? 'is-on' : ''}" id="fdict-tap-toggle">
+            ${floatingState.tapMode ? '👆 Tap Word: ON' : 'Tap Word: OFF'}
+          </button>
+          <button type="button" class="fdict-close" id="fdict-close-btn" aria-label="Close Floating Dictionary">&times;</button>
+        </div>
+      </div>
+
+      <div class="fdict-body">
+        <form id="fdict-form" class="fdict-form">
+          <input id="fdict-input" type="search" class="input" value="${esc(floatingState.query)}" placeholder="Word ya sentence likhein / screen par tap karein..." required>
+          <button type="submit" class="btn btn-primary btn-sm" ${floatingState.loading ? 'disabled' : ''}>
+            ${floatingState.loading ? '...' : 'Meaning'}
+          </button>
+        </form>
+
+        ${floatingState.loading ? `
+          <div class="fdict-result">
+            <div class="small-note" style="font-weight:700;color:var(--navy-900);">"${esc(floatingState.query)}" ki Hindi meanings dhoondh rahe hain...</div>
+          </div>
+        ` : floatingState.error ? `
+          <div class="notice-banner is-warning" style="padding:8px 10px;font-size:0.78rem;">${esc(floatingState.error)}</div>
+        ` : floatingState.result ? `
+          <div class="fdict-result">
+            <div class="fdict-word-row">
+              <div class="row-wrap" style="gap:6px;align-items:center;">
+                <h3 class="fdict-word-title">${esc(floatingState.result.word)}</h3>
+                ${floatingState.result.partOfSpeech ? `<span class="badge badge-sky">${esc(floatingState.result.partOfSpeech)}</span>` : ''}
+              </div>
+              <div class="row-wrap" style="gap:5px;">
+                ${speechReady ? `<button type="button" class="btn btn-secondary btn-sm" id="fdict-speak-btn">&#128266;</button>` : ''}
+                <button type="button" class="btn btn-sky btn-sm" id="fdict-save-btn">+ Save</button>
+              </div>
+            </div>
+            ${hindiList.length > 0 ? `
+              <div class="fdict-hindi-list">
+                ${hindiList.map((m, i) => `
+                  <div class="fdict-hindi-item">
+                    <span class="fdict-hindi-num">${i + 1}</span>
+                    <span>${esc(m)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<div class="small-note">Hindi meaning available nahi hai.</div>`}
+          </div>
+        ` : `
+          <div class="fdict-result">
+            <div class="small-note" style="color:var(--navy-900);font-weight:600;margin:0;">
+              Revision ya Mistake me jis <strong>word</strong> par dikkat ho, bas screen par us word par <strong>tap</strong> karein — turant 3–4 Hindi meanings dikhengi!
+            </div>
+          </div>
+        `}
+
+        ${floatingState.pageWords.length > 0 ? `
+          <div>
+            <div class="small-note" style="font-weight:700;margin-bottom:4px;">Screen Words (Tap for Hindi meaning):</div>
+            <div class="fdict-chips">
+              ${floatingState.pageWords.map((w) => `<button type="button" class="fdict-chip" data-fdict-word="${esc(w)}">${esc(w)}</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    panelEl.querySelector('#fdict-close-btn')?.addEventListener('click', () => {
+      floatingState.open = false;
+      renderFloatingPanel();
+    });
+
+    panelEl.querySelector('#fdict-tap-toggle')?.addEventListener('click', () => {
+      floatingState.tapMode = !floatingState.tapMode;
+      renderFloatingPanel();
+    });
+
+    panelEl.querySelector('#fdict-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const val = panelEl.querySelector('#fdict-input')?.value || '';
+      lookupFloatingWord(val);
+    });
+
+    panelEl.querySelectorAll('[data-fdict-word]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const word = chip.getAttribute('data-fdict-word');
+        if (word) lookupFloatingWord(word);
+      });
+    });
+
+    panelEl.querySelector('#fdict-speak-btn')?.addEventListener('click', () => {
+      if (!floatingState.result) return;
+      const hiText = buildHindiMeaningsList(floatingState.result).slice(0, 2).join(', ');
+      global.ARSpeech?.speakBilingual(floatingState.result.word, hiText || floatingState.result.hindiMeaning || '');
+    });
+
+    panelEl.querySelector('#fdict-save-btn')?.addEventListener('click', async () => {
+      if (!floatingState.result) return;
+      const uid = global.ARAuth?.getCurrentUser()?.userId || 'ali';
+      const entry = floatingState.result;
+      const wordId = `dict_${String(entry.word).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+      await global.ARStorage.saveVocabularyList([{
+        wordId,
+        chapterId: 'dictionary-saved',
+        subjectId: 'english-grammar',
+        word: entry.word,
+        englishMeaning: entry.englishMeaning || '',
+        hindiMeaning: entry.hindiMeaning || hindiList[0] || '',
+        hindiDefinition: entry.hindiDefinition || '',
+        hindiMeanings: hindiList,
+        meanings: entry.meanings || [],
+        synonyms: entry.synonyms || [],
+        antonyms: entry.antonyms || [],
+        ncertLine: entry.exampleSentence || '',
+        exampleSentence: entry.exampleSentence || '',
+        pronunciation: entry.pronunciation || '',
+        savedByUsers: [uid],
+        favouriteByUsers: [],
+        masteredByUsers: []
+      }]);
+      const btn = panelEl.querySelector('#fdict-save-btn');
+      if (btn) { btn.textContent = 'Saved ✓'; btn.disabled = true; }
+      global.ARApp.showToast(`"${entry.word}" saved to Word Bank!`, 'success');
+    });
+  }
+
+  function syncFloatingContext(route, params = {}) {
+    floatingState.allowed = isFloatingContextAllowed(route, params);
+    if (!floatingState.allowed) {
+      floatingState.open = false;
+    } else if (floatingState.open) {
+      floatingState.pageWords = extractPageWords();
+    }
+    renderFloatingPanel();
+  }
+
   global.ARDictionary = {
-    renderDictionary
+    renderDictionary,
+    syncFloatingContext,
+    openFloatingDictionary: (initialWord = '') => {
+      floatingState.allowed = true;
+      floatingState.open = true;
+      floatingState.pageWords = extractPageWords();
+      renderFloatingPanel();
+      if (initialWord) lookupFloatingWord(initialWord);
+    }
   };
 })(window);

@@ -213,11 +213,13 @@
     if (!main) return;
 
     if (!user) {
+      global.ARDictionary?.syncFloatingContext?.('', {});
       global.ARAuth.renderAuthGate(main, { bootstrapped: true, onAuthenticated: () => restartApp() });
       return;
     }
 
     if (user.role === 'parent') {
+      global.ARDictionary?.syncFloatingContext?.('parent', {});
       updateShellForRole('parent');
       await global.ARParent.renderParentDashboard(main);
       return;
@@ -279,6 +281,7 @@
       `;
     }
 
+    global.ARDictionary?.syncFloatingContext?.(route, params);
     global.scrollTo({ top: 0, behavior: 'instant' });
   }
 

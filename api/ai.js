@@ -40,10 +40,11 @@ module.exports = withAuth(async function handler(req, res) {
     }
   }
   if (action === 'dictionary' && body.word && !body.forceRefresh) {
-    const cleanWord = String(body.word || '').trim().toLowerCase();
+    const cleanWord = String(body.word || '').trim().slice(0, 200).toLowerCase();
     if (cleanWord) {
       const cached = await db.collection('aiContent').findOne({ id: `dict:${cleanWord}`, type: 'dictionary' });
-      if (cached && cached.entry) {
+      const hasHindiList = Array.isArray(cached?.entry?.hindiMeanings) && cached.entry.hindiMeanings.length >= 3;
+      if (cached && cached.entry && (!body.requireHindiMeanings || hasHindiList)) {
         return sendJson(res, 200, { ok: true, cached: true, entry: cached.entry });
       }
     }

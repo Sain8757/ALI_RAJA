@@ -3421,3 +3421,261 @@ body {
   line-height: 1.45;
   color: #e0f2fe;
 }
+
+/* =========================================================
+   Floating "D" Hindi Dictionary (Revision & Mistakes)
+   ========================================================= */
+.fdict-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  z-index: 940;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(135deg, #0b1e3b 0%, #0284c7 100%);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px rgba(15, 37, 71, 0.34);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fdict-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(2, 132, 199, 0.42);
+}
+
+.fdict-fab.is-open {
+  background: #0f2547;
+  box-shadow: 0 8px 22px rgba(15, 37, 71, 0.36);
+}
+
+.fdict-fab-badge {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  font-size: 0.56rem;
+  font-weight: 800;
+  background: #f59e0b;
+  color: #0b1e3b;
+  padding: 1px 4px;
+  border-radius: 999px;
+  border: 1px solid #ffffff;
+}
+
+.fdict-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 82px;
+  width: min(390px, calc(100vw - 24px));
+  max-height: min(56vh, 430px);
+  z-index: 939;
+  background: #ffffff;
+  border: 1.5px solid #bae6fd;
+  border-radius: 18px;
+  box-shadow: 0 20px 50px rgba(9, 24, 50, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fdict-head {
+  background: linear-gradient(135deg, #0b1e3b 0%, #153566 65%, #0284c7 100%);
+  color: #ffffff;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fdict-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.fdict-d-pill {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #0b1e3b;
+  font-weight: 900;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fdict-tap-toggle {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #e0f2fe;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.fdict-tap-toggle.is-on {
+  background: #22c55e;
+  border-color: #86efac;
+  color: #052e16;
+}
+
+.fdict-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fdict-body {
+  padding: 10px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.fdict-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.fdict-form .input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 0.86rem;
+  border-radius: 10px;
+}
+
+.fdict-result {
+  background: #f8fbff;
+  border: 1px solid #dbeafe;
+  border-radius: 13px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.fdict-word-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fdict-word-title {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--navy-900);
+}
+
+.fdict-hindi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fdict-hindi-item {
+  background: #ffffff;
+  border: 1px solid #e0f2fe;
+  border-radius: 10px;
+  padding: 6px 9px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--navy-900);
+  line-height: 1.38;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.fdict-hindi-num {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.fdict-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.fdict-chip {
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: var(--navy-900);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.fdict-chip:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+}
+
+body.fdict-tap-active #main-content {
+  cursor: pointer;
+}
+
+@media (max-width: 1024px) {
+  .fdict-fab {
+    right: 12px;
+    bottom: calc(var(--bottom-nav-height) + 14px + var(--safe-bottom));
+    width: 44px;
+    height: 44px;
+    font-size: 1.08rem;
+  }
+
+  .fdict-panel {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    bottom: calc(var(--bottom-nav-height) + 64px + var(--safe-bottom));
+    max-height: min(50vh, 390px);
+    border-radius: 15px;
+  }
+
+  .fdict-form .input {
+    font-size: 16px;
+  }
+}
