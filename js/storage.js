@@ -29,7 +29,10 @@
     excessiveTimeThresholdSec: 105,
     notesMinMinutes: 35,
     vocabSecPerWord: 60,
-    ncertMinMinutes: 30
+    ncertMinMinutes: 30,
+    rewardStars: 0,
+    latestRewardNote: '',
+    latestRewardAt: null
   };
 
   let dbPromise = null;

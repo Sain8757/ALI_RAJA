@@ -1482,5 +1482,35 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, restoredSettings, restoredQuestionsCount });
   }
 
+  if (action === 'award_star') {
+    const delta = Math.max(-5, Math.min(5, Math.round(Number(body.delta ?? 1))));
+    const note = String(body.note || '').trim().slice(0, 140);
+    const settingsDoc = await db.collection('studentProgress').findOne({
+      userId: student.userId,
+      recordKey: 'settings'
+    });
+    const prevSettings = (settingsDoc && settingsDoc.value) || {};
+    const nextStars = Math.max(0, Number(prevSettings.rewardStars || 0) + delta);
+    const nextSettings = {
+      ...prevSettings,
+      rewardStars: nextStars,
+      ...(note ? { latestRewardNote: note, latestRewardAt: Date.now() } : { latestRewardAt: Date.now() })
+    };
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: 'settings' },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: 'settings',
+          recordType: 'settings',
+          value: nextSettings,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, rewardStars: nextStars, settings: nextSettings });
+  }
+
   return sendError(res, 400, 'Unknown parent action.', 'BAD_ACTION');
 }, { roles: ['parent'] });

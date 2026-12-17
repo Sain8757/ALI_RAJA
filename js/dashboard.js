@@ -115,6 +115,7 @@
               <span class="hero-eyebrow" style="margin:0;">${ico('sparkles', 13)} YOUR JMI STUDY SPACE</span>
               <span class="hero-pill" style="gap:5px;">${ico('flame', 13)} Streak: ${summary.streak}d</span>
               <span class="hero-pill" style="gap:5px;">${ico('book', 13)} ${summary.overallPrepPct}% Syllabus</span>
+              <span class="hero-pill" style="gap:5px;background:rgba(251,191,36,0.22);color:#fef3c7;border:1px solid rgba(251,191,36,0.4);">⭐ ${Number(settings.rewardStars || 0)} Stars</span>
             </div>
             <div class="hero-jmi-strip" id="dash-jmi-live-strip" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
               <span class="hero-pill" id="dash-jmi-countdown" style="background:rgba(245,158,11,0.22);border:1px solid rgba(251,191,36,0.45);color:#fef3c7;font-weight:800;">
@@ -131,6 +132,11 @@
                 ? `<strong>Parent&rsquo;s Focus:</strong> ${esc(studyPlan.focusNote)}`
                 : `Complete ${summary.dailyGoal} Class 8 NCERT questions and ${summary.dailyMinutesGoal} minutes of focused study today.`}
             </p>
+            ${settings.latestRewardNote && settings.latestRewardAt && (Date.now() - Number(settings.latestRewardAt)) < 86400000 ? `
+              <div style="margin:0 0 10px;padding:7px 11px;border-radius:10px;background:rgba(251,191,36,0.18);border:1px solid rgba(251,191,36,0.35);color:#fef3c7;font-size:0.84rem;font-weight:700;">
+                ⭐ Parent&rsquo;s Praise: &ldquo;${esc(settings.latestRewardNote)}&rdquo;
+              </div>
+            ` : ''}
             <div class="row-wrap" style="gap:8px;">
               ${continueCh ? `
                 <button type="button" class="btn btn-sky" id="dash-continue-btn">

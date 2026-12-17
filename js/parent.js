@@ -388,6 +388,73 @@
       return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
     };
 
+    const defaultSubFilter = global._parentSubjectFilter && subjects.some((s) => s.id === global._parentSubjectFilter)
+      ? global._parentSubjectFilter
+      : (subjects.find((s) => (s.chapters || []).some((c) => c.id === selectedMediaChapterId))?.id || 'all');
+
+    function buildSubjectOptions(selSubId = 'all', includeAll = true) {
+      const allOpt = includeAll ? `<option value="all" ${selSubId === 'all' ? 'selected' : ''}>All Subjects (${subjects.length} • ${allChapterEntries.length} Ch)</option>` : '';
+      return allOpt + subjects.map((s) => (
+        `<option value="${esc(s.id)}" ${s.id === selSubId ? 'selected' : ''}>${esc(s.name)} (${(s.chapters || []).length} Ch)</option>`
+      )).join('');
+    }
+
+    function buildCategorizedChapterOptions(selectedChId, subjectFilter = 'all', tagFn = null, includeNoneLabel = '') {
+      const subs = subjectFilter && subjectFilter !== 'all'
+        ? subjects.filter((s) => s.id === subjectFilter)
+        : subjects;
+      const head = includeNoneLabel ? `<option value="">${esc(includeNoneLabel)}</option>` : '';
+      return head + subs.map((s) => {
+        const chs = s.chapters || [];
+        if (chs.length === 0) return '';
+        return `
+          <optgroup label="${esc(s.name)} (${chs.length})">
+            ${chs.map((c) => {
+              const tag = typeof tagFn === 'function' ? tagFn(c) : '';
+              return `<option value="${esc(c.id)}" ${c.id === selectedChId ? 'selected' : ''}>${esc(c.title)}${tag ? ` (${esc(tag)})` : ''}</option>`;
+            }).join('')}
+          </optgroup>
+        `;
+      }).join('');
+    }
+
+    function getSubjectReadinessSummary(subjectFilter = 'all') {
+      const pool = subjectFilter && subjectFilter !== 'all'
+        ? (subjectMap.get(subjectFilter)?.chapters || [])
+        : allChapterEntries;
+      const total = pool.length || 1;
+      const pdfs = pool.filter((c) => c.ncertPdf && c.ncertPdf.uploadId).length;
+      const vids = pool.filter((c) => Array.isArray(c.youtubeVideos) && c.youtubeVideos.length > 0).length;
+      const notes = pool.filter((c) => aiNotesByChapter.has(c.id)).length;
+      const vocabs = pool.filter((c) => (vocabCountByChapter.get(c.id) || 0) > 0).length;
+      const mcqs = pool.filter((c) => (Number(c.parentDocMeta?.count) || 0) > 0 || questions.some((q) => q.chapterId === c.id && q.isParentDoc && !q.disabledByParent)).length;
+      const label = subjectFilter && subjectFilter !== 'all' ? (subjectMap.get(subjectFilter)?.shortName || 'Subject') : 'All Syllabus';
+      return `${esc(label)} (${pool.length} Ch): PDF <strong>${pdfs}/${pool.length}</strong> • Vid <strong>${vids}/${pool.length}</strong> • Notes <strong>${notes}/${pool.length}</strong> • Vocab <strong>${vocabs}/${pool.length}</strong> • Doc MCQs <strong>${mcqs}/${pool.length}</strong>`;
+    }
+
+    function wireSubjectChapterPair(panelEl, subSelId, chSelId, tagFn, onChapterChange, statsHostId = '') {
+      const subSel = panelEl.querySelector(`#${subSelId}`);
+      const chSel = panelEl.querySelector(`#${chSelId}`);
+      const statsEl = statsHostId ? panelEl.querySelector(`#${statsHostId}`) : null;
+      if (!subSel || !chSel) return;
+      if (statsEl) statsEl.innerHTML = getSubjectReadinessSummary(subSel.value);
+      subSel.addEventListener('change', () => {
+        const subVal = subSel.value || 'all';
+        global._parentSubjectFilter = subVal;
+        const allowed = subVal === 'all' ? allChapterEntries : (subjectMap.get(subVal)?.chapters || []);
+        const keepCur = allowed.some((c) => c.id === chSel.value) ? chSel.value : (allowed[0]?.id || '');
+        chSel.innerHTML = buildCategorizedChapterOptions(keepCur, subVal, tagFn);
+        if (statsEl) statsEl.innerHTML = getSubjectReadinessSummary(subVal);
+        if (typeof onChapterChange === 'function' && chSel.value) {
+          onChapterChange(chSel.value);
+        }
+      });
+    }
+
+    const jmiReadiness = global.ARStudentTools?.computeJmiEntranceScoreboard
+      ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, effectiveSettings.targetExamDate || '2027-05-15')
+      : null;
+
     const allExams = [...mockExams, ...dailyChapterExams, ...chapterTests]
       .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
 
@@ -674,13 +741,16 @@
                 <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:7px;">${ico('clock', 17)} Live App Presence &amp; Focus</h2>
                 <p class="small-note" style="margin:2px 0 0;">Ali app par kitna time actively padha vs idle raha, aur Focus Sessions</p>
               </div>
-              <div class="row-wrap" style="gap:6px;">
+              <div class="row-wrap" style="gap:6px;align-items:center;">
                 <span class="badge ${hbMins !== null && hbMins <= 15 ? 'badge-success' : 'badge-neutral'}">
                   ${hbMins !== null ? (hbMins <= 15 ? '● Active Now' : `Last seen ${hbMins}m ago`) : 'Offline'}
                 </span>
                 <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
                   ${tw?.acknowledgedAt ? `✓ Awake ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `Wake-up ${esc(ttWake)}`}
                 </span>
+                <button type="button" class="btn btn-secondary btn-sm" id="par-award-star-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                  ⭐ ${Number(effectiveSettings.rewardStars || 0)} Stars (+1)
+                </button>
               </div>
             </div>
             <div class="par-live-grid">
@@ -873,6 +943,25 @@
             ` : '<div class="notice-banner is-info">Is din Ali ne abhi tak koi question solve nahi kiya hai.</div>'}
           </div>
 
+          ${jmiReadiness ? `
+            <details class="card par-acc" style="border-radius:18px;">
+              <summary>
+                <span>🎯 JMI Entrance 2027 Readiness (${jmiReadiness.daysLeft}d left)</span>
+                <span class="badge ${jmiReadiness.totalProjected >= 75 ? 'badge-success' : 'badge-navy'}">Score: ${jmiReadiness.totalProjected}/100</span>
+              </summary>
+              <div class="par-acc-body">
+                <div class="par-live-grid">
+                  ${jmiReadiness.pillars.map((p) => `
+                    <div class="par-live-stat ${p.pct >= 75 ? 'is-green' : (p.pct >= 45 ? 'is-sky' : 'is-amber')}">
+                      <span class="small-note">${esc(p.label)}</span>
+                      <strong>${p.projectedMarks}/${p.maxMarks} <span class="small-note">(${p.avgAcc}% acc)</span></strong>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </details>
+          ` : ''}
+
           ${dailyMission ? `
             <details class="card card-sky par-acc" open style="border-radius:18px;">
               <summary>
@@ -907,6 +996,7 @@
               <div class="row-wrap" style="gap:8px;margin-bottom:12px;">
                 <button type="button" class="btn btn-secondary btn-sm" id="par-weekly-wa-btn">WhatsApp Weekly</button>
                 <button type="button" class="btn btn-primary btn-sm" id="par-weekly-print-btn">${ico('printer', 14)} Report Card</button>
+                <button type="button" class="btn btn-sky btn-sm" id="par-weekly-csv-btn">&#11015; Export CSV</button>
               </div>
               <div class="grid-2">
                 <div class="stack" style="gap:6px;">
@@ -1162,6 +1252,78 @@
         }
       });
 
+      panel.querySelector('#par-award-star-btn')?.addEventListener('click', () => {
+        const bodyEl = global.ARApp.openCustomDialog(
+          `⭐ Award Appreciation Star to ${settings.studentName}`,
+          `
+            <div class="stack" style="gap:10px;">
+              <p class="small-note" style="margin:0;">Current Stars: <strong>⭐ ${Number(effectiveSettings.rewardStars || 0)}</strong>. Ali ko motivation dene ke liye star + shabashi message bhejein (Home screen par turant dikhega).</p>
+              <div class="row-wrap" style="gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" data-star-preset="Shabash Ali! Aaj ki study superb rahi ★">👏 Shabash! +1</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-star-preset="Accuracy Champion! Keep shining ★">🎯 Accuracy Star +1</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-star-preset="Focus King! Pure dhyan se padhai ki ★">⚡ Focus Star +1</button>
+              </div>
+              <input id="par-star-note" type="text" class="input" maxlength="140" placeholder="Custom appreciation note (optional)...">
+            </div>
+          `,
+          [
+            { label: 'Cancel', className: 'btn btn-subtle', close: true },
+            { label: '⭐ Send +1 Star', className: 'btn btn-primary', id: 'par-star-submit' }
+          ]
+        );
+        const sendStar = async (delta, note) => {
+          try {
+            const res = await global.ARApi.parentAction('award_star', { delta, note });
+            if (res?.settings) {
+              effectiveSettings.rewardStars = res.rewardStars;
+              effectiveSettings.latestRewardNote = res.settings.latestRewardNote || '';
+              effectiveSettings.latestRewardAt = res.settings.latestRewardAt || Date.now();
+            }
+            global.ARApp.closeDialog();
+            global.ARApp.showToast(`⭐ Star sent! Ali now has ${res?.rewardStars ?? 1} Stars!`, 'success');
+            renderOverviewTab(panel);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not send star.', 'danger');
+          }
+        };
+        bodyEl?.querySelectorAll('[data-star-preset]').forEach((b) => {
+          b.addEventListener('click', () => sendStar(1, b.getAttribute('data-star-preset')));
+        });
+        document.getElementById('par-star-submit')?.addEventListener('click', () => {
+          const note = bodyEl?.querySelector('#par-star-note')?.value.trim() || 'Great effort today! Keep going ★';
+          sendStar(1, note);
+        });
+      });
+
+      panel.querySelector('#par-weekly-csv-btn')?.addEventListener('click', () => {
+        const rows = [
+          ['Date', 'Day', 'Questions', 'Total_Study_Min', 'Effective_Active_Min', 'Idle_Min', 'Focus_Sessions', 'Mock_Tests']
+        ];
+        [...last7].forEach((d) => {
+          rows.push([
+            d.dateKey,
+            `"${String(d.dayLabel || '').replace(/"/g, '""')}"`,
+            d.questionsPracticed || 0,
+            Math.round((d.seconds || 0) / 60),
+            Math.round((d.activeAppSec || 0) / 60),
+            Math.round((d.idleAppSec || 0) / 60),
+            d.focusSessions || 0,
+            d.mockTestsCompleted || 0
+          ]);
+        });
+        const csv = rows.map((r) => r.join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ali-raja-weekly-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        global.ARApp.showToast('Weekly CSV downloaded ✓', 'success');
+      });
+
       panel.querySelector('#par-weekly-print-btn')?.addEventListener('click', () => {
         const txt = buildWeeklyReportText();
         global.ARApp.openCustomDialog(
@@ -1270,16 +1432,26 @@
                   </label>
                 </div>
                 <div class="form-field form-field-full">
-                  <div class="row-wrap" style="justify-content:space-between;">
-                    <label class="form-label" style="margin:0;">Select Chapters (1–8)</label>
-                    <button type="button" class="btn btn-secondary btn-sm" id="pat-pick-weak">Auto-Pick Weak</button>
+                  <div class="row-wrap" style="justify-content:space-between;gap:8px;">
+                    <label class="form-label" style="margin:0;">Select Chapters (1–8, Categorized by Subject)</label>
+                    <div class="row-wrap" style="gap:6px;">
+                      <select id="pat-sub-filter" class="select" style="max-width:170px;">
+                        ${buildSubjectOptions('all', true)}
+                      </select>
+                      <button type="button" class="btn btn-secondary btn-sm" id="pat-pick-weak">Auto-Pick Weak</button>
+                    </div>
                   </div>
-                  <div class="par-assign-box" style="margin-top:6px;">
-                    ${allChapterEntries.map((c) => `
-                      <label>
-                        <input type="checkbox" data-pat-ch value="${esc(c.id)}">
-                        <span><strong>${esc(c.subjectName)}:</strong> ${esc(c.title)}</span>
-                      </label>
+                  <div id="pat-chs" class="par-assign-box" style="margin-top:6px;">
+                    ${subjects.map((s) => `
+                      <div data-pat-group="${esc(s.id)}" style="margin-bottom:6px;">
+                        <div style="font-size:0.75rem;font-weight:800;color:var(--sky-700);padding:4px 6px;background:var(--bg-subtle);border-radius:6px;margin-bottom:4px;">${esc(s.name)} (${(s.chapters || []).length})</div>
+                        ${(s.chapters || []).map((c) => `
+                          <label>
+                            <input type="checkbox" data-pat-ch value="${esc(c.id)}">
+                            <span>${esc(c.title)}</span>
+                          </label>
+                        `).join('')}
+                      </div>
                     `).join('')}
                   </div>
                 </div>
@@ -1332,8 +1504,17 @@
             </div>
           ` : testsSubView === 'mistakes' ? `
             <div class="card" style="border-radius:18px;">
-              <h2 class="section-heading">Top Pending Mistakes (${pendingMistakeCount} Pending)</h2>
-              <p class="small-note" style="margin-top:0;">Sabse zyada baar galat hue questions — in chapters ko Today tab se kal repeat karwa sakte hain.</p>
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <div>
+                  <h2 class="section-heading" style="margin:0;">Top Pending Mistakes (${pendingMistakeCount} Pending)</h2>
+                  <p class="small-note" style="margin:2px 0 0;">Sabse zyada baar galat hue questions — 1 tap me inka revision test Ali ko bhejein.</p>
+                </div>
+                ${pendingMistakesTop.length > 0 ? `
+                  <button type="button" class="btn btn-primary btn-sm" id="par-assign-mistakes-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                    &#9889; 1-Tap Mistakes Cleanup Test
+                  </button>
+                ` : ''}
+              </div>
               ${pendingMistakesTop.length > 0 ? `
                 <div class="par-item-grid">
                   ${pendingMistakesTop.map((m) => {
@@ -1399,10 +1580,38 @@
       });
 
       const patChecks = [...panel.querySelectorAll('[data-pat-ch]')];
+      panel.querySelector('#pat-sub-filter')?.addEventListener('change', (ev) => {
+        const subVal = ev.target.value || 'all';
+        panel.querySelectorAll('[data-pat-group]').forEach((grp) => {
+          grp.hidden = subVal !== 'all' && grp.getAttribute('data-pat-group') !== subVal;
+        });
+      });
       panel.querySelector('#pat-pick-weak')?.addEventListener('click', () => {
         const weakSet = new Set(weakChapters.slice(0, 6).map((c) => c.id));
         if (weakSet.size === 0) return global.ARApp.showToast('No weak chapters (<75%) right now.', 'info');
         patChecks.forEach((c) => { c.checked = weakSet.has(c.value); });
+      });
+
+      panel.querySelector('#par-assign-mistakes-btn')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#par-assign-mistakes-btn');
+        const chIds = [...new Set(pendingMistakesTop.map((m) => m.chapter).filter(Boolean))].slice(0, 8);
+        if (chIds.length === 0) return;
+        if (btn) btn.disabled = true;
+        try {
+          const res = await global.ARApi.parentAction('assign_custom_test', {
+            title: `Mistakes Cleanup (${Math.min(25, pendingMistakeCount)} Pending)`,
+            questionCount: 25,
+            difficultyMode: 'Mixed',
+            mistakesOnly: true,
+            chapterIds: chIds
+          });
+          if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+          global.ARApp.showToast('Mistakes Cleanup Test assigned to Ali ✓', 'success');
+          renderHistoryTab(panel);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not assign mistakes test.', 'danger');
+          if (btn) btn.disabled = !navigator.onLine;
+        }
       });
 
       panel.querySelector('#par-assign-test-form')?.addEventListener('submit', async (e) => {
@@ -1503,21 +1712,27 @@
                   Claude se <strong>MCQs (100–500 Qs)</strong>, <strong>AI Notes JSON</strong>, ya <strong>Vocabulary JSON</strong> banwa kar upload/paste karein — Gemini AI par <strong>0% pressure</strong>, aur student me saare features proper work karenge!
                 </p>
 
-                <div class="form-field" style="margin-bottom:12px;">
-                  <label class="form-label" for="pdoc-ch">Select Chapter</label>
-                  <select id="pdoc-ch" class="select" style="background:var(--white);">
-                    ${allChapterEntries.map((c) => {
-                      const cnt = Number(c.parentDocMeta?.count) || questions.filter((q) => q.chapterId === c.id && q.isParentDoc && !q.disabledByParent).length;
-                      const hasNotes = aiNotesByChapter.has(c.id);
-                      const vCnt = vocabCountByChapter.get(c.id) || 0;
-                      const tags = [
-                        cnt > 0 ? `${cnt} Qs` : '',
-                        hasNotes ? 'Notes ✓' : '',
-                        vCnt > 0 ? `${vCnt} Vocab` : ''
-                      ].filter(Boolean).join(' • ');
-                      return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${tags ? ` (${tags})` : ''}</option>`;
-                    }).join('')}
-                  </select>
+                <div class="grid-2" style="gap:10px;margin-bottom:8px;">
+                  <div class="form-field" style="margin:0;">
+                    <label class="form-label" for="pdoc-sub">1. Select Subject (Category)</label>
+                    <select id="pdoc-sub" class="select" style="background:var(--white);">
+                      ${buildSubjectOptions(defaultSubFilter, true)}
+                    </select>
+                  </div>
+                  <div class="form-field" style="margin:0;">
+                    <label class="form-label" for="pdoc-ch">2. Select Chapter</label>
+                    <select id="pdoc-ch" class="select" style="background:var(--white);">
+                      ${buildCategorizedChapterOptions(selectedMediaChapterId, defaultSubFilter, (c) => {
+                        const cnt = Number(c.parentDocMeta?.count) || questions.filter((q) => q.chapterId === c.id && q.isParentDoc && !q.disabledByParent).length;
+                        const hasNotes = aiNotesByChapter.has(c.id);
+                        const vCnt = vocabCountByChapter.get(c.id) || 0;
+                        return [cnt > 0 ? `${cnt} Qs` : '', hasNotes ? 'Notes ✓' : '', vCnt > 0 ? `${vCnt} Vocab` : ''].filter(Boolean).join(' • ');
+                      })}
+                    </select>
+                  </div>
+                </div>
+                <div id="pdoc-sub-stats" class="small-note" style="margin-bottom:10px;padding:7px 10px;background:var(--white);border-radius:10px;border:1px solid var(--border-light);">
+                  ${getSubjectReadinessSummary(defaultSubFilter)}
                 </div>
 
                 <div id="pdoc-status-box" class="par-item-card" style="background:var(--white);margin-bottom:12px;"></div>
@@ -1638,16 +1853,27 @@
           ` : mediaSubView === 'editor' ? `
             <div class="card" id="par-media-manager" style="border-radius:18px;">
               <h2 class="section-heading">Chapter Videos, NCERT PDF &amp; Pre-Generate</h2>
-              <div class="form-field" style="margin-bottom:12px;">
-                <label class="form-label" for="par-media-ch">Select Chapter</label>
-                <select id="par-media-ch" class="select">
-                  ${allChapterEntries.map((c) => {
-                    const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
-                    const pdfTag = c.ncertPdf ? ' • PDF ✓' : '';
-                    const vidTag = vCount > 0 ? ` • ${vCount} Vid` : '';
-                    return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${vidTag}${pdfTag}</option>`;
-                  }).join('')}
-                </select>
+              <div class="grid-2" style="gap:10px;margin-bottom:8px;">
+                <div class="form-field" style="margin:0;">
+                  <label class="form-label" for="par-media-sub">Subject Category</label>
+                  <select id="par-media-sub" class="select">
+                    ${buildSubjectOptions(defaultSubFilter, true)}
+                  </select>
+                </div>
+                <div class="form-field" style="margin:0;">
+                  <label class="form-label" for="par-media-ch">Select Chapter</label>
+                  <select id="par-media-ch" class="select">
+                    ${buildCategorizedChapterOptions(selectedMediaChapterId, defaultSubFilter, (c) => {
+                      const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
+                      const pdfTag = c.ncertPdf ? 'PDF ✓' : '';
+                      const vidTag = vCount > 0 ? `${vCount} Vid` : '';
+                      return [vidTag, pdfTag].filter(Boolean).join(' • ');
+                    })}
+                  </select>
+                </div>
+              </div>
+              <div id="par-media-sub-stats" class="small-note" style="margin-bottom:12px;padding:7px 10px;background:var(--bg-subtle);border-radius:10px;">
+                ${getSubjectReadinessSummary(defaultSubFilter)}
               </div>
 
               <div class="card card-compact card-sky" style="margin-bottom:12px;">
@@ -1769,10 +1995,15 @@
                 <form id="par-add-mcq-form" class="form-grid" style="margin-top:10px;">
                   <input type="hidden" id="pmq-edit-id" value="">
                   <div class="form-field">
-                    <label class="form-label" for="pmq-ch">Target Chapter</label>
-                    <select id="pmq-ch" class="select">
-                      ${allChapterEntries.map((c) => `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}</option>`).join('')}
-                    </select>
+                    <label class="form-label" for="pmq-sub">Subject &amp; Target Chapter</label>
+                    <div class="row-wrap" style="gap:6px;">
+                      <select id="pmq-sub" class="select" style="max-width:155px;">
+                        ${buildSubjectOptions(defaultSubFilter, true)}
+                      </select>
+                      <select id="pmq-ch" class="select" style="flex:1;">
+                        ${buildCategorizedChapterOptions(selectedMediaChapterId, defaultSubFilter)}
+                      </select>
+                    </div>
                   </div>
                   <div class="form-field">
                     <label class="form-label" for="pmq-diff">Difficulty &amp; Topic</label>
@@ -1900,8 +2131,11 @@
                   </div>
                 </div>
                 <div class="row-wrap" style="gap:8px;margin-top:14px;">
+                  <select id="par-imp-sub" class="select" style="max-width:170px;">
+                    ${buildSubjectOptions(defaultSubFilter, true)}
+                  </select>
                   <select id="par-imp-ch" class="select" style="flex:1;min-width:180px;">
-                    ${allChapterEntries.map((c) => `<option value="${esc(c.id)}">${esc(c.subjectName)} — ${esc(c.title)} (${esc(c.examImportance || 'unverified')})</option>`).join('')}
+                    ${buildCategorizedChapterOptions(selectedMediaChapterId, defaultSubFilter, (c) => c.examImportance || 'unverified')}
                   </select>
                   <select id="par-imp-val" class="select" style="max-width:150px;">
                     <option value="unverified">Unverified</option>
@@ -1967,7 +2201,13 @@
       if (mediaChapterSelect) {
         syncMediaEditorForChapter(mediaChapterSelect.value);
         mediaChapterSelect.addEventListener('change', () => syncMediaEditorForChapter(mediaChapterSelect.value));
+        wireSubjectChapterPair(panel, 'par-media-sub', 'par-media-ch', (c) => {
+          const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
+          return [vCount > 0 ? `${vCount} Vid` : '', c.ncertPdf ? 'PDF ✓' : ''].filter(Boolean).join(' • ');
+        }, (newChId) => syncMediaEditorForChapter(newChId), 'par-media-sub-stats');
       }
+      wireSubjectChapterPair(panel, 'pmq-sub', 'pmq-ch', null);
+      wireSubjectChapterPair(panel, 'par-imp-sub', 'par-imp-ch', (c) => c.examImportance || 'unverified');
 
       panel.querySelector('#par-ch-note-save')?.addEventListener('click', async () => {
         const chapterId = mediaChapterSelect?.value;
@@ -2217,7 +2457,7 @@
                 <div class="par-item-card" style="padding:8px 10px;">
                   <strong>${esc(f.name)}</strong>
                   <select class="select" data-bulk-map-idx="${idx}">
-                    ${allChapterEntries.map((c) => `<option value="${esc(c.id)}" ${c.id === matchedId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}</option>`).join('')}
+                    ${buildCategorizedChapterOptions(matchedId, 'all')}
                   </select>
                 </div>
               `;
@@ -2787,6 +3027,15 @@
       if (pdocChSel) {
         syncDocImportStatus(pdocChSel.value);
         pdocChSel.addEventListener('change', () => syncDocImportStatus(pdocChSel.value));
+        wireSubjectChapterPair(panel, 'pdoc-sub', 'pdoc-ch', (c) => {
+          const cnt = Number(c.parentDocMeta?.count) || questions.filter((q) => q.chapterId === c.id && q.isParentDoc && !q.disabledByParent).length;
+          const hasNotes = aiNotesByChapter.has(c.id);
+          const vCnt = vocabCountByChapter.get(c.id) || 0;
+          return [cnt > 0 ? `${cnt} Qs` : '', hasNotes ? 'Notes ✓' : '', vCnt > 0 ? `${vCnt} Vocab` : ''].filter(Boolean).join(' • ');
+        }, (newChId) => {
+          global._parentMediaChapterId = newChId;
+          syncDocImportStatus(newChId);
+        }, 'pdoc-sub-stats');
       }
 
       panel.querySelector('#pdoc-stop-btn')?.addEventListener('click', () => {
@@ -3299,6 +3548,15 @@
                 <button type="button" class="btn btn-primary btn-sm" id="par-push-tick" ${!navigator.onLine ? 'disabled' : ''}>Check Timetable &amp; Remind Now</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="par-push-test" ${!navigator.onLine ? 'disabled' : ''}>Send Test Alert</button>
               </div>
+              <div class="par-item-card" style="background:var(--white);margin-bottom:12px;">
+                <strong style="color:var(--navy-900);font-size:0.86rem;">⚡ 1-Tap Quick Voice &amp; Banner Alerts</strong>
+                <div class="row-wrap" style="gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-push="Shabash Ali! Bahut achhi padhai chal rahi hai, aise hi lagaa reh!" ${!navigator.onLine ? 'disabled' : ''}>👏 Shabash!</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-push="Ali beta, aaj ka weak chapter aur mistakes zaroor revise kar lena." ${!navigator.onLine ? 'disabled' : ''}>📖 Revise Weak</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-push="Ali, 30 minute Focus Timer on karke dhyan se padhai karo!" ${!navigator.onLine ? 'disabled' : ''}>🎯 Start 30m Focus</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-push="Ali beta, aaj ka target complete karke time par so jaana!" ${!navigator.onLine ? 'disabled' : ''}>🛏 Bedtime Study Check</button>
+                </div>
+              </div>
               <form id="par-custom-push-form" class="par-item-card">
                 <strong style="color:var(--navy-900);">Send Custom Message to iPad</strong>
                 <input id="par-cp-title" type="text" class="input" maxlength="80" value="Parent Reminder — ALI RAJA">
@@ -3495,15 +3753,20 @@
                   </div>
                   <input id="pt-assigned-search" type="search" class="input" placeholder="Search chapter..." style="margin:6px 0;">
                   <div id="pt-assigned-chs" class="par-assign-box">
-                    ${allChapterEntries.map((c) => {
-                      const isAssigned = (activePlanObj?.targetChapterIds || []).includes(c.id);
-                      return `
-                        <label data-assign-label="${esc(`${c.subjectName} ${c.title}`.toLowerCase())}">
-                          <input type="checkbox" data-assign-ch value="${esc(c.id)}" ${isAssigned ? 'checked' : ''}>
-                          <span><strong>${esc(c.subjectName)}:</strong> ${esc(c.title)}</span>
-                        </label>
-                      `;
-                    }).join('')}
+                    ${subjects.map((s) => `
+                      <div style="margin-bottom:6px;">
+                        <div style="font-size:0.75rem;font-weight:800;color:var(--sky-700);padding:4px 6px;background:var(--bg-subtle);border-radius:6px;margin-bottom:4px;">${esc(s.name)} (${(s.chapters || []).length})</div>
+                        ${(s.chapters || []).map((c) => {
+                          const isAssigned = (activePlanObj?.targetChapterIds || []).includes(c.id);
+                          return `
+                            <label data-assign-label="${esc(`${s.shortName || s.name} ${c.title}`.toLowerCase())}">
+                              <input type="checkbox" data-assign-ch value="${esc(c.id)}" ${isAssigned ? 'checked' : ''}>
+                              <span>${esc(c.title)}</span>
+                            </label>
+                          `;
+                        }).join('')}
+                      </div>
+                    `).join('')}
                   </div>
                 </div>
                 <div class="form-field">
@@ -3530,10 +3793,7 @@
                 <div class="form-field form-field-full">
                   <label class="form-label" for="pt-priority-ch">Priority Pin Chapter (&ldquo;Complete First&rdquo; Banner on Ali&rsquo;s Home)</label>
                   <select id="pt-priority-ch" class="select">
-                    <option value="">None (Normal Order)</option>
-                    ${allChapterEntries.map((c) => `
-                      <option value="${esc(c.id)}" ${effectiveSettings.priorityChapterId === c.id ? 'selected' : ''}>${esc(c.subjectName)}: ${esc(c.title)}</option>
-                    `).join('')}
+                    ${buildCategorizedChapterOptions(effectiveSettings.priorityChapterId || '', 'all', null, 'None (Normal Order)')}
                   </select>
                 </div>
                 <div class="form-field form-field-full">
@@ -3975,6 +4235,23 @@
             testBtn.disabled = !navigator.onLine;
           }
         });
+        panel.querySelectorAll('[data-quick-push]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const msgBody = btn.getAttribute('data-quick-push');
+            if (!msgBody) return;
+            btn.disabled = true;
+            try {
+              const res = await global.ARApi.parentAction('send_custom_push', { title: 'Parent Message — ALI RAJA', body: msgBody });
+              if (feedbackEl) feedbackEl.textContent = `Sent: "${msgBody}"`;
+              global.ARApp.showToast(res.noPushDevice ? 'Alert saved for Ali app ✓' : 'Alert sent to Ali iPad ✓', 'success');
+            } catch (err) {
+              global.ARApp.showToast(err.message || 'Alert failed.', 'warning');
+            } finally {
+              btn.disabled = !navigator.onLine;
+            }
+          });
+        });
+
         panel.querySelector('#par-custom-push-form')?.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const sendBtn = panel.querySelector('#par-cp-send');
