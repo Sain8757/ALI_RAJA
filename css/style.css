@@ -3443,8 +3443,42 @@ body {
   align-items: center;
   justify-content: center;
   box-shadow: 0 10px 26px rgba(15, 37, 71, 0.34);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fdict-fab.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.06);
+  transition: none;
+}
+
+.fdict-fab-hide {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  background: #334155;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  z-index: 2;
+}
+
+.fdict-fab-hide:hover {
+  background: #dc2626;
 }
 
 .fdict-fab:hover {
@@ -3494,6 +3528,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .fdict-head-title {

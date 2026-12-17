@@ -330,8 +330,121 @@
     'notebook', 'option', 'options', 'total', 'score', 'marked', 'today'
   ]);
 
+  const FLOATING_POS_LS_KEY = 'ar_fdict_fab_pos_v1';
+  const FLOATING_PANEL_POS_LS_KEY = 'ar_fdict_panel_pos_v1';
+  const FLOATING_HIDDEN_LS_KEY = 'ar_fdict_hidden_v1';
+
+  function loadFloatingHidden() {
+    try {
+      return global.localStorage?.getItem(FLOATING_HIDDEN_LS_KEY) === '1';
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function saveFloatingHidden(val) {
+    try {
+      if (val) global.localStorage?.setItem(FLOATING_HIDDEN_LS_KEY, '1');
+      else global.localStorage?.removeItem(FLOATING_HIDDEN_LS_KEY);
+    } catch (_e) {}
+  }
+
+  function loadSavedPos(lsKey) {
+    try {
+      const raw = global.localStorage?.getItem(lsKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.left === 'number' && typeof parsed?.top === 'number') {
+        return parsed;
+      }
+    } catch (_e) {}
+    return null;
+  }
+
+  function savePos(lsKey, left, top) {
+    try {
+      global.localStorage?.setItem(lsKey, JSON.stringify({ left, top }));
+    } catch (_e) {}
+  }
+
+  function clampAndApplyPos(el, pos, pad = 8) {
+    if (!el || !pos) return;
+    const rect = el.getBoundingClientRect();
+    const w = rect.width || 48;
+    const h = rect.height || 48;
+    const maxL = Math.max(pad, window.innerWidth - w - pad);
+    const maxT = Math.max(58, window.innerHeight - h - 12);
+    const left = Math.min(maxL, Math.max(pad, pos.left));
+    const top = Math.min(maxT, Math.max(56, pos.top));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+  }
+
+  function makeDraggable(targetEl, handleEl, lsKey, onMovedOrTap) {
+    if (!targetEl || !handleEl) return;
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+    let activePointerId = null;
+
+    handleEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest('button:not(#floating-dict-fab), input')) {
+        return;
+      }
+      dragging = true;
+      moved = false;
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      const rect = targetEl.getBoundingClientRect();
+      origLeft = rect.left;
+      origTop = rect.top;
+      if (typeof handleEl.setPointerCapture === 'function') {
+        try { handleEl.setPointerCapture(e.pointerId); } catch (_err) {}
+      }
+    });
+
+    handleEl.addEventListener('pointermove', (e) => {
+      if (!dragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 6) {
+        moved = true;
+        targetEl.classList.add('is-dragging');
+      }
+      if (moved) {
+        clampAndApplyPos(targetEl, { left: origLeft + dx, top: origTop + dy });
+      }
+    });
+
+    const finishDrag = (e) => {
+      if (!dragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+      dragging = false;
+      activePointerId = null;
+      targetEl.classList.remove('is-dragging');
+      if (moved) {
+        const rect = targetEl.getBoundingClientRect();
+        savePos(lsKey, rect.left, rect.top);
+        if (onMovedOrTap) onMovedOrTap(true);
+      } else if (onMovedOrTap) {
+        onMovedOrTap(false);
+      }
+    };
+
+    handleEl.addEventListener('pointerup', finishDrag);
+    handleEl.addEventListener('pointercancel', finishDrag);
+  }
+
   const floatingState = {
     allowed: false,
+    hidden: loadFloatingHidden(),
     open: false,
     tapMode: true,
     loading: false,
@@ -341,7 +454,8 @@
     pageWords: [],
     fabEl: null,
     panelEl: null,
-    docListenerBound: false
+    docListenerBound: false,
+    suppressNextFabClick: false
   };
 
   function isFloatingContextAllowed(route, params = {}) {
@@ -442,6 +556,58 @@
     return list.slice(0, 4);
   }
 
+  function syncInlineRestoreButton() {
+    document.getElementById('fdict-inline-restore')?.remove();
+    if (!floatingState.allowed || !floatingState.hidden) return;
+    const headerRow = document.querySelector('#main-content .page-header > .row-wrap:last-child');
+    if (!headerRow) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'fdict-inline-restore';
+    btn.className = 'btn btn-subtle btn-sm';
+    btn.textContent = 'Show D Icon';
+    btn.title = 'Bring back Floating Hindi Dictionary';
+    btn.addEventListener('click', () => {
+      floatingState.hidden = false;
+      saveFloatingHidden(false);
+      renderFloatingPanel();
+      global.ARApp?.showToast?.('Floating D icon wapas aa gaya!', 'success');
+    });
+    headerRow.prepend(btn);
+  }
+
+  function hideFloatingFab() {
+    floatingState.open = false;
+    floatingState.hidden = true;
+    saveFloatingHidden(true);
+    renderFloatingPanel();
+    global.ARApp?.showToast?.('Floating D hata diya gaya — upar "Show D Icon" se wapas laa sakte hain.', 'info');
+  }
+
+  function renderFabContents(fab) {
+    if (floatingState.open) {
+      fab.innerHTML = '<span>&times;</span>';
+    } else {
+      fab.innerHTML = `
+        <span>D</span>
+        <span class="fdict-fab-badge">HI</span>
+        <span role="button" tabindex="0" class="fdict-fab-hide" id="fdict-fab-hide-btn" aria-label="Hide Floating D" title="Hide Floating D">&times;</span>
+      `;
+      const hideBtn = fab.querySelector('#fdict-fab-hide-btn');
+      hideBtn?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        hideFloatingFab();
+      });
+      hideBtn?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          hideFloatingFab();
+        }
+      });
+    }
+  }
+
   function ensureFloatingDom() {
     if (!floatingState.fabEl) {
       const fab = document.createElement('button');
@@ -449,9 +615,24 @@
       fab.id = 'floating-dict-fab';
       fab.className = 'fdict-fab hidden';
       fab.setAttribute('aria-label', 'Open Floating Hindi Dictionary');
-      fab.title = 'Hindi Dictionary (Tap any word)';
-      fab.innerHTML = '<span>D</span><span class="fdict-fab-badge">HI</span>';
-      fab.addEventListener('click', () => {
+      fab.title = 'Drag to move • Tap for Hindi Dictionary';
+      renderFabContents(fab);
+
+      makeDraggable(fab, fab, FLOATING_POS_LS_KEY, (didMove) => {
+        if (didMove) {
+          floatingState.suppressNextFabClick = true;
+          setTimeout(() => { floatingState.suppressNextFabClick = false; }, 120);
+        }
+      });
+
+      fab.addEventListener('click', (ev) => {
+        if (floatingState.suppressNextFabClick) {
+          floatingState.suppressNextFabClick = false;
+          return;
+        }
+        if (ev.target instanceof Element && ev.target.closest('#fdict-fab-hide-btn')) {
+          return;
+        }
         const selText = typeof window.getSelection === 'function' ? String(window.getSelection().toString() || '').trim() : '';
         floatingState.open = !floatingState.open;
         if (floatingState.open) {
@@ -468,6 +649,8 @@
       });
       document.body.appendChild(fab);
       floatingState.fabEl = fab;
+      const savedFabPos = loadSavedPos(FLOATING_POS_LS_KEY);
+      if (savedFabPos) clampAndApplyPos(fab, savedFabPos);
     }
 
     if (!floatingState.panelEl) {
@@ -481,6 +664,16 @@
 
     if (!floatingState.docListenerBound) {
       floatingState.docListenerBound = true;
+      window.addEventListener('resize', () => {
+        if (floatingState.fabEl && !floatingState.fabEl.classList.contains('hidden')) {
+          const pos = loadSavedPos(FLOATING_POS_LS_KEY);
+          if (pos) clampAndApplyPos(floatingState.fabEl, pos);
+        }
+        if (floatingState.panelEl && !floatingState.panelEl.classList.contains('hidden')) {
+          const pPos = loadSavedPos(FLOATING_PANEL_POS_LS_KEY);
+          if (pPos) clampAndApplyPos(floatingState.panelEl, pPos);
+        }
+      });
       document.addEventListener('click', (e) => {
         if (!floatingState.allowed || !floatingState.open || !floatingState.tapMode) return;
         const target = e.target;
@@ -555,18 +748,20 @@
     const esc = global.ARAnalytics.escapeHtml;
     const { fabEl, panelEl } = floatingState;
 
-    if (!floatingState.allowed) {
+    if (!floatingState.allowed || floatingState.hidden) {
       fabEl.classList.add('hidden');
       panelEl.classList.add('hidden');
       document.body.classList.remove('fdict-tap-active');
+      syncInlineRestoreButton();
       return;
     }
 
     fabEl.classList.remove('hidden');
     fabEl.classList.toggle('is-open', floatingState.open);
-    fabEl.innerHTML = floatingState.open
-      ? '<span>&times;</span>'
-      : '<span>D</span><span class="fdict-fab-badge">HI</span>';
+    renderFabContents(fabEl);
+    const savedFabPos = loadSavedPos(FLOATING_POS_LS_KEY);
+    if (savedFabPos) clampAndApplyPos(fabEl, savedFabPos);
+    syncInlineRestoreButton();
 
     document.body.classList.toggle('fdict-tap-active', floatingState.open && floatingState.tapMode);
 
@@ -576,11 +771,13 @@
     }
 
     panelEl.classList.remove('hidden');
+    const savedPanelPos = loadSavedPos(FLOATING_PANEL_POS_LS_KEY);
+    if (savedPanelPos) clampAndApplyPos(panelEl, savedPanelPos);
     const hindiList = buildHindiMeaningsList(floatingState.result);
     const speechReady = global.ARSpeech && global.ARSpeech.isSupported();
 
     panelEl.innerHTML = `
-      <div class="fdict-head">
+      <div class="fdict-head" id="fdict-drag-head" title="Drag to move window">
         <div class="fdict-head-title">
           <span class="fdict-d-pill">D</span>
           <span>Hindi Dictionary</span>
@@ -589,6 +786,7 @@
           <button type="button" class="fdict-tap-toggle ${floatingState.tapMode ? 'is-on' : ''}" id="fdict-tap-toggle">
             ${floatingState.tapMode ? '👆 Tap Word: ON' : 'Tap Word: OFF'}
           </button>
+          <button type="button" class="fdict-tap-toggle" id="fdict-hide-all-btn" title="Hide Floating D Icon">Hide D</button>
           <button type="button" class="fdict-close" id="fdict-close-btn" aria-label="Close Floating Dictionary">&times;</button>
         </div>
       </div>
@@ -649,9 +847,16 @@
       </div>
     `;
 
+    const dragHead = panelEl.querySelector('#fdict-drag-head');
+    if (dragHead) makeDraggable(panelEl, dragHead, FLOATING_PANEL_POS_LS_KEY);
+
     panelEl.querySelector('#fdict-close-btn')?.addEventListener('click', () => {
       floatingState.open = false;
       renderFloatingPanel();
+    });
+
+    panelEl.querySelector('#fdict-hide-all-btn')?.addEventListener('click', () => {
+      hideFloatingFab();
     });
 
     panelEl.querySelector('#fdict-tap-toggle')?.addEventListener('click', () => {
@@ -723,6 +928,8 @@
     syncFloatingContext,
     openFloatingDictionary: (initialWord = '') => {
       floatingState.allowed = true;
+      floatingState.hidden = false;
+      saveFloatingHidden(false);
       floatingState.open = true;
       floatingState.pageWords = extractPageWords();
       renderFloatingPanel();
