@@ -1013,11 +1013,19 @@
   async function mountPdfReader(hostEl, { bytes, blobUrl, title = 'PDF Reader', docKey = null, externalFullBtn = null } = {}) {
     const esc = global.ARAnalytics ? global.ARAnalytics.escapeHtml : (s) => String(s || '');
     const bmStorageKey = docKey ? String(docKey) : `title:${title}`;
-    const allBmMap = (await global.ARStorage.getKV('pdfPageBookmarks', {})) || {};
+    const [allBmMapRaw, allLastMapRaw] = await Promise.all([
+      global.ARStorage.getKV('pdfPageBookmarks', {}),
+      global.ARStorage.getKV('pdfLastPage', {})
+    ]);
+    const allBmMap = allBmMapRaw || {};
+    const allLastMap = allLastMapRaw || {};
     let savedBookmarks = Array.isArray(allBmMap[bmStorageKey]) ? [...allBmMap[bmStorageKey]] : [];
+    const savedResumePage = Math.max(1, Number(allLastMap[bmStorageKey] || 1));
+    let eyeCareOn = false;
+    try { eyeCareOn = global.localStorage?.getItem('ar_pdf_eyecare') === '1'; } catch (_e) {}
 
     hostEl.innerHTML = `
-      <div class="pdf-reader-shell" id="ar-pdf-reader-shell">
+      <div class="pdf-reader-shell ${eyeCareOn ? 'is-eye-care' : ''}" id="ar-pdf-reader-shell">
         <div class="pdf-reader-toolbar">
           <div class="row-wrap" style="gap:6px;align-items:center;">
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-prev disabled>&larr; Prev</button>
@@ -1029,7 +1037,11 @@
             <span class="small-note" style="color:#fff;font-weight:700;min-width:44px;text-align:center;" data-pdf-zoom-lbl>100%</span>
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom="0.2" aria-label="Zoom in">+</button>
             <button type="button" class="btn btn-secondary btn-sm" data-pdf-bm-toggle title="Bookmark current page">☆ Bookmark</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-speak title="Listen to current page aloud">&#128266; Read Page</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-page-words title="Hard words on this page">&#128214; Page Words</button>
             <button type="button" class="btn btn-primary btn-sm" data-pdf-explain title="Explain current page with AI">&#10024; Explain Page</button>
+            <button type="button" class="btn ${eyeCareOn ? 'btn-warning' : 'btn-secondary'} btn-sm" data-pdf-eyecare title="Toggle night/eye-care filter">${eyeCareOn ? '☀️ Paper' : '🌙 Eye Care'}</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-pdf-dict title="Open Hindi Dictionary">&#128218; Dict</button>
             <button type="button" class="btn btn-sky btn-sm" data-pdf-full>Fullscreen</button>
             ${blobUrl ? `<button type="button" class="btn btn-ghost btn-sm" style="color:#e2e8f0;border-color:rgba(255,255,255,0.28);" data-pdf-tab>New Tab</button>` : ''}
           </div>
@@ -1054,7 +1066,11 @@
     const nextBtn = shell.querySelector('[data-pdf-next]');
     const zoomLbl = shell.querySelector('[data-pdf-zoom-lbl]');
     const bmToggleBtn = shell.querySelector('[data-pdf-bm-toggle]');
+    const speakPageBtn = shell.querySelector('[data-pdf-speak]');
+    const pageWordsBtn = shell.querySelector('[data-pdf-page-words]');
     const explainBtn = shell.querySelector('[data-pdf-explain]');
+    const eyeCareBtn = shell.querySelector('[data-pdf-eyecare]');
+    const dictQuickBtn = shell.querySelector('[data-pdf-dict]');
     const searchInput = shell.querySelector('[data-pdf-search-input]');
     const searchBtn = shell.querySelector('[data-pdf-search-btn]');
     const searchNextBtn = shell.querySelector('[data-pdf-search-next]');
@@ -1141,6 +1157,20 @@
       }
     }
 
+    eyeCareBtn?.addEventListener('click', () => {
+      eyeCareOn = !eyeCareOn;
+      shell.classList.toggle('is-eye-care', eyeCareOn);
+      eyeCareBtn.textContent = eyeCareOn ? '☀️ Paper' : '🌙 Eye Care';
+      eyeCareBtn.classList.toggle('btn-warning', eyeCareOn);
+      eyeCareBtn.classList.toggle('btn-secondary', !eyeCareOn);
+      try { global.localStorage?.setItem('ar_pdf_eyecare', eyeCareOn ? '1' : '0'); } catch (_e) {}
+    });
+
+    dictQuickBtn?.addEventListener('click', () => {
+      const sel = typeof window.getSelection === 'function' ? String(window.getSelection().toString() || '').trim() : '';
+      global.ARDictionary?.openFloatingDictionary?.(sel.length <= 80 ? sel : '');
+    });
+
     fullBtn?.addEventListener('click', () => setFullscreenState(!isFull));
     if (externalFullBtn) {
       externalFullBtn.disabled = false;
@@ -1169,14 +1199,49 @@
         slots.push(slot);
       }
 
+      const pageTextCache = new Map();
+      const explainCache = new Map();
+      let lastPageSaveTimer = null;
       const updatePageBadge = (pageNum) => {
+        const prev = currentPage;
         currentPage = Math.max(1, Math.min(totalPages, pageNum));
-        if (pageInd) pageInd.textContent = `Page ${currentPage} / ${totalPages}`;
+        const pct = totalPages > 0 ? Math.round((currentPage / totalPages) * 100) : 100;
+        if (pageInd) pageInd.textContent = `Page ${currentPage} / ${totalPages} (${pct}%)`;
         if (prevBtn) prevBtn.disabled = currentPage <= 1;
         if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
         syncBookmarkUi();
+        if (pageTextCache && pageTextCache.has(currentPage)) {
+          shell.dataset.currentPageText = pageTextCache.get(currentPage);
+          global.ARDictionary?.refreshFloatingPageWords?.();
+        } else if (typeof getPagePlainText === 'function') {
+          getPagePlainText(currentPage).then((txt) => {
+            if (currentPage === pageNum) {
+              shell.dataset.currentPageText = txt;
+              global.ARDictionary?.refreshFloatingPageWords?.();
+            }
+          }).catch(() => {});
+        }
+        if (prev !== currentPage || currentPage > 1) {
+          if (lastPageSaveTimer) global.clearTimeout(lastPageSaveTimer);
+          const snapPage = currentPage;
+          lastPageSaveTimer = global.setTimeout(async () => {
+            try {
+              const m = (await global.ARStorage.getKV('pdfLastPage', {})) || {};
+              m[bmStorageKey] = snapPage;
+              await global.ARStorage.setKV('pdfLastPage', m);
+            } catch (_e) {}
+          }, 700);
+        }
       };
-      updatePageBadge(1);
+
+      const mulPdfTransform = (m1, m2) => [
+        m1[0] * m2[0] + m1[2] * m2[1],
+        m1[1] * m2[0] + m1[3] * m2[1],
+        m1[0] * m2[2] + m1[2] * m2[3],
+        m1[1] * m2[2] + m1[3] * m2[3],
+        m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+        m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+      ];
 
       async function renderSlot(slot, genId) {
         if (!document.body.contains(slot) || genId !== renderGeneration.id) return;
@@ -1191,7 +1256,9 @@
           const unscaledVp = page.getViewport({ scale: 1 });
           const availW = Math.max(260, (stage.clientWidth || 680) - 24);
           const cssWidth = Math.round(availW * zoomFactor);
+          const cssHeight = Math.round(cssWidth * aspectRatio);
           const cssScale = cssWidth / (unscaledVp.width || 595);
+          const cssVp = page.getViewport({ scale: cssScale });
           const dpr = Math.min(2.2, global.devicePixelRatio || 1.5);
           const renderVp = page.getViewport({ scale: cssScale * dpr });
 
@@ -1199,7 +1266,7 @@
           canvas.width = Math.round(renderVp.width);
           canvas.height = Math.round(renderVp.height);
           canvas.style.width = `${cssWidth}px`;
-          canvas.style.height = `${Math.round(cssWidth * aspectRatio)}px`;
+          canvas.style.height = `${cssHeight}px`;
           canvas.className = 'pdf-page-canvas';
 
           const ctx = canvas.getContext('2d');
@@ -1208,8 +1275,42 @@
           await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
           if (genId !== renderGeneration.id || !document.body.contains(slot)) return;
 
+          const textLayer = document.createElement('div');
+          textLayer.className = 'pdf-text-layer';
+          textLayer.style.width = `${cssWidth}px`;
+          textLayer.style.height = `${cssHeight}px`;
+          try {
+            const tc = await page.getTextContent();
+            const plain = (tc.items || []).map((it) => String(it.str || '')).join(' ').replace(/\s+/g, ' ').trim();
+            pageTextCache.set(pNum, plain);
+            if (pNum === currentPage) {
+              shell.dataset.currentPageText = plain;
+              global.ARDictionary?.refreshFloatingPageWords?.();
+            }
+            const frag = document.createDocumentFragment();
+            const txFn = pdfjs.Util && typeof pdfjs.Util.transform === 'function' ? pdfjs.Util.transform : mulPdfTransform;
+            for (const item of (tc.items || [])) {
+              const s = String(item?.str || '');
+              if (!s.trim() || !Array.isArray(item.transform)) continue;
+              const tx = txFn(cssVp.transform, item.transform);
+              const fontH = Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 12;
+              const angle = Math.atan2(tx[1], tx[0]);
+              const span = document.createElement('span');
+              span.textContent = s;
+              span.style.left = `${tx[4].toFixed(1)}px`;
+              span.style.top = `${(tx[5] - fontH * 0.88).toFixed(1)}px`;
+              span.style.fontSize = `${Math.max(7, fontH).toFixed(1)}px`;
+              if (Math.abs(angle) > 0.01) {
+                span.style.transform = `rotate(${angle.toFixed(4)}rad)`;
+              }
+              frag.appendChild(span);
+            }
+            textLayer.appendChild(frag);
+          } catch (_tErr) {}
+
           slot.innerHTML = '';
           slot.appendChild(canvas);
+          slot.appendChild(textLayer);
           slot.setAttribute('data-rendered-gen', String(genId));
         } catch (_err) {
           slot.removeAttribute('data-rendering');
@@ -1299,8 +1400,6 @@
         });
       });
 
-      const pageTextCache = new Map();
-      const explainCache = new Map();
       async function getPagePlainText(pNum) {
         if (pageTextCache.has(pNum)) return pageTextCache.get(pNum);
         const page = await pdfDoc.getPage(pNum);
@@ -1426,6 +1525,95 @@
       });
 
       queueAllVisibleRenders(true);
+      updatePageBadge(1);
+      if (savedResumePage > 1 && savedResumePage <= totalPages) {
+        global.setTimeout(() => {
+          jumpToPage(savedResumePage);
+          showToast(`Resumed at Page ${savedResumePage}/${totalPages}`, 'info');
+        }, 120);
+      }
+
+      let isReadingAloud = false;
+      speakPageBtn?.addEventListener('click', async () => {
+        if (isReadingAloud) {
+          global.ARSpeech?.stop?.();
+          isReadingAloud = false;
+          speakPageBtn.innerHTML = '&#128266; Read Page';
+          return;
+        }
+        try {
+          global.ARSpeech?.primeForGesture?.();
+          const txt = await getPagePlainText(currentPage);
+          if (!txt || txt.length < 10) {
+            showToast('Is page par readable text nahi mila.', 'warning');
+            return;
+          }
+          isReadingAloud = true;
+          speakPageBtn.innerHTML = '&#9209; Stop';
+          const started = global.ARSpeech?.speak?.(txt.slice(0, 1200), 'en-IN', null);
+          if (!started) {
+            isReadingAloud = false;
+            speakPageBtn.innerHTML = '&#128266; Read Page';
+            return;
+          }
+          if (aiAudioEl) {
+            const resetBtn = () => {
+              isReadingAloud = false;
+              if (speakPageBtn) speakPageBtn.innerHTML = '&#128266; Read Page';
+            };
+            aiAudioEl.addEventListener('ended', resetBtn, { once: true });
+          }
+        } catch (_err) {
+          isReadingAloud = false;
+          speakPageBtn.innerHTML = '&#128266; Read Page';
+        }
+      });
+
+      pageWordsBtn?.addEventListener('click', async () => {
+        try {
+          const txt = await getPagePlainText(currentPage);
+          const hardWords = global.ARDictionary?.extractWordsFromText
+            ? global.ARDictionary.extractWordsFromText(txt, 24)
+            : [];
+          if (hardWords.length === 0) {
+            showToast('Is page par key words extract nahi ho paaye.', 'warning');
+            return;
+          }
+          const savedVocab = await global.ARStorage.getAllVocabulary();
+          const vocabMap = new Map((savedVocab || []).map((v) => [String(v.word || '').toLowerCase(), v]));
+          const body = openCustomDialog(
+            `Page ${currentPage} — Key Words (${hardWords.length})`,
+            `
+              <p class="small-note" style="margin-top:0;">Kisi bhi word par tap karein uska Hindi meaning, definition &amp; pronunciation sunne ke liye:</p>
+              <div class="stack" style="gap:8px;max-height:55vh;overflow-y:auto;">
+                ${hardWords.map((w, idx) => {
+                  const hit = vocabMap.get(w.toLowerCase());
+                  const hi = hit?.hindiMeaning || (Array.isArray(hit?.hindiMeanings) ? hit.hindiMeanings[0] : '') || '';
+                  return `
+                    <div class="card card-compact row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                      <div style="min-width:0;flex:1;">
+                        <strong>${idx + 1}. ${esc(w)}</strong>
+                        ${hi ? `<div class="small-note" style="color:var(--sky-700);">${esc(hi)}</div>` : '<div class="small-note">Tap Define for Hindi meaning &amp; audio</div>'}
+                      </div>
+                      <button type="button" class="btn btn-primary btn-sm" data-pg-word="${esc(w)}">&#128266; Define</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `,
+            [{ label: 'Close', className: 'btn btn-secondary', close: true }]
+          );
+          body?.querySelectorAll('[data-pg-word]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const w = btn.getAttribute('data-pg-word');
+              document.getElementById('app-dialog')?.close();
+              global.ARDictionary?.openFloatingDictionary?.(w);
+            });
+          });
+        } catch (_err) {
+          showToast('Page words load nahi ho paaye.', 'warning');
+        }
+      });
     } catch (_pdfErr) {
       // Graceful fallback when pdf.js CDN is unavailable offline
       if (pageInd) pageInd.textContent = title;

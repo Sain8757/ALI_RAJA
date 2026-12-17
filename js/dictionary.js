@@ -852,16 +852,13 @@
     if (route === 'mistakes') return true;
     if (route === 'chapter') {
       const tab = String(params?.tab || '').trim();
-      return tab === 'revision' || tab === 'notes';
+      return tab === 'revision' || tab === 'notes' || tab === 'ncert';
     }
     return false;
   }
 
-  function extractPageWords() {
-    const main = document.getElementById('main-content');
-    if (!main) return [];
-    const text = String(main.innerText || main.textContent || '');
-    const tokens = text.match(/\b[A-Za-z]{4,22}\b/g) || [];
+  function extractWordsFromText(rawText, limit = 12) {
+    const tokens = String(rawText || '').match(/\b[A-Za-z]{4,22}\b/g) || [];
     const counts = new Map();
     for (const raw of tokens) {
       const lower = raw.toLowerCase();
@@ -871,8 +868,20 @@
     }
     return [...counts.values()]
       .sort((a, b) => (b.word.length - a.word.length) || (a.count - b.count))
-      .slice(0, 12)
+      .slice(0, limit)
       .map((item) => item.word);
+  }
+
+  function extractPageWords() {
+    const pdfShell = document.getElementById('ar-pdf-reader-shell');
+    const pdfPageText = pdfShell?.dataset?.currentPageText || '';
+    if (pdfPageText.trim().length > 15) {
+      const pdfWords = extractWordsFromText(pdfPageText, 12);
+      if (pdfWords.length > 0) return pdfWords;
+    }
+    const main = document.getElementById('main-content');
+    if (!main) return [];
+    return extractWordsFromText(main.innerText || main.textContent || '', 12);
   }
 
   function extractWordFromPoint(clientX, clientY) {
@@ -1330,6 +1339,14 @@
   global.ARDictionary = {
     renderDictionary,
     syncFloatingContext,
+    extractWordsFromText,
+    refreshFloatingPageWords: () => {
+      if (!floatingState.allowed || !floatingState.open) return;
+      floatingState.pageWords = extractPageWords();
+      if (!floatingState.result && !floatingState.loading) {
+        renderFloatingPanel();
+      }
+    },
     openFloatingDictionary: (initialWord = '') => {
       floatingState.allowed = true;
       floatingState.hidden = false;
