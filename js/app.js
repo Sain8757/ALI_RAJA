@@ -495,10 +495,85 @@
     window.location.replace(nextUrl.toString());
   }
 
+  let telemetryTimerId = null;
+  let telemetryBound = false;
+  let telemetryLastInteractMs = Date.now();
+  let telemetryLocalBuf = { activeSec: 0, idleSec: 0 };
+  let telemetryServerBuf = { activeSec: 0, idleSec: 0 };
+
+  function stopAppTelemetry() {
+    if (telemetryTimerId) {
+      global.clearInterval(telemetryTimerId);
+      telemetryTimerId = null;
+    }
+  }
+
+  function flushAppTelemetry(syncRemote = false) {
+    const locA = telemetryLocalBuf.activeSec;
+    const locI = telemetryLocalBuf.idleSec;
+    if (locA > 0 || locI > 0) {
+      telemetryLocalBuf.activeSec = 0;
+      telemetryLocalBuf.idleSec = 0;
+      global.ARStorage?.recordAppActivity?.({ activeSec: locA, idleSec: locI }).catch(() => {});
+    }
+    if (syncRemote && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
+      const srvA = telemetryServerBuf.activeSec;
+      const srvI = telemetryServerBuf.idleSec;
+      if (srvA > 0 || srvI > 0) {
+        telemetryServerBuf.activeSec = 0;
+        telemetryServerBuf.idleSec = 0;
+        const hState = history.state || {};
+        global.ARApi.postTelemetry({
+          dateKey: global.ARStorage?.todayKey?.(),
+          activeSecDelta: srvA,
+          idleSecDelta: srvI,
+          route: hState.route || 'dashboard',
+          chapterId: hState.params?.chapterId || null
+        }).catch(() => {
+          telemetryServerBuf.activeSec += srvA;
+          telemetryServerBuf.idleSec += srvI;
+        });
+      }
+    }
+  }
+
+  function startAppTelemetry() {
+    if (telemetryTimerId) return;
+    if (!telemetryBound) {
+      telemetryBound = true;
+      const mark = () => { telemetryLastInteractMs = Date.now(); };
+      ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'].forEach((ev) => {
+        window.addEventListener(ev, mark, { passive: true });
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushAppTelemetry(true);
+        else telemetryLastInteractMs = Date.now();
+      });
+      window.addEventListener('pagehide', () => flushAppTelemetry(true));
+    }
+    telemetryLastInteractMs = Date.now();
+    telemetryTimerId = global.setInterval(() => {
+      if (!global.ARAuth?.isStudent?.() || document.visibilityState !== 'visible') return;
+      const isActive = (Date.now() - telemetryLastInteractMs) <= 90000;
+      if (isActive) {
+        telemetryLocalBuf.activeSec += 1;
+        telemetryServerBuf.activeSec += 1;
+      } else {
+        telemetryLocalBuf.idleSec += 1;
+        telemetryServerBuf.idleSec += 1;
+      }
+      if ((telemetryLocalBuf.activeSec + telemetryLocalBuf.idleSec) >= 15) {
+        const shouldSync = (telemetryServerBuf.activeSec + telemetryServerBuf.idleSec) >= 30;
+        flushAppTelemetry(shouldSync);
+      }
+    }, 1000);
+  }
+
   async function restartApp(defaultUsername = 'ali.raja') {
     const main = document.getElementById('main-content');
     const authRes = await global.ARAuth.initSession();
     if (!authRes.authenticated) {
+      stopAppTelemetry();
       global.ARAuth.renderAuthGate(main, {
         bootstrapped: authRes.bootstrapped,
         defaultUsername,
@@ -528,12 +603,15 @@
     }
 
     if (authRes.user.role === 'parent') {
+      stopAppTelemetry();
       updateShellForRole('parent');
       await global.ARParent.renderParentDashboard(main);
       return;
     }
 
     updateShellForRole('student');
+    startAppTelemetry();
+    global.ARStudentTools?.restoreFocusTimer?.();
 
     const activeExam = await global.ARStorage.getActiveExam();
     if (activeExam && activeExam.questions && activeExam.questions.length > 0) {

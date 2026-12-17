@@ -561,16 +561,35 @@
   }
 
   /* =========================================================
-     4. Floating Pomodoro Study Focus Timer (25m / 15m / 5m)
+     4. Floating Pomodoro Study Focus Timer (30m default + Custom + Loop Popup)
      ========================================================= */
+  const FOCUS_LS_KEY = 'ar_focus_timer_v1';
   const focusState = {
     modeLabel: 'Deep Study',
-    totalSec: 25 * 60,
-    remainingSec: 25 * 60,
+    totalSec: 30 * 60,
+    remainingSec: 30 * 60,
+    endAtMs: null,
     running: false,
     intervalId: null,
     loggedChunkSec: 0
   };
+
+  function persistFocusState() {
+    try {
+      if (!focusState.running && focusState.remainingSec === focusState.totalSec) {
+        global.localStorage?.removeItem(FOCUS_LS_KEY);
+        return;
+      }
+      global.localStorage?.setItem(FOCUS_LS_KEY, JSON.stringify({
+        modeLabel: focusState.modeLabel,
+        totalSec: focusState.totalSec,
+        remainingSec: focusState.remainingSec,
+        endAtMs: focusState.endAtMs,
+        running: focusState.running,
+        loggedChunkSec: focusState.loggedChunkSec
+      }));
+    } catch (_e) {}
+  }
 
   function playGentleChime() {
     try {
@@ -600,6 +619,18 @@
 
   function renderFloatingFocusDock() {
     let dock = document.getElementById('ar-focus-dock');
+    const heroFocusPill = document.getElementById('dash-hero-focus-live');
+    if (heroFocusPill) {
+      if (focusState.running) {
+        heroFocusPill.textContent = `🎯 Focus: ${formatMmSs(focusState.remainingSec)}`;
+        heroFocusPill.classList.remove('hidden');
+      } else if (focusState.remainingSec < focusState.totalSec && focusState.remainingSec > 0) {
+        heroFocusPill.textContent = `⏸ Focus Paused: ${formatMmSs(focusState.remainingSec)}`;
+        heroFocusPill.classList.remove('hidden');
+      } else {
+        heroFocusPill.classList.add('hidden');
+      }
+    }
     if (!focusState.running && focusState.remainingSec === focusState.totalSec) {
       if (dock) dock.remove();
       return;
@@ -611,11 +642,12 @@
       document.body.appendChild(dock);
     }
     dock.innerHTML = `
-      <span class="badge badge-sky">${focusState.modeLabel}</span>
+      <button type="button" class="btn btn-subtle btn-sm" id="fd-open-modal" style="padding:3px 8px;">🎯 ${focusState.modeLabel}</button>
       <strong class="focus-dock-time">${formatMmSs(focusState.remainingSec)}</strong>
       <button type="button" class="btn btn-secondary btn-sm" id="fd-toggle">${focusState.running ? 'Pause' : 'Resume'}</button>
       <button type="button" class="btn btn-ghost btn-sm" style="color:#fff;" id="fd-stop" title="Stop Timer">&times;</button>
     `;
+    dock.querySelector('#fd-open-modal')?.addEventListener('click', () => openFocusTimerModal());
     dock.querySelector('#fd-toggle')?.addEventListener('click', () => {
       if (focusState.running) pauseFocusTimer();
       else startFocusTimer();
@@ -626,76 +658,180 @@
   }
 
   function pauseFocusTimer() {
+    if (focusState.endAtMs && focusState.running) {
+      focusState.remainingSec = Math.max(0, Math.ceil((focusState.endAtMs - Date.now()) / 1000));
+    }
     focusState.running = false;
+    focusState.endAtMs = null;
     if (focusState.intervalId) {
       global.clearInterval(focusState.intervalId);
       focusState.intervalId = null;
     }
+    persistFocusState();
     renderFloatingFocusDock();
   }
 
   function stopAndResetFocusTimer() {
     pauseFocusTimer();
     focusState.remainingSec = focusState.totalSec;
+    persistFocusState();
     renderFloatingFocusDock();
   }
 
+  async function completeFocusSession() {
+    const completedTotalSec = focusState.totalSec;
+    const completedMins = Math.max(1, Math.round(completedTotalSec / 60));
+    const completedLabel = focusState.modeLabel;
+    pauseFocusTimer();
+    focusState.remainingSec = focusState.totalSec;
+    persistFocusState();
+    renderFloatingFocusDock();
+    playGentleChime();
+    try {
+      global.ARSpeech?.speak?.(`MashaAllah Ali! ${completedMins} minute ${completedLabel} poora ho gaya. Kya aap phir se timer lagana chahte hain?`, 'hi-IN');
+    } catch (_e) {}
+
+    if (completedLabel !== 'Break Time') {
+      global.ARStorage?.recordAppActivity?.({ focusSec: completedTotalSec, focusSessions: 1 }).catch(() => {});
+      if (navigator.onLine && global.ARApi?.getCsrfToken?.()) {
+        global.ARApi.postTelemetry({
+          dateKey: global.ARStorage?.todayKey?.(),
+          focusSecDelta: completedTotalSec,
+          focusSessionsDelta: 1,
+          route: history.state?.route || 'dashboard'
+        }).catch(() => {});
+      }
+    }
+
+    if (global.ARApp?.openCustomDialog) {
+      const dlgBody = global.ARApp.openCustomDialog(
+        '⏰ Focus Timer Complete!',
+        `
+          <div class="stack" style="gap:12px;text-align:center;">
+            <span class="badge badge-success" style="align-self:center;">✓ ${completedMins} Min ${completedLabel} Done!</span>
+            <p style="margin:0;color:var(--navy-900);font-weight:700;">Bahut badhiya Ali! Kya ab naya Focus Timer lagana hai?</p>
+            <div class="row-wrap" style="justify-content:center;gap:8px;">
+              <button type="button" class="btn btn-primary" id="fc-again-30">Set 30m Again</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="fc-again-45">Set 45m</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="fc-again-15">Set 15m</button>
+              <button type="button" class="btn btn-subtle btn-sm" id="fc-again-break">5m Break</button>
+            </div>
+          </div>
+        `,
+        [{ label: 'Done for Now', className: 'btn btn-subtle', close: true }]
+      );
+      dlgBody?.querySelector('#fc-again-30')?.addEventListener('click', () => {
+        global.ARApp.closeDialog();
+        startFocusTimer(30, 'Deep Study');
+      });
+      dlgBody?.querySelector('#fc-again-45')?.addEventListener('click', () => {
+        global.ARApp.closeDialog();
+        startFocusTimer(45, 'Deep Study');
+      });
+      dlgBody?.querySelector('#fc-again-15')?.addEventListener('click', () => {
+        global.ARApp.closeDialog();
+        startFocusTimer(15, 'Revision Sprint');
+      });
+      dlgBody?.querySelector('#fc-again-break')?.addEventListener('click', () => {
+        global.ARApp.closeDialog();
+        startFocusTimer(5, 'Break Time');
+      });
+    } else {
+      global.ARApp?.showToast?.(`${completedMins}m ${completedLabel} complete! Set timer again?`, 'success');
+    }
+  }
+
   function startFocusTimer(minutes = null, label = null) {
-    if (typeof minutes === 'number') {
-      focusState.totalSec = minutes * 60;
-      focusState.remainingSec = minutes * 60;
+    if (typeof minutes === 'number' && minutes > 0) {
+      focusState.totalSec = Math.round(minutes * 60);
+      focusState.remainingSec = focusState.totalSec;
+      focusState.endAtMs = null;
     }
     if (label) focusState.modeLabel = label;
-    if (focusState.running) return;
+    if (focusState.running && focusState.intervalId) return;
     focusState.running = true;
+    focusState.endAtMs = Date.now() + (focusState.remainingSec * 1000);
+    persistFocusState();
     renderFloatingFocusDock();
 
-    focusState.intervalId = global.setInterval(async () => {
-      focusState.remainingSec--;
-      focusState.loggedChunkSec++;
+    focusState.intervalId = global.setInterval(() => {
+      if (!focusState.running) return;
+      focusState.remainingSec = Math.max(0, Math.ceil((focusState.endAtMs - Date.now()) / 1000));
+      focusState.loggedChunkSec += 1;
       if (focusState.loggedChunkSec >= 60) {
         focusState.loggedChunkSec = 0;
-        global.ARStorage?.addStudySeconds(60).catch(() => {});
+        if (focusState.modeLabel !== 'Break Time') {
+          global.ARStorage?.addStudySeconds?.(60).catch(() => {});
+        }
       }
       renderFloatingFocusDock();
       if (focusState.remainingSec <= 0) {
-        pauseFocusTimer();
-        playGentleChime();
-        global.ARApp?.showToast(`${focusState.modeLabel} session complete! Great focus!`, 'success');
-        focusState.remainingSec = focusState.totalSec;
-        renderFloatingFocusDock();
+        completeFocusSession();
       }
     }, 1000);
   }
 
+  function restoreFocusTimer() {
+    try {
+      const raw = global.localStorage?.getItem(FOCUS_LS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || !saved.totalSec) return;
+      focusState.modeLabel = saved.modeLabel || 'Deep Study';
+      focusState.totalSec = Number(saved.totalSec) || (30 * 60);
+      focusState.loggedChunkSec = Number(saved.loggedChunkSec) || 0;
+      if (saved.running && saved.endAtMs) {
+        const rem = Math.ceil((Number(saved.endAtMs) - Date.now()) / 1000);
+        if (rem <= 0) {
+          focusState.remainingSec = 0;
+          completeFocusSession();
+        } else {
+          focusState.remainingSec = rem;
+          startFocusTimer(null, focusState.modeLabel);
+        }
+      } else if (Number(saved.remainingSec) > 0 && Number(saved.remainingSec) < focusState.totalSec) {
+        focusState.remainingSec = Number(saved.remainingSec);
+        focusState.running = false;
+        renderFloatingFocusDock();
+      }
+    } catch (_e) {}
+  }
+
   function openFocusTimerModal() {
     const dlgBody = global.ARApp.openCustomDialog(
-      'Focus Study Timer (Pomodoro)',
+      '🎯 Focus Study Timer',
       `
         <div class="stack" style="gap:14px;text-align:center;">
-          <p class="small-note" style="margin:0;">Study without distractions. Your study minutes auto-save to today&rsquo;s goal while the timer runs.</p>
+          <p class="small-note" style="margin:0;">Padhte waqt timer lagayein — Parent &amp; aap dono apna Effective Focus Time dekh sakte hain. Timer poora hone par naya timer set karne ka popup aayega.</p>
           <div style="font-size:2.6rem;font-weight:800;color:var(--navy-900);">${formatMmSs(focusState.remainingSec)}</div>
           <div class="row-wrap" style="justify-content:center;gap:8px;">
-            <button type="button" class="btn btn-primary" id="ft-25">Start 25m Deep Study</button>
-            <button type="button" class="btn btn-secondary" id="ft-15">Start 15m Revision</button>
-            <button type="button" class="btn btn-subtle" id="ft-05">5m Break</button>
+            <button type="button" class="btn btn-primary" id="ft-30">30m Focus</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="ft-15">15m Quick</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="ft-45">45m Deep</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="ft-60">60m Exam</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="ft-05">5m Break</button>
+          </div>
+          <div class="row-wrap" style="justify-content:center;gap:8px;align-items:center;">
+            <input id="ft-custom-min" type="number" min="1" max="180" class="input" style="max-width:95px;text-align:center;" value="30" aria-label="Custom minutes">
+            <button type="button" class="btn btn-sky btn-sm" id="ft-custom-go">Start Custom Min</button>
           </div>
           ${focusState.running ? `<button type="button" class="btn btn-danger btn-sm" id="ft-stop">Stop Current Timer</button>` : ''}
         </div>
       `,
       [{ label: 'Close', className: 'btn btn-secondary', close: true }]
     );
-    dlgBody.querySelector('#ft-25')?.addEventListener('click', () => {
+    const launch = (mins, lbl) => {
       global.ARApp.closeDialog();
-      startFocusTimer(25, 'Deep Study');
-    });
-    dlgBody.querySelector('#ft-15')?.addEventListener('click', () => {
-      global.ARApp.closeDialog();
-      startFocusTimer(15, 'Revision Sprint');
-    });
-    dlgBody.querySelector('#ft-05')?.addEventListener('click', () => {
-      global.ARApp.closeDialog();
-      startFocusTimer(5, 'Break Time');
+      startFocusTimer(mins, lbl);
+    };
+    dlgBody.querySelector('#ft-30')?.addEventListener('click', () => launch(30, 'Deep Study'));
+    dlgBody.querySelector('#ft-15')?.addEventListener('click', () => launch(15, 'Revision Sprint'));
+    dlgBody.querySelector('#ft-45')?.addEventListener('click', () => launch(45, 'Deep Study'));
+    dlgBody.querySelector('#ft-60')?.addEventListener('click', () => launch(60, 'Exam Sprint'));
+    dlgBody.querySelector('#ft-05')?.addEventListener('click', () => launch(5, 'Break Time'));
+    dlgBody.querySelector('#ft-custom-go')?.addEventListener('click', () => {
+      const m = Math.max(1, Math.min(180, Number(dlgBody.querySelector('#ft-custom-min')?.value || 30)));
+      launch(m, `${m}m Focus`);
     });
     dlgBody.querySelector('#ft-stop')?.addEventListener('click', () => {
       stopAndResetFocusTimer();
@@ -802,6 +938,13 @@
     openFocusTimerModal,
     startFocusTimer,
     pauseFocusTimer,
+    restoreFocusTimer,
+    getFocusStatus: () => ({
+      running: focusState.running,
+      remainingSec: focusState.remainingSec,
+      totalSec: focusState.totalSec,
+      modeLabel: focusState.modeLabel
+    }),
     computeMemoryRevisionQueue,
     computeJmiEntranceScoreboard
   };

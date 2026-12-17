@@ -85,9 +85,15 @@
     const memoryQueue = global.ARStudentTools?.computeMemoryRevisionQueue
       ? global.ARStudentTools.computeMemoryRevisionQueue({ subjects, chapterStates, chapterStats: summary.chapterStats, mistakes })
       : [];
+    const resolvedExamDate = settings.targetExamDate || targetExamDate || '2027-05-15';
     const jmiScoreboard = global.ARStudentTools?.computeJmiEntranceScoreboard
-      ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, settings.targetExamDate || targetExamDate || '2027-05-15')
+      ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, resolvedExamDate)
       : null;
+    const fmtActLabel = (sec, fallbackMin = 0) => {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      if (s === 0 && fallbackMin > 0) return `${fallbackMin}m`;
+      return s >= 60 ? `${Math.round(s / 60)}m` : `${s}s`;
+    };
 
     const resumeHtml = activeExam ? `
       <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
@@ -105,10 +111,19 @@
       <section class="card card-navy hero-banner hero-banner-premium">
         <div class="hero-grid">
           <div>
-            <div class="row-wrap" style="gap:8px;margin-bottom:10px;">
+            <div class="row-wrap" style="gap:8px;margin-bottom:8px;">
               <span class="hero-eyebrow" style="margin:0;">${ico('sparkles', 13)} YOUR JMI STUDY SPACE</span>
               <span class="hero-pill" style="gap:5px;">${ico('flame', 13)} Streak: ${summary.streak}d</span>
               <span class="hero-pill" style="gap:5px;">${ico('book', 13)} ${summary.overallPrepPct}% Syllabus</span>
+            </div>
+            <div class="hero-jmi-strip" id="dash-jmi-live-strip" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">
+              <span class="hero-pill" id="dash-jmi-countdown" style="background:rgba(245,158,11,0.22);border:1px solid rgba(251,191,36,0.45);color:#fef3c7;font-weight:800;">
+                &#9203; JMI 2027: ${jmiScoreboard ? `${jmiScoreboard.daysLeft}d left` : 'Loading...'}
+              </span>
+              <span class="hero-pill" id="dash-jmi-clock" style="background:rgba(14,165,233,0.2);border:1px solid rgba(56,189,248,0.4);color:#e0f2fe;font-weight:700;">
+                &#128339; --:--:--
+              </span>
+              <span class="hero-pill hidden" id="dash-hero-focus-live" style="background:rgba(16,185,129,0.24);border:1px solid rgba(52,211,153,0.45);color:#d1fae5;font-weight:800;"></span>
             </div>
             <h1 class="hero-title">Assalamu Alaikum &bull; ${timeGreeting}, ${esc(settings.studentName)}</h1>
             <p class="hero-sub">
@@ -137,10 +152,15 @@
             </div>
             <div class="goal-top" style="margin-top:12px;">
               <span class="goal-label" style="font-size:0.78rem;display:inline-flex;align-items:center;gap:5px;">${ico('clock', 13)} Study time today</span>
-              <span class="goal-value" style="font-size:0.9rem;">${summary.todayMinutes} / ${summary.dailyMinutesGoal} min</span>
+              <span class="goal-value" style="font-size:0.9rem;">${summary.todayEffectiveMin} / ${summary.dailyMinutesGoal} min</span>
             </div>
             <div class="progress-track progress-track-light" style="height:6px;" role="progressbar" aria-valuenow="${minutesPct}" aria-valuemin="0" aria-valuemax="100">
               <div class="progress-fill" style="width:${minutesPct}%;background:#34D399;"></div>
+            </div>
+            <div class="row-wrap" style="gap:6px;margin-top:8px;" id="dash-today-study-breakdown">
+              <span class="hero-pill" style="font-size:0.72rem;padding:2px 8px;background:rgba(16,185,129,0.22);color:#d1fae5;">✓ Active: ${fmtActLabel(summary.todayActiveSec, summary.todayEffectiveMin)}</span>
+              <span class="hero-pill" style="font-size:0.72rem;padding:2px 8px;background:rgba(245,158,11,0.2);color:#fef3c7;">⏸ Idle: ${fmtActLabel(summary.todayIdleSec, 0)}</span>
+              <span class="hero-pill" style="font-size:0.72rem;padding:2px 8px;background:rgba(56,189,248,0.2);color:#e0f2fe;">🎯 Focus: ${summary.todayFocusSessions || 0}x (${Math.round((summary.todayFocusSec || 0) / 60)}m)</span>
             </div>
             <p style="margin:10px 0 0;font-size:0.82rem;color:var(--sky-100);">
               ${goalReached
@@ -607,6 +627,55 @@
     container.querySelector('#dash-continue-btn')?.addEventListener('click', () => {
       if (continueCh) global.ARApp.navigate('chapter', { chapterId: continueCh.id, tab: 'video' });
     });
+
+    // Live JMI countdown + live clock right above Ali Raja
+    (function startHeroLiveCountdown() {
+      const stripEl = container.querySelector('#dash-jmi-live-strip');
+      const cdEl = container.querySelector('#dash-jmi-countdown');
+      const clkEl = container.querySelector('#dash-jmi-clock');
+      const focusEl = container.querySelector('#dash-hero-focus-live');
+      if (!stripEl || !cdEl || !clkEl) return;
+      const targetMs = new Date(`${resolvedExamDate}T09:00:00`).getTime();
+      const pad = (n) => String(Math.max(0, n)).padStart(2, '0');
+      let timerId = null;
+
+      function tick() {
+        if (!document.body.contains(stripEl)) {
+          if (timerId) global.clearInterval(timerId);
+          return;
+        }
+        const now = new Date();
+        if (Number.isFinite(targetMs)) {
+          const diff = Math.max(0, targetMs - now.getTime());
+          const d = Math.floor(diff / 86400000);
+          const h = Math.floor((diff % 86400000) / 3600000);
+          const m = Math.floor((diff % 3600000) / 60000);
+          const s = Math.floor((diff % 60000) / 1000);
+          cdEl.textContent = diff > 0
+            ? `⏳ JMI Exam: ${d}d ${pad(h)}h ${pad(m)}m ${pad(s)}s left`
+            : '🎯 JMI Exam Day!';
+        }
+        clkEl.textContent = `🕒 ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        const fStatus = global.ARStudentTools?.getFocusStatus?.();
+        if (focusEl && fStatus) {
+          if (fStatus.running) {
+            const fm = Math.floor(fStatus.remainingSec / 60);
+            const fs = fStatus.remainingSec % 60;
+            focusEl.textContent = `🎯 Focus: ${pad(fm)}:${pad(fs)}`;
+            focusEl.classList.remove('hidden');
+          } else if (fStatus.remainingSec < fStatus.totalSec && fStatus.remainingSec > 0) {
+            const fm = Math.floor(fStatus.remainingSec / 60);
+            const fs = fStatus.remainingSec % 60;
+            focusEl.textContent = `⏸ Focus: ${pad(fm)}:${pad(fs)}`;
+            focusEl.classList.remove('hidden');
+          } else {
+            focusEl.classList.add('hidden');
+          }
+        }
+      }
+      tick();
+      timerId = global.setInterval(tick, 1000);
+    })();
     container.querySelector('#dash-open-priority')?.addEventListener('click', () => {
       if (priorityCh) global.ARApp.navigate('chapter', { chapterId: priorityCh.id, tab: 'notes' });
     });

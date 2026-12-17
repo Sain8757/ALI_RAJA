@@ -556,10 +556,40 @@
       seconds: 0,
       questionsPracticed: 0,
       mockTestsCompleted: 0,
+      activeAppSec: 0,
+      idleAppSec: 0,
+      focusSec: 0,
+      focusSessions: 0,
       updatedAt: Date.now()
     };
     existing.seconds += Math.max(0, Math.round(seconds));
     existing.questionsPracticed += Math.max(0, questionsCount);
+    existing.updatedAt = Date.now();
+    await idbPut('studyLog', existing);
+    return existing;
+  }
+
+  async function recordAppActivity({ activeSec = 0, idleSec = 0, focusSec = 0, focusSessions = 0, dateKey = todayKey() } = {}) {
+    const existing = (await idbGet('studyLog', dateKey)) || {
+      dateKey,
+      seconds: 0,
+      questionsPracticed: 0,
+      mockTestsCompleted: 0,
+      activeAppSec: 0,
+      idleAppSec: 0,
+      focusSec: 0,
+      focusSessions: 0,
+      updatedAt: Date.now()
+    };
+    const act = Math.max(0, Math.round(Number(activeSec) || 0));
+    const idl = Math.max(0, Math.round(Number(idleSec) || 0));
+    const foc = Math.max(0, Math.round(Number(focusSec) || 0));
+    const fs = Math.max(0, Math.round(Number(focusSessions) || 0));
+    existing.activeAppSec = Number(existing.activeAppSec || 0) + act;
+    existing.idleAppSec = Number(existing.idleAppSec || 0) + idl;
+    existing.focusSec = Number(existing.focusSec || 0) + foc;
+    existing.focusSessions = Number(existing.focusSessions || 0) + fs;
+    existing.seconds = Math.max(Number(existing.seconds || 0), existing.activeAppSec);
     existing.updatedAt = Date.now();
     await idbPut('studyLog', existing);
     return existing;
@@ -1193,6 +1223,7 @@
     updateMistake,
     upsertMistake,
     addStudySeconds,
+    recordAppActivity,
     getAllStudyLogs,
     saveActiveExam,
     getActiveExam,

@@ -375,6 +375,19 @@
       ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats)
       : null;
 
+    const todayTelemetry = serverMeta.disciplineLog?.todayStudyLog || studyLogs.find((l) => l.dateKey === (serverMeta.todayDateKey || global.ARStorage.todayKey())) || {};
+    const todayActiveSec = Number(todayTelemetry.activeAppSec || 0);
+    const todayIdleSec = Number(todayTelemetry.idleAppSec || 0);
+    const todayFocusSec = Number(todayTelemetry.focusSec || 0);
+    const todayFocusSessions = Number(todayTelemetry.focusSessions || 0);
+    const fmtCompactDur = (sec) => {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      if (s < 60) return `${s}s`;
+      const m = Math.floor(s / 60);
+      const h = Math.floor(m / 60);
+      return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
+    };
+
     const allExams = [...mockExams, ...dailyChapterExams, ...chapterTests]
       .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
 
@@ -507,11 +520,11 @@
           </div>
           <div class="par-kpi-card">
             <div class="par-kpi-top">
-              <span class="par-kpi-label">Study Time</span>
+              <span class="par-kpi-label">Today App Time</span>
               <span class="par-kpi-ico is-green">${ico('clock', 18)}</span>
             </div>
-            <div class="par-kpi-val">${global.ARTimer.formatHumanDuration(summary.totalStudyMinutes * 60)}</div>
-            <div class="par-kpi-hint">Today: ${summary.todayMinutes}m • 7d: ${global.ARTimer.formatHumanDuration(weeklySeconds)}</div>
+            <div class="par-kpi-val">${fmtCompactDur(Math.max(Number(todayTelemetry.seconds || 0), todayActiveSec))}</div>
+            <div class="par-kpi-hint">Active: ${fmtCompactDur(todayActiveSec)} • Idle: ${fmtCompactDur(todayIdleSec)}</div>
           </div>
           <div class="par-kpi-card">
             <div class="par-kpi-top">
@@ -655,6 +668,59 @@
 
       panel.innerHTML = `
         <div class="stack" style="gap:14px;">
+          <div class="card card-sky" style="border-radius:18px;">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+              <div>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:7px;">${ico('clock', 17)} Live App Presence &amp; Focus</h2>
+                <p class="small-note" style="margin:2px 0 0;">Ali app par kitna time actively padha vs idle raha, aur Focus Sessions</p>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <span class="badge ${hbMins !== null && hbMins <= 15 ? 'badge-success' : 'badge-neutral'}">
+                  ${hbMins !== null ? (hbMins <= 15 ? '● Active Now' : `Last seen ${hbMins}m ago`) : 'Offline'}
+                </span>
+                <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
+                  ${tw?.acknowledgedAt ? `✓ Awake ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `Wake-up ${esc(ttWake)}`}
+                </span>
+              </div>
+            </div>
+            <div class="par-live-grid">
+              <div class="par-live-stat is-green">
+                <span class="small-note">✓ Effective Study</span>
+                <strong>${fmtCompactDur(todayActiveSec)}</strong>
+              </div>
+              <div class="par-live-stat is-amber">
+                <span class="small-note">⏸ App Idle Time</span>
+                <strong>${fmtCompactDur(todayIdleSec)}</strong>
+              </div>
+              <div class="par-live-stat is-sky">
+                <span class="small-note">🎯 Focus Timer</span>
+                <strong>${todayFocusSessions}x (${fmtCompactDur(todayFocusSec)})</strong>
+              </div>
+              <div class="par-live-stat">
+                <span class="small-note">📍 Current Screen</span>
+                <strong style="font-size:0.86rem;">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : (hb?.route || 'Dashboard'))}</strong>
+              </div>
+            </div>
+            ${pushEntries.length > 0 || (disc.recentWakeups || []).length > 0 ? `
+              <details class="par-acc" style="margin-top:10px;">
+                <summary>Alerts &amp; Wake-Up History (${pushEntries.length} nags today)</summary>
+                <div class="par-acc-body">
+                  <div class="row-wrap" style="gap:6px;">
+                    ${pushEntries.length > 0
+                      ? pushEntries.map(([slot, st]) => `<span class="badge badge-sky">${esc(slot)} #${Number(st) + 1}</span>`).join('')
+                      : '<span class="small-note">No missed-slot nags today ✓</span>'}
+                  </div>
+                  ${(disc.recentWakeups || []).length > 0 ? `
+                    <div class="row-wrap" style="gap:6px;margin-top:8px;">
+                      <span class="small-note" style="font-weight:700;">Recent Wake-Ups:</span>
+                      ${disc.recentWakeups.slice(0, 5).map((w) => `<span class="badge badge-success">${esc((w.dateKey || '').slice(5))}: ${new Date(w.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              </details>
+            ` : ''}
+          </div>
+
           ${pendingDoubts.length > 0 ? `
             <div class="card" style="border-radius:18px;border-left:4px solid #ef4444;background:var(--danger-bg);">
               <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
@@ -787,129 +853,97 @@
                 }).join('')}
               </div>
 
-              <div class="par-subpills" style="margin-bottom:8px;">
-                <button type="button" class="par-subpill active" data-par-qf="all">All (${report.totalQuestions})</button>
-                <button type="button" class="par-subpill" data-par-qf="wrong">Wrong (${report.totalWrong})</button>
-                <button type="button" class="par-subpill" data-par-qf="fast">Fast &lt;15s (${report.fastWrongCount})</button>
-                <button type="button" class="par-subpill" data-par-qf="right">Right (${report.totalCorrect})</button>
-                <button type="button" class="par-subpill" data-par-qf="slow">Slow &gt;70s</button>
-              </div>
-              <select id="par-qch-filter" class="select" style="background:var(--white);margin-bottom:10px;">
-                <option value="all">All Chapters (${report.chapterRows.length})</option>
-                ${report.chapterRows.map((c) => `<option value="${esc(c.chapterId || c.chapterTitle)}">${esc(c.subjectName)}: ${esc(c.chapterTitle)} (${c.total})</option>`).join('')}
-              </select>
-              <div id="par-day-q-list" class="stack" style="gap:8px;"></div>
+              <details class="par-acc">
+                <summary>Question-by-Question Log (${report.totalQuestions} Qs — Tap to View)</summary>
+                <div class="par-acc-body">
+                  <div class="par-subpills" style="margin-bottom:8px;">
+                    <button type="button" class="par-subpill active" data-par-qf="all">All (${report.totalQuestions})</button>
+                    <button type="button" class="par-subpill" data-par-qf="wrong">Wrong (${report.totalWrong})</button>
+                    <button type="button" class="par-subpill" data-par-qf="fast">Fast &lt;15s (${report.fastWrongCount})</button>
+                    <button type="button" class="par-subpill" data-par-qf="right">Right (${report.totalCorrect})</button>
+                    <button type="button" class="par-subpill" data-par-qf="slow">Slow &gt;70s</button>
+                  </div>
+                  <select id="par-qch-filter" class="select" style="background:var(--white);margin-bottom:10px;">
+                    <option value="all">All Chapters (${report.chapterRows.length})</option>
+                    ${report.chapterRows.map((c) => `<option value="${esc(c.chapterId || c.chapterTitle)}">${esc(c.subjectName)}: ${esc(c.chapterTitle)} (${c.total})</option>`).join('')}
+                  </select>
+                  <div id="par-day-q-list" class="stack" style="gap:8px;"></div>
+                </div>
+              </details>
             ` : '<div class="notice-banner is-info">Is din Ali ne abhi tak koi question solve nahi kiya hai.</div>'}
           </div>
 
-          <div class="card" style="border-radius:18px;">
-            <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
-              <div>
-                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:7px;">${ico('bell', 18)} Wake-Up (${esc(ttWake)}) &amp; Discipline</h2>
-                <p class="small-note" style="margin:3px 0 0;">Morning alarm ack, live study heartbeat &amp; alerts</p>
-              </div>
-              <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
-                ${tw?.acknowledgedAt ? `Awake ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Wake-Up Pending'}
-              </span>
-            </div>
-            <div class="par-item-grid">
-              <div class="par-item-card">
-                <span class="small-note">Live Activity</span>
-                <strong>${hbMins !== null ? (hbMins <= 35 ? `Studying Now (${hbMins}m ago)` : `Last active ${hbMins}m ago`) : 'No heartbeat yet'}</strong>
-                <span class="small-note">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : 'Dashboard')}</span>
-              </div>
-              <div class="par-item-card">
-                <span class="small-note">Today Alerts (${pushEntries.length})</span>
-                <div class="row-wrap" style="gap:4px;">
-                  ${pushEntries.length > 0
-                    ? pushEntries.map(([slot, st]) => `<span class="badge badge-sky">${esc(slot)} #${Number(st) + 1}</span>`).join('')
-                    : '<span class="small-note">No missed-slot nags today ✓</span>'}
-                </div>
-              </div>
-            </div>
-            ${(disc.recentWakeups || []).length > 0 ? `
-              <div class="row-wrap" style="gap:6px;margin-top:10px;">
-                <span class="small-note" style="font-weight:700;">Last Wake-Ups:</span>
-                ${disc.recentWakeups.slice(0, 5).map((w) => `<span class="badge badge-success">${esc((w.dateKey || '').slice(5))}: ${new Date(w.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`).join('')}
-              </div>
-            ` : ''}
-          </div>
-
           ${dailyMission ? `
-            <div class="card card-sky" style="border-radius:18px;">
-              <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-                <div>
-                  <h2 class="section-heading" style="margin:0;">Daily 4-Chapter Mission</h2>
-                  <p class="small-note" style="margin:2px 0 0;">Maths, Science, SST, English (5/5 sections each)</p>
-                </div>
+            <details class="card card-sky par-acc" open style="border-radius:18px;">
+              <summary>
+                <span>Today&rsquo;s 4-Chapter Mission (Maths, Science, SST, English)</span>
                 <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Done</span>
-              </div>
-              <div class="par-item-grid">
-                ${dailyMission.items.map((item) => `
-                  <div class="par-item-card">
-                    <div class="par-item-head">
-                      <div>
-                        <div class="small-note" style="font-weight:700;">${esc(item.label)} &bull; ${esc(item.chapter?.subjectName || '')}</div>
-                        <strong style="color:var(--navy-900);">${esc(item.chapter?.title || '—')}</strong>
+              </summary>
+              <div class="par-acc-body">
+                <div class="par-item-grid">
+                  ${dailyMission.items.map((item) => `
+                    <div class="par-item-card">
+                      <div class="par-item-head">
+                        <div>
+                          <div class="small-note" style="font-weight:700;">${esc(item.label)} &bull; ${esc(item.chapter?.subjectName || '')}</div>
+                          <strong style="color:var(--navy-900);">${esc(item.chapter?.title || '—')}</strong>
+                        </div>
+                        <span class="badge ${item.completed ? 'badge-success' : 'badge-warning'}">${item.completed ? '5/5 ✓' : `${item.sectionsCompletedCount}/5`}</span>
                       </div>
-                      <span class="badge ${item.completed ? 'badge-success' : 'badge-warning'}">${item.completed ? '5/5 ✓' : `${item.sectionsCompletedCount}/5`}</span>
+                      <div class="small-note">${item.completed ? 'Completed ✓' : `Left: ${esc(item.missing.join(', '))}`}</div>
                     </div>
-                    <div class="small-note">${item.completed ? 'Completed ✓' : `Left: ${esc(item.missing.join(', '))}`}</div>
-                  </div>
-                `).join('')}
+                  `).join('')}
+                </div>
               </div>
-            </div>
+            </details>
           ` : ''}
 
-          <div class="grid-2">
-            <div class="card" style="border-radius:18px;">
-              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
-                <h2 class="section-heading" style="margin:0;">7-Day Study &amp; Weekly Card</h2>
-                <div class="row-wrap" style="gap:6px;">
-                  <button type="button" class="btn btn-secondary btn-sm" id="par-weekly-wa-btn">WhatsApp Weekly</button>
-                  <button type="button" class="btn btn-primary btn-sm" id="par-weekly-print-btn">${ico('printer', 14)} Report Card</button>
-                </div>
+          <details class="card par-acc" style="border-radius:18px;">
+            <summary>
+              <span>Weekly Report Card &amp; Weak Areas (7d: ${weeklyQuestions} Qs &bull; ${global.ARTimer.formatHumanDuration(weeklySeconds)})</span>
+              <span class="badge badge-sky">Acc ${summary.averageAccuracy}%</span>
+            </summary>
+            <div class="par-acc-body">
+              <div class="row-wrap" style="gap:8px;margin-bottom:12px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="par-weekly-wa-btn">WhatsApp Weekly</button>
+                <button type="button" class="btn btn-primary btn-sm" id="par-weekly-print-btn">${ico('printer', 14)} Report Card</button>
               </div>
-              <div class="par-item-metrics" style="margin-bottom:10px;">
-                <span class="par-metric-chip">7d Qs: ${weeklyQuestions}</span>
-                <span class="par-metric-chip">7d Time: ${global.ARTimer.formatHumanDuration(weeklySeconds)}</span>
-                <span class="par-metric-chip is-right">Overall Acc: ${summary.averageAccuracy}%</span>
-              </div>
-              <div class="stack" style="gap:6px;">
-                ${[...last7].reverse().map((d) => `
-                  <div class="par-item-card" style="padding:10px 12px;">
-                    <div class="row-wrap" style="justify-content:space-between;">
-                      <strong>${esc(d.dayLabel)}</strong>
-                      <div class="par-item-metrics">
-                        <span class="par-metric-chip">${d.questionsPracticed} Qs</span>
-                        <span class="par-metric-chip">${global.ARTimer.formatHumanDuration(d.seconds)}</span>
-                        ${d.mockTestsCompleted > 0 ? `<span class="par-metric-chip is-right">${d.mockTestsCompleted} Mock</span>` : ''}
+              <div class="grid-2">
+                <div class="stack" style="gap:6px;">
+                  ${[...last7].reverse().map((d) => `
+                    <div class="par-item-card" style="padding:10px 12px;">
+                      <div class="row-wrap" style="justify-content:space-between;">
+                        <strong>${esc(d.dayLabel)}</strong>
+                        <div class="par-item-metrics">
+                          <span class="par-metric-chip">${d.questionsPracticed} Qs</span>
+                          <span class="par-metric-chip">${global.ARTimer.formatHumanDuration(d.seconds)}</span>
+                          ${d.mockTestsCompleted > 0 ? `<span class="par-metric-chip is-right">${d.mockTestsCompleted} Mock</span>` : ''}
+                        </div>
                       </div>
                     </div>
+                  `).join('')}
+                </div>
+                <div>
+                  <h3 style="margin:0 0 8px;font-size:0.95rem;color:var(--navy-900);">Subject Accuracy</h3>
+                  ${summary.totalQuestionsPracticed > 0
+                    ? global.ARAnalytics.renderBarList(subBarItems, 'percentage', 'name')
+                    : '<p class="small-note">No practice or exam attempts yet.</p>'}
+                  <div style="margin-top:12px;">
+                    <strong class="small-note">Weak Subjects (&lt;75%):</strong>
+                    <div class="row-wrap" style="margin-top:6px;gap:6px;">
+                      ${weakSubjects.length ? weakSubjects.map((s) => `<span class="badge badge-warning">${esc(s.shortName)}: ${s.accuracy}%</span>`).join('') : '<span class="small-note">None flagged</span>'}
+                    </div>
                   </div>
-                `).join('')}
-              </div>
-            </div>
-
-            <div class="card" style="border-radius:18px;">
-              <h2 class="section-heading">Subject Accuracy &amp; Weak Areas</h2>
-              ${summary.totalQuestionsPracticed > 0
-                ? global.ARAnalytics.renderBarList(subBarItems, 'percentage', 'name')
-                : '<p class="small-note">No practice or exam attempts yet.</p>'}
-              <div style="margin-top:12px;">
-                <strong class="small-note">Weak Subjects (&lt;75%):</strong>
-                <div class="row-wrap" style="margin-top:6px;gap:6px;">
-                  ${weakSubjects.length ? weakSubjects.map((s) => `<span class="badge badge-warning">${esc(s.shortName)}: ${s.accuracy}%</span>`).join('') : '<span class="small-note">None flagged</span>'}
-                </div>
-              </div>
-              <div style="margin-top:10px;">
-                <strong class="small-note">Weak Chapters (&lt;75%):</strong>
-                <div class="row-wrap" style="margin-top:6px;gap:6px;">
-                  ${weakChapters.length ? weakChapters.slice(0, 6).map((c) => `<span class="badge badge-danger">${esc(c.title)} (${c.accuracy}%)</span>`).join('') : '<span class="small-note">None flagged</span>'}
+                  <div style="margin-top:10px;">
+                    <strong class="small-note">Weak Chapters (&lt;75%):</strong>
+                    <div class="row-wrap" style="margin-top:6px;gap:6px;">
+                      ${weakChapters.length ? weakChapters.slice(0, 6).map((c) => `<span class="badge badge-danger">${esc(c.title)} (${c.accuracy}%)</span>`).join('') : '<span class="small-note">None flagged</span>'}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          </details>
         </div>
       `;
 

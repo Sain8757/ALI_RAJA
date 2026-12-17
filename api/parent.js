@@ -40,7 +40,7 @@ module.exports = withAuth(async function handler(req, res) {
   if (req.method === 'GET') {
     const tKey = todayKey();
     const tmKey = tomorrowKey();
-    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, pushLogDoc, assignedTestDocs, doubtDocs] = await Promise.all([
+    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, todayStudyLogDoc, pushLogDoc, assignedTestDocs, doubtDocs] = await Promise.all([
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
@@ -56,6 +56,7 @@ module.exports = withAuth(async function handler(req, res) {
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' }),
       db.collection('studentProgress').find({ userId: student.userId, recordType: 'wakeup_ack' }).sort({ updatedAt: -1 }).limit(7).toArray(),
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'studyHeartbeat' }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `study_log:${tKey}` }),
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pushReminderLog:${tKey}` }),
       db.collection('studentProgress').find({ userId: student.userId, recordType: 'parent_assigned_test' }).sort({ updatedAt: -1 }).limit(20).toArray(),
       db.collection('studentProgress').find({ userId: student.userId, recordType: 'student_doubt' }).sort({ updatedAt: -1 }).limit(30).toArray()
@@ -89,6 +90,7 @@ module.exports = withAuth(async function handler(req, res) {
         todayWakeup,
         recentWakeups,
         heartbeat: heartbeatDoc?.value || null,
+        todayStudyLog: todayStudyLogDoc?.value || null,
         pushLog: pushLogDoc?.value || {}
       },
       assignedTests,

@@ -438,5 +438,75 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, doubt: value });
   }
 
+  if (resource === 'appTelemetry') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only student can update study telemetry.', 'FORBIDDEN');
+    }
+    const rawKey = String(body.dateKey || '').trim();
+    const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(rawKey) ? rawKey : todayKey();
+    const activeSecDelta = Math.max(0, Math.min(900, Math.round(Number(body.activeSecDelta || 0))));
+    const idleSecDelta = Math.max(0, Math.min(900, Math.round(Number(body.idleSecDelta || 0))));
+    const focusSecDelta = Math.max(0, Math.min(7200, Math.round(Number(body.focusSecDelta || 0))));
+    const focusSessionsDelta = Math.max(0, Math.min(5, Math.round(Number(body.focusSessionsDelta || 0))));
+    const currentRoute = String(body.route || '').trim().slice(0, 60);
+    const chapterId = body.chapterId ? String(body.chapterId).trim().slice(0, 80) : null;
+
+    const logKey = `study_log:${dateKey}`;
+    const existing = await db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: logKey });
+    const prev = (existing && existing.value) || {
+      dateKey,
+      seconds: 0,
+      questionsPracticed: 0,
+      mockTestsCompleted: 0,
+      activeAppSec: 0,
+      idleAppSec: 0,
+      focusSec: 0,
+      focusSessions: 0
+    };
+    const nextLog = {
+      ...prev,
+      dateKey,
+      activeAppSec: Number(prev.activeAppSec || 0) + activeSecDelta,
+      idleAppSec: Number(prev.idleAppSec || 0) + idleSecDelta,
+      focusSec: Number(prev.focusSec || 0) + focusSecDelta,
+      focusSessions: Number(prev.focusSessions || 0) + focusSessionsDelta,
+      seconds: Math.max(Number(prev.seconds || 0), Number(prev.activeAppSec || 0) + activeSecDelta),
+      lastRoute: currentRoute || prev.lastRoute || 'dashboard',
+      lastChapterId: chapterId || prev.lastChapterId || null,
+      lastActiveAt: Date.now(),
+      updatedAt: Date.now()
+    };
+
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: logKey },
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: logKey,
+          recordType: 'study_log',
+          value: nextLog,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    if (activeSecDelta > 0) {
+      await db.collection('studentProgress').updateOne(
+        { userId: studentUserId, recordKey: 'studyHeartbeat' },
+        {
+          $set: {
+            userId: studentUserId,
+            recordKey: 'studyHeartbeat',
+            recordType: 'study_heartbeat',
+            value: { activeAt: Date.now(), chapterId: chapterId || null, route: currentRoute || 'dashboard' },
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+    }
+    return sendJson(res, 200, { ok: true, studyLog: nextLog });
+  }
+
   return sendError(res, 400, 'Unknown POST resource.', 'BAD_RESOURCE');
 });

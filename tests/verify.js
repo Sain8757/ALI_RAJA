@@ -842,6 +842,40 @@ async function run() {
   assert.strictEqual(richNotesParsed.notesDoc.content.extraSections.length, 2);
   assert.strictEqual(richNotesParsed.notesDoc.content.extraSections[0].title, 'Common Mistakes');
 
+  // Verify Active vs Idle & Focus telemetry summary computation
+  const fmtLocalKey = (d = new Date()) => {
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mm}-${dd}`;
+  };
+  const todayKeyIso = fmtLocalKey(new Date());
+  const telemetryWindow = {
+    ARStorage: { todayKey: fmtLocalKey }
+  };
+  telemetryWindow.window = telemetryWindow;
+  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'js/analytics.js'), 'utf8'), telemetryWindow);
+  const telSummary = telemetryWindow.ARAnalytics.computeDashboardSummary({
+    subjects: [],
+    questions: [],
+    attempts: [],
+    mockExams: [],
+    mistakes: [],
+    settings: { dailyQuestionGoal: 20, dailyMinutesGoal: 45 },
+    studyLogs: [{
+      dateKey: todayKeyIso,
+      seconds: 2400,
+      questionsPracticed: 10,
+      activeAppSec: 2700,
+      idleAppSec: 360,
+      focusSec: 1800,
+      focusSessions: 1
+    }]
+  });
+  assert.strictEqual(telSummary.todayEffectiveMin, 45);
+  assert.strictEqual(telSummary.todayActiveSec, 2700);
+  assert.strictEqual(telSummary.todayIdleMin, 6);
+  assert.strictEqual(telSummary.todayFocusSessions, 1);
+
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {
     const absDir = path.join(process.cwd(), dir);

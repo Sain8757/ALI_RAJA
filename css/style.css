@@ -3240,6 +3240,82 @@ body.fdict-tap-active .pdf-text-layer span:hover {
   display: none;
 }
 
+/* Parent Live App Presence & Focus Stats */
+.par-live-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.par-live-stat {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: 13px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.par-live-stat strong {
+  font-size: 1.02rem;
+  color: var(--navy-900);
+}
+
+.par-live-stat.is-green { border-left: 3px solid #10b981; }
+.par-live-stat.is-amber { border-left: 3px solid #f59e0b; }
+.par-live-stat.is-sky { border-left: 3px solid #0284c7; }
+
+/* Parent Collapsible Clean Sections */
+.par-acc {
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  background: var(--white);
+  overflow: hidden;
+}
+
+.par-acc > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 14px;
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--navy-900);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.par-acc > summary::-webkit-details-marker { display: none; }
+
+.par-acc > summary::after {
+  content: '▾';
+  font-size: 0.85rem;
+  opacity: 0.65;
+  transition: transform 0.16s ease;
+  margin-left: auto;
+}
+
+.par-acc[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.par-acc-body {
+  padding: 4px 14px 14px;
+  border-top: 1px solid var(--border-light);
+}
+
+@media (max-width: 768px) {
+  .par-live-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .par-acc > summary {
+    padding: 10px 12px;
+    font-size: 0.84rem;
+  }
+}
+
 @media (max-width: 768px) {
   .par-shell {
     gap: 10px;
@@ -3971,9 +4047,16 @@ html[data-theme="dark"] .palette-card,
 html[data-theme="dark"] .dict-result-card,
 html[data-theme="dark"] .app-dialog,
 html[data-theme="dark"] .dialog-surface,
-html[data-theme="dark"] .exam-topbar {
+html[data-theme="dark"] .exam-topbar,
+html[data-theme="dark"] .par-live-stat,
+html[data-theme="dark"] .par-acc {
   background: #131c2e;
   border-color: rgba(148, 163, 184, 0.2);
+  color: #f1f5f9;
+}
+
+html[data-theme="dark"] .par-live-stat strong,
+html[data-theme="dark"] .par-acc > summary {
   color: #f1f5f9;
 }
 
