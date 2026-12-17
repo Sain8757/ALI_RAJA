@@ -104,9 +104,14 @@
           </div>
         ` : ''}
 
-        ${entry.exampleSentence ? `
+        ${(entry.exampleSentence || entry.hindiExample) ? `
           <div class="vocab-ncert-line" style="margin-top:12px;">
-            <strong>Example:</strong> ${esc(entry.exampleSentence)}
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+              <strong>Example:</strong>
+              ${speechReady ? `<button type="button" class="btn btn-secondary btn-sm" data-dict-speak-example="1">&#128266; Listen Example</button>` : ''}
+            </div>
+            ${entry.exampleSentence ? `<div>${esc(entry.exampleSentence)}</div>` : ''}
+            ${entry.hindiExample ? `<div style="margin-top:4px;color:var(--teal-700);font-weight:600;">${esc(entry.hindiExample)}</div>` : ''}
           </div>
         ` : ''}
       </div>
@@ -140,6 +145,13 @@
           const eng = `${liveResult.word}. ${liveResult.englishMeaning || ''}`;
           const hin = `${liveResult.hindiMeaning || ''}. ${liveResult.hindiDefinition || ''}`;
           global.ARSpeech?.speakBilingual(eng, hin);
+        });
+      });
+
+      scope.querySelectorAll('[data-dict-speak-example]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!liveResult) return;
+          global.ARSpeech?.speakBilingual(liveResult.exampleSentence || '', liveResult.hindiExample || '');
         });
       });
 
@@ -700,7 +712,7 @@
 
     const lower = term.toLowerCase();
     const recentHit = (await getRecentEntries()).find((e) => String(e.word || '').toLowerCase() === lower);
-    if (recentHit && Array.isArray(recentHit.hindiMeanings) && recentHit.hindiMeanings.length >= 3) {
+    if (recentHit && Array.isArray(recentHit.hindiMeanings) && recentHit.hindiMeanings.length >= 3 && recentHit.hindiExample) {
       floatingState.result = recentHit;
       floatingState.loading = false;
       renderFloatingPanel();
@@ -827,6 +839,16 @@
                 `).join('')}
               </div>
             ` : `<div class="small-note">Hindi meaning available nahi hai.</div>`}
+            ${(floatingState.result.exampleSentence || floatingState.result.ncertLine || floatingState.result.hindiExample) ? `
+              <div class="fdict-example-box">
+                <div class="fdict-example-head">
+                  <strong style="color:var(--success-text);font-size:0.75rem;">Example (Udaaharan):</strong>
+                  ${speechReady ? `<button type="button" class="btn btn-secondary btn-sm" id="fdict-speak-ex-btn" style="min-height:24px;padding:2px 8px;font-size:0.7rem;">&#128266; Example Suno</button>` : ''}
+                </div>
+                ${(floatingState.result.exampleSentence || floatingState.result.ncertLine) ? `<div>${esc(floatingState.result.exampleSentence || floatingState.result.ncertLine)}</div>` : ''}
+                ${floatingState.result.hindiExample ? `<div style="color:var(--teal-700);font-weight:700;">${esc(floatingState.result.hindiExample)}</div>` : ''}
+              </div>
+            ` : ''}
           </div>
         ` : `
           <div class="fdict-result">
@@ -881,6 +903,13 @@
       if (!floatingState.result) return;
       const hiText = buildHindiMeaningsList(floatingState.result).slice(0, 2).join(', ');
       global.ARSpeech?.speakBilingual(floatingState.result.word, hiText || floatingState.result.hindiMeaning || '');
+    });
+
+    panelEl.querySelector('#fdict-speak-ex-btn')?.addEventListener('click', () => {
+      if (!floatingState.result) return;
+      const exEn = floatingState.result.exampleSentence || floatingState.result.ncertLine || '';
+      const exHi = floatingState.result.hindiExample || '';
+      global.ARSpeech?.speakBilingual(exEn, exHi);
     });
 
     panelEl.querySelector('#fdict-save-btn')?.addEventListener('click', async () => {

@@ -3691,6 +3691,26 @@ body {
   border-color: #38bdf8;
 }
 
+.fdict-example-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--navy-900);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fdict-example-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 body.fdict-tap-active #main-content {
   cursor: pointer;
 }

@@ -43,7 +43,7 @@ module.exports = withAuth(async function handler(req, res) {
     const cleanWord = String(body.word || '').trim().slice(0, 200).toLowerCase();
     if (cleanWord) {
       const cached = await db.collection('aiContent').findOne({ id: `dict:${cleanWord}`, type: 'dictionary' });
-      const hasHindiList = Array.isArray(cached?.entry?.hindiMeanings) && cached.entry.hindiMeanings.length >= 3;
+      const hasHindiList = Array.isArray(cached?.entry?.hindiMeanings) && cached.entry.hindiMeanings.length >= 3 && Boolean(cached?.entry?.hindiExample);
       if (cached && cached.entry && (!body.requireHindiMeanings || hasHindiList)) {
         return sendJson(res, 200, { ok: true, cached: true, entry: cached.entry });
       }
