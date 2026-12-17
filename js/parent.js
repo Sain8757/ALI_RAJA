@@ -2379,6 +2379,13 @@
           mtxBody.innerHTML = '<p class="small-note" style="margin:0;">Is filter mein koi chapter nahi hai.</p>';
           return;
         }
+        const notesReqMin = Math.max(0, Number(effectiveSettings?.notesMinMinutes ?? 35));
+        const vocabSecPerWord = Math.max(0, Number(effectiveSettings?.vocabSecPerWord ?? 60));
+        const ncertReqMin = Math.max(0, Number(effectiveSettings?.ncertMinMinutes ?? 30));
+        const fmtSpent = (sec) => {
+          const s = Math.max(0, Math.round(Number(sec) || 0));
+          return s >= 60 ? `${Math.round(s / 60)}m` : `${s}s`;
+        };
         mtxBody.innerHTML = `
           <div class="par-item-grid">
             ${list.map((ch) => {
@@ -2386,7 +2393,14 @@
               const chState = chapterStates[ch.id] || {};
               const hasVid = Boolean(chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
               const isLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
-              const chip = (label, ok) => `<span class="par-metric-chip ${ok ? 'is-right' : ''}">${label} ${ok ? '✓' : '—'}</span>`;
+              const wordsCount = vocabCountByChapter.get(ch.id) || 0;
+              const vocabReqMin = Math.round((wordsCount * vocabSecPerWord) / 60);
+              const ncertDone = Boolean(chState.ncertDone);
+              const chipBtn = (label, field, ok) => `
+                <button type="button" class="par-metric-chip ${ok ? 'is-right' : ''}" data-mtx-toggle="${esc(ch.id)}" data-mtx-field="${field}" data-mtx-next="${ok ? '0' : '1'}" style="cursor:pointer;border:1px solid var(--border);font:inherit;" title="Tap to ${ok ? 'Unmark' : 'Mark Complete'}" ${!navigator.onLine ? 'disabled' : ''}>
+                  ${label} ${ok ? '✓' : '—'}
+                </button>
+              `;
               return `
                 <div class="par-item-card">
                   <div class="par-item-head">
@@ -2394,18 +2408,43 @@
                     ${isLocked ? '<span class="badge badge-warning">Locked</span>' : `<span class="badge ${st.isCompleted ? 'badge-success' : 'badge-navy'}">${st.sectionsCompletedCount || 0}/5</span>`}
                   </div>
                   <div class="par-item-metrics">
-                    ${chip('Vid', hasVid)}
-                    ${chip('Notes', st.aiNotesDone)}
-                    ${chip('Test', st.chapterTestDone)}
-                    ${chip('Rev', st.revisionDone)}
-                    ${chip('Vocab', st.vocabDone)}
-                    ${chip('100Q', st.dailyMcqDone)}
+                    <span class="par-metric-chip ${hasVid ? 'is-right' : ''}">Vid ${hasVid ? '✓' : '—'}</span>
+                    ${chipBtn('Notes', 'aiNotesDone', st.aiNotesDone)}
+                    ${chipBtn('Vocab', 'vocabDone', st.vocabDone)}
+                    ${chipBtn('Book', 'ncertDone', ncertDone)}
+                    ${chipBtn('Test', 'chapterTestDone', st.chapterTestDone)}
+                    ${chipBtn('Rev', 'revisionDone', st.revisionDone)}
+                    ${chipBtn('100Q', 'dailyMcqDone', st.dailyMcqDone)}
+                  </div>
+                  <div class="small-note" style="margin-top:6px;font-size:0.75rem;">
+                    ⏱ Notes: <strong>${fmtSpent(chState.notesTimeSec)}</strong>/${notesReqMin}m •
+                    Vocab: <strong>${fmtSpent(chState.vocabTimeSec)}</strong>/${vocabReqMin}m (${wordsCount}w) •
+                    Book: <strong>${fmtSpent(chState.ncertTimeSec)}</strong>/${ncertReqMin}m
+                    • Tap chip to Mark/Unmark
                   </div>
                 </div>
               `;
             }).join('')}
           </div>
         `;
+
+        mtxBody.querySelectorAll('[data-mtx-toggle]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chapterId = btn.getAttribute('data-mtx-toggle');
+            const field = btn.getAttribute('data-mtx-field');
+            const value = btn.getAttribute('data-mtx-next') === '1';
+            btn.disabled = true;
+            try {
+              await global.ARApi.parentAction('parent_set_chapter_section', { chapterId, field, value });
+              await global.ARStorage.hydrateFromServer();
+              global.ARApp.showToast(`${field.replace('Done', '')} ${value ? 'marked complete ✓' : 'unmarked'}.`, 'success');
+              renderParentDashboard(container);
+            } catch (err) {
+              btn.disabled = false;
+              global.ARApp.showToast(err.message || 'Could not update section.', 'danger');
+            }
+          });
+        });
       }
       drawChapterMatrix();
       mtxSub?.addEventListener('change', drawChapterMatrix);
@@ -3488,6 +3527,23 @@
                   </div>
                 </div>
                 <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
+                  <strong style="font-size:0.88rem;color:var(--navy-900);">Active Study Time Gates (Unlock Mark Complete)</strong>
+                  <div class="grid-3" style="gap:8px;margin-top:4px;">
+                    <div>
+                      <label class="small-note" for="pt-notes-min">AI Notes Min (min)</label>
+                      <input id="pt-notes-min" type="number" min="0" max="120" class="input" value="${Number(effectiveSettings.notesMinMinutes ?? 35)}">
+                    </div>
+                    <div>
+                      <label class="small-note" for="pt-vocab-sec">Vocab Sec / Word</label>
+                      <input id="pt-vocab-sec" type="number" min="0" max="180" class="input" value="${Number(effectiveSettings.vocabSecPerWord ?? 60)}" title="60 sec = 1 min per word">
+                    </div>
+                    <div>
+                      <label class="small-note" for="pt-ncert-min">NCERT Book Min (min)</label>
+                      <input id="pt-ncert-min" type="number" min="0" max="120" class="input" value="${Number(effectiveSettings.ncertMinMinutes ?? 30)}">
+                    </div>
+                  </div>
+                </div>
+                <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
                   <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
                     <strong style="font-size:0.88rem;color:var(--navy-900);">Timetable &amp; Wake-Up Schedule (IST)</strong>
                     <div class="row-wrap" style="gap:10px;">
@@ -3585,6 +3641,9 @@
             mistakesLockLimit: Number(panel.querySelector('#pt-mistakes-lock-limit')?.value || 5),
             autoReassignEnabled: Boolean(panel.querySelector('#pt-auto-reassign-on')?.checked),
             autoReassignThreshold: Number(panel.querySelector('#pt-auto-reassign-thr')?.value || 60),
+            notesMinMinutes: Number(panel.querySelector('#pt-notes-min')?.value ?? 35),
+            vocabSecPerWord: Number(panel.querySelector('#pt-vocab-sec')?.value ?? 60),
+            ncertMinMinutes: Number(panel.querySelector('#pt-ncert-min')?.value ?? 30),
             timetableConfig: {
               alertsEnabled: Boolean(panel.querySelector('#pt-alerts-on')?.checked),
               holidayMode: Boolean(panel.querySelector('#pt-holiday-mode')?.checked),

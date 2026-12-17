@@ -393,8 +393,25 @@ async function run() {
   }
   assert(missingPdfErr && missingPdfErr.code === 'NCERT_PDF_REQUIRED', 'Expected NCERT_PDF_REQUIRED error when chapter PDF missing');
 
-  const safeFlags = sanitizeSectionFlags({ notesBookmarked: true, unknownFlag: true });
+  const safeFlags = sanitizeSectionFlags({
+    notesBookmarked: true,
+    ncertDone: true,
+    notesTimeSec: 2100,
+    vocabTimeSec: 6000,
+    ncertTimeSec: 1800,
+    notesDoneByParent: true,
+    vocabDoneByParent: true,
+    ncertDoneByParent: true,
+    unknownFlag: true
+  });
   assert.strictEqual(safeFlags.notesBookmarked, true);
+  assert.strictEqual(safeFlags.ncertDone, true);
+  assert.strictEqual(safeFlags.notesTimeSec, 2100);
+  assert.strictEqual(safeFlags.vocabTimeSec, 6000);
+  assert.strictEqual(safeFlags.ncertTimeSec, 1800);
+  assert.strictEqual(safeFlags.notesDoneByParent, undefined);
+  assert.strictEqual(safeFlags.vocabDoneByParent, undefined);
+  assert.strictEqual(safeFlags.ncertDoneByParent, undefined);
   assert.strictEqual(safeFlags.unknownFlag, undefined);
   assert.strictEqual(typeof getGeminiKeyPool, 'function');
   assert.strictEqual(typeof isVocabEntryEnriched, 'function');
@@ -810,6 +827,20 @@ async function run() {
   assert.strictEqual(vocabParsed.length, 1);
   assert.strictEqual(vocabParsed[0].hindiMeanings.length, 4);
   assert.strictEqual(vocabParsed[0].isParentImported, true);
+
+  const richNotesParsed = parseParentAiNotesJson(JSON.stringify({
+    summary: 'Complete chapter guide.',
+    importantConcepts: [{ title: 'Identity', explanation: 'a + 0 = a' }],
+    bulletPoints: [{ point: 'Additive inverse', detail: '-a' }, 'Multiplicative inverse'],
+    commonMistakes: ['Forgetting sign change on transpose'],
+    keyDatesOrFacts: 'Zero has no reciprocal.'
+  }), { chapterId: 'math-old-01', subjectId: 'math-old', userId: 'parent' });
+  assert.strictEqual(richNotesParsed.notesDoc.content.shortNotes, 'Complete chapter guide.');
+  assert.strictEqual(richNotesParsed.notesDoc.content.importantConcepts.length, 1);
+  assert(richNotesParsed.notesDoc.content.importantConcepts[0].includes('Identity'));
+  assert(richNotesParsed.notesDoc.content.bulletPoints[0].includes('Additive inverse'));
+  assert.strictEqual(richNotesParsed.notesDoc.content.extraSections.length, 2);
+  assert.strictEqual(richNotesParsed.notesDoc.content.extraSections[0].title, 'Common Mistakes');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

@@ -26,7 +26,10 @@
     marksPerQuestion: 1,
     negativeMarking: false,
     negativeMarkValue: 0.25,
-    excessiveTimeThresholdSec: 105
+    excessiveTimeThresholdSec: 105,
+    notesMinMinutes: 35,
+    vocabSecPerWord: 60,
+    ncertMinMinutes: 30
   };
 
   let dbPromise = null;
@@ -740,9 +743,13 @@
       chapterTestDone: false,
       revisionDone: false,
       vocabDone: false,
+      ncertDone: false,
       notesRead: false,
       conceptsReviewed: false,
       revisionMarked: false,
+      notesTimeSec: 0,
+      vocabTimeSec: 0,
+      ncertTimeSec: 0,
       customNotes: '',
       lastVisitedAt: null
     };
@@ -756,9 +763,13 @@
       chapterTestDone: false,
       revisionDone: false,
       vocabDone: false,
+      ncertDone: false,
       notesRead: false,
       conceptsReviewed: false,
       revisionMarked: false,
+      notesTimeSec: 0,
+      vocabTimeSec: 0,
+      ncertTimeSec: 0,
       customNotes: '',
       lastVisitedAt: null
     };

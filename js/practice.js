@@ -18,6 +18,7 @@
   let activePdfBlobUrl = null;
   let subjectsRenderSeq = 0;
   let activeChapterCtx = null;
+  let activeSectionTimerCleanup = null;
   const chapterRemoteSyncAt = new Map();
   const chapterVisitRecordedAt = new Map();
   const CHAPTER_REMOTE_SYNC_TTL_MS = 45000;
@@ -28,6 +29,192 @@
       try { URL.revokeObjectURL(activePdfBlobUrl); } catch (_err) {}
       activePdfBlobUrl = null;
     }
+  }
+
+  function stopActiveSectionTimer() {
+    if (typeof activeSectionTimerCleanup === 'function') {
+      try { activeSectionTimerCleanup(); } catch (_err) {}
+      activeSectionTimerCleanup = null;
+    }
+  }
+
+  function fmtStudyDuration(totalSec) {
+    const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    if (hrs > 0) return `${hrs}h ${pad(mins)}m ${pad(secs)}s`;
+    return `${pad(mins)}m ${pad(secs)}s`;
+  }
+
+  function attachSectionStudyTimer({
+    panel,
+    chapterId,
+    timeField,
+    doneField,
+    parentOverrideField,
+    chState,
+    requiredSeconds,
+    toggleBtnSelector,
+    hostSelector,
+    label,
+    subHint,
+    doneLabel,
+    idleLabel
+  }) {
+    stopActiveSectionTimer();
+    const esc = global.ARAnalytics.escapeHtml;
+    const reqSec = Math.max(0, Math.round(Number(requiredSeconds) || 0));
+    let totalSec = Math.max(0, Math.floor(Number(chState?.[timeField] || 0)));
+    let unsavedSec = 0;
+    let lastActivityMs = Date.now();
+    let cleaned = false;
+
+    const host = hostSelector ? panel.querySelector(hostSelector) : null;
+    if (host) {
+      host.innerHTML = `
+        <div class="sec-timer-box" style="padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2, var(--white));margin-top:8px;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <div class="row-wrap" style="gap:8px;align-items:center;">
+              <span class="badge badge-sky" data-timer-state>● Active Reading</span>
+              <strong style="font-size:0.86rem;color:var(--navy-900);" data-timer-readout>00m 00s</strong>
+            </div>
+            <span class="small-note" data-timer-goal></span>
+          </div>
+          <div class="progress-track" style="height:6px;">
+            <div class="progress-fill" data-timer-fill style="width:0%;"></div>
+          </div>
+          ${subHint ? `<div class="small-note" style="margin-top:6px;">${esc(subHint)}</div>` : ''}
+        </div>
+      `;
+    }
+
+    const stateBadge = host?.querySelector('[data-timer-state]');
+    const readoutEl = host?.querySelector('[data-timer-readout]');
+    const goalEl = host?.querySelector('[data-timer-goal]');
+    const fillEl = host?.querySelector('[data-timer-fill]');
+
+    function isSectionDoneNow() {
+      if (doneField === 'aiNotesDone') return Boolean(chState?.aiNotesDone || chState?.notesRead);
+      return Boolean(chState?.[doneField]);
+    }
+
+    function syncUi() {
+      const done = isSectionDoneNow();
+      const byParent = Boolean(parentOverrideField && chState?.[parentOverrideField]);
+      const metTarget = reqSec === 0 || totalSec >= reqSec;
+      const unlocked = metTarget || byParent || done;
+      const remSec = Math.max(0, reqSec - totalSec);
+      const pct = reqSec > 0 ? Math.min(100, Math.round((totalSec / reqSec) * 100)) : 100;
+
+      if (readoutEl) {
+        readoutEl.textContent = reqSec > 0
+          ? `${fmtStudyDuration(totalSec)} / ${fmtStudyDuration(reqSec)}`
+          : fmtStudyDuration(totalSec);
+      }
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (goalEl) {
+        if (done && byParent && !metTarget) goalEl.textContent = '✓ Marked by Parent';
+        else if (metTarget) goalEl.textContent = '✓ Target Reached — Mark/Unmark Unlocked';
+        else goalEl.textContent = `${fmtStudyDuration(remSec)} left to unlock Mark Complete`;
+      }
+
+      const btn = toggleBtnSelector ? panel.querySelector(toggleBtnSelector) : null;
+      if (btn) {
+        btn.disabled = !unlocked;
+        if (done) {
+          btn.className = 'btn btn-success btn-sm';
+          btn.textContent = byParent && !metTarget ? `${doneLabel} (Parent)` : doneLabel;
+        } else if (unlocked) {
+          btn.className = 'btn btn-primary btn-sm';
+          btn.textContent = idleLabel;
+        } else {
+          btn.className = 'btn btn-subtle btn-sm';
+          btn.textContent = `🔒 ${fmtStudyDuration(remSec)} left`;
+          btn.title = `${label} complete karne ke liye ${fmtStudyDuration(reqSec)} active reading zaroori hai`;
+        }
+      }
+    }
+
+    function updateActiveBadge(active) {
+      if (!stateBadge) return;
+      if (document.visibilityState !== 'visible') {
+        stateBadge.className = 'badge badge-neutral';
+        stateBadge.textContent = '⏸ Paused (Tab Hidden)';
+      } else if (!active) {
+        stateBadge.className = 'badge badge-warning';
+        stateBadge.textContent = '⏸ Idle (>90s) — Scroll/Tap to Resume';
+      } else {
+        stateBadge.className = 'badge badge-success';
+        stateBadge.textContent = '● Active Reading';
+      }
+    }
+
+    function flushTime() {
+      if (unsavedSec <= 0) return;
+      const toSave = totalSec;
+      unsavedSec = 0;
+      if (chState) chState[timeField] = toSave;
+      global.ARStorage.saveChapterState(chapterId, { [timeField]: toSave }).catch(() => {});
+    }
+
+    function markActivity() {
+      lastActivityMs = Date.now();
+    }
+
+    const activityEvents = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'];
+    activityEvents.forEach((ev) => window.addEventListener(ev, markActivity, { passive: true }));
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushTime();
+      else lastActivityMs = Date.now();
+      updateActiveBadge(document.visibilityState === 'visible' && (Date.now() - lastActivityMs <= 90000));
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushTime);
+
+    syncUi();
+    updateActiveBadge(document.visibilityState === 'visible');
+
+    const intervalId = window.setInterval(() => {
+      if (cleaned || !document.body.contains(panel)) {
+        cleanup();
+        return;
+      }
+      const isVisible = document.visibilityState === 'visible';
+      const isInteracting = (Date.now() - lastActivityMs) <= 90000;
+      const isActive = isVisible && isInteracting;
+      updateActiveBadge(isActive);
+      if (isActive) {
+        totalSec += 1;
+        unsavedSec += 1;
+        if (chState) chState[timeField] = totalSec;
+        if (unsavedSec >= 15 || (reqSec > 0 && totalSec === reqSec)) {
+          flushTime();
+        }
+        syncUi();
+      }
+    }, 1000);
+
+    function cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      window.clearInterval(intervalId);
+      activityEvents.forEach((ev) => window.removeEventListener(ev, markActivity));
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushTime);
+      flushTime();
+      if (activeSectionTimerCleanup === cleanup) activeSectionTimerCleanup = null;
+    }
+
+    activeSectionTimerCleanup = cleanup;
+    return {
+      getTotalSec: () => totalSec,
+      isUnlocked: () => reqSec === 0 || totalSec >= reqSec || Boolean(parentOverrideField && chState?.[parentOverrideField]) || isSectionDoneNow(),
+      refreshUi: syncUi,
+      flush: flushTime,
+      stop: cleanup
+    };
   }
 
   function syllabusBadge(status) {
@@ -336,7 +523,7 @@
   }
 
   function renderActiveChapterTabPanel(ctx, activeTab) {
-    const { container, section, chapter, chStat, chState, aiNotesDoc, glossaryWords, dailyChapterExams, practiceRotation, chMistakes } = ctx;
+    const { container, section, chapter, chStat, chState, aiNotesDoc, glossaryWords, dailyChapterExams, practiceRotation, chMistakes, settings } = ctx;
     const ensureChQuestions = () => {
       if (!ctx.chQuestions) {
         ctx.chQuestions = getChapterFullPool(chapter.id, section.id, ctx.curatedQuestions);
@@ -347,6 +534,7 @@
     if (!panel) return;
     ctx.activeTab = activeTab;
     revokeActivePdfUrl();
+    stopActiveSectionTimer();
 
     container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-cp-tab') === activeTab);
@@ -359,7 +547,7 @@
     if (activeTab === 'video') {
       renderChapterVideoTab(panel, container, section, chapter, chState);
     } else if (activeTab === 'notes') {
-      renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions());
+      renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions(), settings);
     } else if (activeTab === 'daily_mcq') {
       renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
     } else if (activeTab === 'test') {
@@ -367,7 +555,7 @@
     } else if (activeTab === 'revision') {
       renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes, aiNotesDoc, glossaryWords, section);
     } else if (activeTab === 'ncert') {
-      renderNcertBookTab(panel, container, section, chapter);
+      renderNcertBookTab(panel, container, section, chapter, chState, settings);
     } else {
       global.ARVocab.renderChapterVocabTab(panel, container, chapter, chState, () => renderChapterPage(container, chapter.id, 'vocab', { skipRemoteSync: true, forceFullRender: true }));
     }
@@ -404,12 +592,14 @@
         const prevKey = JSON.stringify({
           v: prevCh.youtubeVideos || [],
           p: prevCh.ncertPdf?.uploadId || null,
-          n: prevCh.parentNote || ''
+          n: prevCh.parentNote || '',
+          d: prevCh.parentDocMeta?.updatedAt || null
         });
         const nextKey = JSON.stringify({
           v: nextCh.youtubeVideos || [],
           p: nextCh.ncertPdf?.uploadId || null,
-          n: nextCh.parentNote || ''
+          n: nextCh.parentNote || '',
+          d: nextCh.parentDocMeta?.updatedAt || null
         });
         if (prevKey !== nextKey) changed = true;
         const updatedSubjects = snapshot.subjects.map((s) => (
@@ -420,14 +610,34 @@
         await global.ARStorage.saveSubjects(updatedSubjects);
       }
 
-      if (detail.aiNotes && !snapshot.aiNotesDoc) {
-        await global.ARStorage.saveDownloadedAiNotes(chapterId, detail.aiNotes);
-        changed = true;
+      if (detail.aiNotes) {
+        const nextSig = JSON.stringify({
+          u: detail.aiNotes.updatedAt || '',
+          m: detail.aiNotes.model || '',
+          p: detail.aiNotes.promptVersion || '',
+          s: detail.aiNotes.source || ''
+        });
+        const prevSig = snapshot.aiNotesDoc
+          ? JSON.stringify({
+              u: snapshot.aiNotesDoc.updatedAt || '',
+              m: snapshot.aiNotesDoc.model || '',
+              p: snapshot.aiNotesDoc.promptVersion || '',
+              s: snapshot.aiNotesDoc.source || ''
+            })
+          : '';
+        if (nextSig !== prevSig) {
+          await global.ARStorage.saveDownloadedAiNotes(chapterId, detail.aiNotes);
+          changed = true;
+        }
       }
 
-      if (Array.isArray(detail.glossary) && detail.glossary.length > snapshot.glossaryWords.length) {
-        await global.ARStorage.saveVocabularyList(detail.glossary);
-        changed = true;
+      if (Array.isArray(detail.glossary) && detail.glossary.length > 0) {
+        const nextVocabSig = `${detail.glossary.length}:${detail.glossary[0]?.wordId || ''}:${detail.glossary[detail.glossary.length - 1]?.wordId || ''}`;
+        const prevVocabSig = `${snapshot.glossaryWords.length}:${snapshot.glossaryWords[0]?.wordId || ''}:${snapshot.glossaryWords[snapshot.glossaryWords.length - 1]?.wordId || ''}`;
+        if (nextVocabSig !== prevVocabSig) {
+          await global.ARStorage.saveVocabularyList(detail.glossary);
+          changed = true;
+        }
       }
 
       if (changed && activeChapterCtx && activeChapterCtx.container === container && activeChapterCtx.chapter.id === chapterId) {
@@ -566,7 +776,7 @@
           ${chStat.vocabDone ? '✓ ' : ''}5. Vocabulary (${glossaryWords.length})
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'ncert' ? 'active' : ''}" data-cp-tab="ncert">
-          6. NCERT Book ${chapter.ncertPdf ? '✓' : ''}
+          ${chState.ncertDone ? '✓ ' : ''}6. NCERT Book ${chapter.ncertPdf && !chState.ncertDone ? '📄' : ''}
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
           ${chStat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam
@@ -613,6 +823,7 @@
       geminiLocks,
       strictBlocked,
       chMistakes,
+      settings,
       activeTab
     };
 
@@ -826,7 +1037,7 @@
     return bytes;
   }
 
-  async function renderNcertBookTab(panel, rootContainer, section, chapter) {
+  async function renderNcertBookTab(panel, rootContainer, section, chapter, chState = {}, settings = {}) {
     const esc = global.ARAnalytics.escapeHtml;
     const pdfMeta = chapter.ncertPdf || null;
 
@@ -844,6 +1055,7 @@
     }
 
     const sizeMb = (Number(pdfMeta.fileSize || 0) / (1024 * 1024)).toFixed(2);
+    const ncertReqSec = Math.max(0, Number(settings?.ncertMinMinutes ?? 30)) * 60;
     panel.innerHTML = `
       <div class="stack">
         <div class="card card-sky">
@@ -858,8 +1070,12 @@
             <div class="row-wrap" style="gap:8px;">
               <button type="button" class="btn btn-secondary btn-sm" id="ncert-reload-btn">Reload PDF</button>
               <button type="button" class="btn btn-primary btn-sm" id="ncert-fullscreen-btn" disabled>Open Fullscreen Reader</button>
+              <button type="button" class="btn ${chState.ncertDone ? 'btn-success' : 'btn-subtle'} btn-sm" id="ncert-toggle-done">
+                ${chState.ncertDone ? '✓ NCERT Book Complete' : 'Mark NCERT Book Complete'}
+              </button>
             </div>
           </div>
+          <div id="ncert-timer-host"></div>
         </div>
 
         <div id="ncert-viewer-host" class="card" style="padding:14px;">
@@ -947,15 +1163,46 @@
       }
     }
 
+    const timerCtrl = attachSectionStudyTimer({
+      panel,
+      chapterId: chapter.id,
+      timeField: 'ncertTimeSec',
+      doneField: 'ncertDone',
+      parentOverrideField: 'ncertDoneByParent',
+      chState,
+      requiredSeconds: ncertReqSec,
+      toggleBtnSelector: '#ncert-toggle-done',
+      hostSelector: '#ncert-timer-host',
+      label: 'NCERT Book',
+      subHint: ncertReqSec > 0
+        ? `Book ko dhyan se padhein — ${Math.round(ncertReqSec / 60)} min active reading poora hone par Mark Complete unlock hoga (tab switch/90s idle par pause).`
+        : '',
+      doneLabel: '✓ NCERT Book Complete',
+      idleLabel: 'Mark NCERT Book Complete'
+    });
+
+    panel.querySelector('#ncert-toggle-done')?.addEventListener('click', async () => {
+      if (!timerCtrl.isUnlocked()) return;
+      timerCtrl.flush();
+      const next = !Boolean(chState.ncertDone);
+      await global.ARStorage.saveChapterState(chapter.id, {
+        ncertDone: next,
+        ncertTimeSec: timerCtrl.getTotalSec()
+      });
+      global.ARApp.showToast(next ? 'NCERT Book marked complete!' : 'NCERT Book unmarked.', 'success');
+      renderChapterPage(rootContainer, chapter.id, 'ncert', { skipRemoteSync: true, forceFullRender: true });
+    });
+
     reloadBtn?.addEventListener('click', () => loadPdf(true));
     loadPdf(false);
   }
 
-  function renderAiNotesTab(panel, rootContainer, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions) {
+  function renderAiNotesTab(panel, rootContainer, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions, settings = {}) {
     const esc = global.ARAnalytics.escapeHtml;
     const linkify = (txt) => (global.ARVocab ? global.ARVocab.linkifyText(txt, glossaryWords) : esc(txt));
     const c = aiNotesDoc && aiNotesDoc.content ? aiNotesDoc.content : null;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
+    const notesReqSec = Math.max(0, Number(settings?.notesMinMinutes ?? 35)) * 60;
 
     panel.innerHTML = `
       <div class="stack">
@@ -1003,6 +1250,7 @@
               </button>
             </div>
           </div>
+          <div id="notes-timer-host"></div>
         </div>
 
         <div class="card">
@@ -1093,6 +1341,13 @@
             </div>
           ` : ''}
 
+          ${(c.importantConcepts || []).length > 0 ? `
+            <div class="card">
+              <h3 style="margin:0 0 8px;color:var(--navy-900);">Important Concepts &amp; Key Points</h3>
+              <ul class="concept-list" style="margin:0;">${c.importantConcepts.map((ic) => `<li>${linkify(ic)}</li>`).join('')}</ul>
+            </div>
+          ` : ''}
+
           <div class="grid-2">
             ${(c.examOrientedPoints || []).length > 0 ? `
               <div class="card">
@@ -1107,6 +1362,19 @@
               </div>
             ` : ''}
           </div>
+
+          ${(c.extraSections || []).length > 0 ? `
+            <div class="stack" style="gap:10px;">
+              ${c.extraSections.map((sec) => `
+                <div class="card">
+                  <h3 style="margin:0 0 8px;color:var(--navy-900);">${esc(sec.title || 'Additional Notes')}</h3>
+                  <ul class="concept-list" style="margin:0;">
+                    ${(sec.items || []).map((item) => `<li>${linkify(item)}</li>`).join('')}
+                  </ul>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
         ` : ''}
 
         <div class="card card-sky">
@@ -1180,9 +1448,33 @@
       document.getElementById('cp-print-trigger')?.addEventListener('click', () => global.print());
     });
 
+    const notesTimerCtrl = attachSectionStudyTimer({
+      panel,
+      chapterId: chapter.id,
+      timeField: 'notesTimeSec',
+      doneField: 'aiNotesDone',
+      parentOverrideField: 'notesDoneByParent',
+      chState,
+      requiredSeconds: notesReqSec,
+      toggleBtnSelector: '#cp-toggle-notes',
+      hostSelector: '#notes-timer-host',
+      label: 'AI Notes',
+      subHint: notesReqSec > 0
+        ? `Notes ko samajh kar padhein — ${Math.round(notesReqSec / 60)} min active study ke baad Mark Notes Complete unlock hoga (tab switch/90s idle par pause).`
+        : '',
+      doneLabel: '✓ Notes Complete',
+      idleLabel: 'Mark Notes Complete'
+    });
+
     panel.querySelector('#cp-toggle-notes').addEventListener('click', async () => {
+      if (!notesTimerCtrl.isUnlocked()) return;
+      notesTimerCtrl.flush();
       const next = !(chState.aiNotesDone || chState.notesRead);
-      await global.ARStorage.saveChapterState(chapter.id, { aiNotesDone: next, notesRead: next });
+      await global.ARStorage.saveChapterState(chapter.id, {
+        aiNotesDone: next,
+        notesRead: next,
+        notesTimeSec: notesTimerCtrl.getTotalSec()
+      });
       global.ARApp.showToast(next ? 'AI Notes marked complete!' : 'AI Notes unmarked.', 'success');
       renderChapterPage(rootContainer, chapter.id, 'notes', { skipRemoteSync: true, forceFullRender: true });
     });
@@ -2824,6 +3116,8 @@
     trySwitchChapterTab,
     renderPracticeHub,
     renderTestsHub,
-    startChapterPractice
+    startChapterPractice,
+    attachSectionStudyTimer,
+    stopActiveSectionTimer
   };
 })(window);

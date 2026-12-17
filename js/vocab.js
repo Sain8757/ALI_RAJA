@@ -107,9 +107,10 @@
         <div class="vocab-acc-header">
           <button type="button" class="vocab-acc-trigger" data-vocab-expand="${esc(word.wordId)}" aria-expanded="${expanded ? 'true' : 'false'}">
             <span class="vocab-acc-chevron" aria-hidden="true">&#9662;</span>
-            <div style="min-width:0;flex:1;">
+            <div style="min-width:0;flex:1;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;">
+              ${Number(opts.indexNum) > 0 ? `<span class="badge badge-neutral" style="font-size:0.74rem;padding:2px 7px;">${Number(opts.indexNum)}.</span>` : ''}
               <strong style="font-size:1.02rem;color:var(--navy-900);">${esc(word.word)}</strong>
-              ${word.pronunciation ? `<span class="small-note" style="margin-left:6px;">/${esc(word.pronunciation)}/</span>` : ''}
+              ${word.pronunciation ? `<span class="small-note">/${esc(word.pronunciation)}/</span>` : ''}
             </div>
           </button>
           <div class="row-wrap" style="gap:5px;">
@@ -259,19 +260,43 @@
 
   async function renderChapterVocabTab(panel, rootContainer, chapter, chState, onRefresh) {
     const esc = global.ARAnalytics.escapeHtml;
-    const words = await global.ARStorage.getAllVocabulary(chapter.id);
+    const [words, settings] = await Promise.all([
+      global.ARStorage.getAllVocabulary(chapter.id),
+      global.ARStorage.getSettings()
+    ]);
+    const secPerWord = Math.max(0, Number(settings?.vocabSecPerWord ?? 60));
     let searchTerm = '';
     let filterMode = 'all';
+    let activeLetter = 'all';
     const expandedIds = new Set();
+    let vocabTimerCtrl = null;
 
     function draw() {
       const enrichedCount = words.filter(isWordEnriched).length;
       const needsUpgrade = words.length < 25 || enrichedCount < 25;
+      const indexMap = new Map();
+      const letterCounts = new Map();
+      words.forEach((w, idx) => {
+        indexMap.set(w.wordId, idx + 1);
+        const firstCh = String(w.word || '').trim().charAt(0).toUpperCase();
+        if (/^[A-Z]$/.test(firstCh)) {
+          letterCounts.set(firstCh, (letterCounts.get(firstCh) || 0) + 1);
+        }
+      });
+      const availableLetters = [...letterCounts.keys()].sort();
+      if (activeLetter !== 'all' && !letterCounts.has(activeLetter)) {
+        activeLetter = 'all';
+      }
+
       const visible = words.filter((w) => {
         if (filterMode === 'saved' && !isFlagged(w, 'savedByUsers')) return false;
         if (filterMode === 'fav' && !isFlagged(w, 'favouriteByUsers')) return false;
         if (filterMode === 'pending' && isFlagged(w, 'masteredByUsers')) return false;
         if (filterMode === 'mastered' && !isFlagged(w, 'masteredByUsers')) return false;
+        if (activeLetter !== 'all') {
+          const firstCh = String(w.word || '').trim().charAt(0).toUpperCase();
+          if (firstCh !== activeLetter) return false;
+        }
         if (searchTerm) {
           const hay = `${w.word} ${w.englishMeaning} ${w.hindiMeaning} ${(w.meanings || []).join(' ')} ${(w.synonyms || []).join(' ')} ${(w.antonyms || []).join(' ')} ${w.ncertLine || ''}`.toLowerCase();
           if (!hay.includes(searchTerm.toLowerCase())) return false;
@@ -279,6 +304,7 @@
         return true;
       });
       const allExpanded = visible.length > 0 && visible.every((w) => expandedIds.has(w.wordId));
+      const vocabReqSec = words.length > 0 ? words.length * secPerWord : 0;
 
       const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
 
@@ -294,18 +320,20 @@
           <div class="card card-sky">
             <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
               <div>
-                <h2 class="section-heading" style="margin:0;">Vocabulary Builder (${words.length} / 25+ Words)</h2>
+                <h2 class="section-heading" style="margin:0;">Vocabulary Builder (${words.length} Words)</h2>
                 <p class="small-note" style="margin:4px 0 0;">Includes 4 meanings, Hindi definition, 3 synonyms, 3 antonyms &amp; NCERT line per word.</p>
               </div>
               <div class="row-wrap" style="gap:8px;">
                 <span class="badge ${words.length >= 25 && enrichedCount >= 25 ? 'badge-success' : 'badge-warning'}">
-                  ${enrichedCount}/25 Full Entries
+                  ${enrichedCount}/${Math.max(25, words.length)} Full Entries
                 </span>
-                <button type="button" class="btn ${chState.vocabDone ? 'btn-success' : 'btn-primary'} btn-sm" id="vb-toggle-done">
+                <button type="button" class="btn ${chState.vocabDone ? 'btn-success' : 'btn-primary'} btn-sm" id="vb-toggle-done" ${words.length === 0 && !chState.vocabDone && !chState.vocabDoneByParent ? 'disabled' : ''}>
                   ${chState.vocabDone ? '✓ Vocabulary Complete' : 'Mark Vocabulary Complete'}
                 </button>
               </div>
             </div>
+
+            ${words.length > 0 ? '<div id="vb-timer-host" style="margin-bottom:10px;"></div>' : ''}
 
             <div class="row-wrap" style="justify-content:space-between;gap:8px;">
               <input id="vb-search" type="search" class="input" style="max-width:260px;" placeholder="Search word, synonym, meaning..." value="${esc(searchTerm)}">
@@ -335,6 +363,18 @@
                 </button>
               </div>
             </div>
+
+            ${availableLetters.length > 0 ? `
+              <div class="row-wrap" style="gap:5px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);align-items:center;">
+                <span class="small-note" style="font-weight:700;margin-right:4px;">A–Z Filter:</span>
+                <button type="button" class="filter-chip ${activeLetter === 'all' ? 'active' : ''}" data-vb-letter="all">All (${words.length})</button>
+                ${availableLetters.map((lt) => `
+                  <button type="button" class="filter-chip ${activeLetter === lt ? 'active' : ''}" data-vb-letter="${esc(lt)}" title="${letterCounts.get(lt)} word(s) starting with ${esc(lt)}">
+                    ${esc(lt)} (${letterCounts.get(lt)})
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
           </div>
 
           ${visible.length === 0 ? `
@@ -347,17 +387,47 @@
               </p>
             </div>
           ` : `
-            <div class="small-note" style="margin-bottom:4px;">Word par tap karein poori meaning, synonyms &amp; example dekhne ke liye:</div>
+            <div class="small-note" style="margin-bottom:4px;">Showing ${visible.length} of ${words.length} words • Tap a word for meanings, synonyms &amp; example:</div>
             <div class="stack" style="gap:8px;">
-              ${visible.map((w) => renderWordCard(w, esc, { expanded: expandedIds.has(w.wordId) })).join('')}
+              ${visible.map((w) => renderWordCard(w, esc, { expanded: expandedIds.has(w.wordId), indexNum: indexMap.get(w.wordId) })).join('')}
             </div>
           `}
         </div>
       `;
 
+      if (words.length > 0 && global.ARPractice?.attachSectionStudyTimer) {
+        const reqMin = Math.round(vocabReqSec / 60);
+        vocabTimerCtrl = global.ARPractice.attachSectionStudyTimer({
+          panel,
+          chapterId: chapter.id,
+          timeField: 'vocabTimeSec',
+          doneField: 'vocabDone',
+          parentOverrideField: 'vocabDoneByParent',
+          chState,
+          requiredSeconds: vocabReqSec,
+          toggleBtnSelector: '#vb-toggle-done',
+          hostSelector: '#vb-timer-host',
+          label: 'Vocabulary',
+          subHint: vocabReqSec > 0
+            ? `${words.length} words × ${secPerWord}s = ${reqMin} min active vocab study ke baad Mark Complete unlock hoga (tab switch/90s idle par pause).`
+            : '',
+          doneLabel: '✓ Vocabulary Complete',
+          idleLabel: 'Mark Vocabulary Complete'
+        });
+      } else {
+        vocabTimerCtrl = null;
+      }
+
       panel.querySelector('#vb-toggle-done')?.addEventListener('click', async () => {
-        await global.ARStorage.saveChapterState(chapter.id, { vocabDone: !chState.vocabDone });
-        global.ARApp.showToast(!chState.vocabDone ? 'Vocabulary marked complete!' : 'Vocabulary unmarked.', 'success');
+        if (words.length === 0 && !chState.vocabDone && !chState.vocabDoneByParent) return;
+        if (vocabTimerCtrl && !vocabTimerCtrl.isUnlocked()) return;
+        if (vocabTimerCtrl) vocabTimerCtrl.flush();
+        const next = !chState.vocabDone;
+        await global.ARStorage.saveChapterState(chapter.id, {
+          vocabDone: next,
+          vocabTimeSec: vocabTimerCtrl ? vocabTimerCtrl.getTotalSec() : Number(chState.vocabTimeSec || 0)
+        });
+        global.ARApp.showToast(next ? 'Vocabulary marked complete!' : 'Vocabulary unmarked.', 'success');
         if (onRefresh) onRefresh();
       });
 
@@ -375,6 +445,13 @@
       panel.querySelectorAll('[data-vb-filter]').forEach((btn) => {
         btn.addEventListener('click', () => {
           filterMode = btn.getAttribute('data-vb-filter');
+          draw();
+        });
+      });
+
+      panel.querySelectorAll('[data-vb-letter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeLetter = btn.getAttribute('data-vb-letter') || 'all';
           draw();
         });
       });

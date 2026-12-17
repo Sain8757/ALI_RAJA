@@ -180,6 +180,9 @@ module.exports = withAuth(async function handler(req, res) {
       ...(body.mistakesLockLimit !== undefined ? { mistakesLockLimit: Math.min(50, Math.max(1, Number(body.mistakesLockLimit) || 5)) } : {}),
       ...(typeof body.autoReassignEnabled === 'boolean' ? { autoReassignEnabled: body.autoReassignEnabled } : {}),
       ...(body.autoReassignThreshold !== undefined ? { autoReassignThreshold: Math.min(90, Math.max(20, Number(body.autoReassignThreshold) || 60)) } : {}),
+      ...(body.notesMinMinutes !== undefined ? { notesMinMinutes: Math.min(120, Math.max(0, Number(body.notesMinMinutes))) } : {}),
+      ...(body.vocabSecPerWord !== undefined ? { vocabSecPerWord: Math.min(180, Math.max(0, Number(body.vocabSecPerWord))) } : {}),
+      ...(body.ncertMinMinutes !== undefined ? { ncertMinMinutes: Math.min(120, Math.max(0, Number(body.ncertMinMinutes))) } : {}),
       ...(typeof body.priorityChapterId === 'string' ? { priorityChapterId: body.priorityChapterId.trim().slice(0, 80) } : {}),
       ...(nextTimetable ? { timetableConfig: nextTimetable } : {})
     };
@@ -1358,6 +1361,51 @@ module.exports = withAuth(async function handler(req, res) {
     if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
     const delRes = await db.collection('vocabulary').deleteMany({ chapterId });
     return sendJson(res, 200, { ok: true, chapterId, deletedCount: delRes.deletedCount || 0 });
+  }
+
+  if (action === 'parent_set_chapter_section') {
+    const chapterId = String(body.chapterId || '').trim();
+    const field = String(body.field || '').trim();
+    const value = Boolean(body.value);
+    const ALLOWED_SECTION_FIELDS = new Set(['aiNotesDone', 'vocabDone', 'ncertDone', 'chapterTestDone', 'dailyMcqDone', 'revisionDone']);
+    if (!chapterId || !ALLOWED_SECTION_FIELDS.has(field)) {
+      return sendError(res, 400, 'Valid chapterId and section field are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1, subjectId: 1 } });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    const recKey = `chapter:${chapterId}`;
+    const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: recKey });
+    const prev = existingDoc?.value || {};
+    const patch = { [field]: value };
+    if (field === 'aiNotesDone') {
+      patch.notesRead = value;
+      patch.notesDoneByParent = value;
+    } else if (field === 'vocabDone') {
+      patch.vocabDoneByParent = value;
+    } else if (field === 'ncertDone') {
+      patch.ncertDoneByParent = value;
+    } else if (field === 'revisionDone') {
+      patch.revisionMarked = value;
+    }
+
+    const nextVal = { ...prev, ...patch, updatedAt: Date.now() };
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: recKey },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: recKey,
+          recordType: 'chapter_state',
+          chapterId,
+          subjectId: chapter.subjectId,
+          value: nextVal,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, chapterId, chapterState: nextVal });
   }
 
   if (action === 'restore_backup') {
