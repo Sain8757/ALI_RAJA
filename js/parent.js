@@ -1445,12 +1445,62 @@
         <div class="stack par-no-print" style="gap:14px;">
           <div class="par-subpills">
             <button type="button" class="par-subpill ${mediaSubView === 'editor' ? 'active' : ''}" data-msub="editor">${ico('video', 15)} Videos &amp; PDFs</button>
+            <button type="button" class="par-subpill ${mediaSubView === 'docimport' ? 'active' : ''}" data-msub="docimport">${ico('pyq', 15)} Doc Qs Import</button>
             <button type="button" class="par-subpill ${mediaSubView === 'matrix' ? 'active' : ''}" data-msub="matrix">${ico('syllabus', 15)} Book Matrix</button>
             <button type="button" class="par-subpill ${mediaSubView === 'addq' ? 'active' : ''}" data-msub="addq">${ico('plus', 15)} Q-Bank Editor</button>
             <button type="button" class="par-subpill ${mediaSubView === 'covers' ? 'active' : ''}" data-msub="covers">${ico('check', 15)} Checklist &amp; Covers</button>
           </div>
 
-          ${mediaSubView === 'editor' ? `
+          ${mediaSubView === 'docimport' ? `
+            <div class="stack" style="gap:14px;">
+              <div class="card card-sky" style="border-radius:18px;">
+                <h2 class="section-heading" style="margin:0 0 4px;">Chapter Question Doc Importer (AI Easy / Moderate / Hard)</h2>
+                <p class="small-note" style="margin:0 0 12px;">
+                  Apne Chapter ke 100, 200 ya 250+ questions ki <strong>.docx / .pdf / .txt</strong> file upload karein ya neeche paste karein — AI har question ko <strong>Easy</strong>, <strong>Moderate</strong>, aur <strong>Hard</strong> me divide karke seedha Daily Test aur Chapter Test me daal dega. Jab tak Ali saare assigned questions (Chapter Test + Daily Test) nahi kar leta, AI Generate locked rahega!
+                </p>
+
+                <div class="form-field" style="margin-bottom:12px;">
+                  <label class="form-label" for="pdoc-ch">Select Chapter</label>
+                  <select id="pdoc-ch" class="select" style="background:var(--white);">
+                    ${allChapterEntries.map((c) => {
+                      const cnt = Number(c.parentDocMeta?.count) || questions.filter((q) => q.chapterId === c.id && q.isParentDoc && !q.disabledByParent).length;
+                      const tag = cnt > 0 ? ` • 📚 ${cnt} Doc Qs` : '';
+                      return `<option value="${esc(c.id)}" ${c.id === selectedMediaChapterId ? 'selected' : ''}>${esc(c.subjectName)} — ${esc(c.title)}${tag}</option>`;
+                    }).join('')}
+                  </select>
+                </div>
+
+                <div id="pdoc-status-box" class="par-item-card" style="background:var(--white);margin-bottom:12px;"></div>
+
+                <form id="pdoc-import-form" class="stack" style="gap:10px;">
+                  <div class="form-field">
+                    <label class="form-label" for="pdoc-file">Option 1: Upload Doc File (.docx, .pdf, .txt — max 3 MB)</label>
+                    <input id="pdoc-file" type="file" accept=".docx,.pdf,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain" class="input" style="padding:8px;background:var(--white);">
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="pdoc-paste">Option 2: Ya Questions Direct Paste Karein (100 / 200 / 250+ Qs)</label>
+                    <textarea id="pdoc-paste" class="textarea" rows="5" placeholder="Word / Google Docs / PDF se copy karke yahan paste karein... (e.g. 1. Question... A) ... B) ... C) ... D) ...)"></textarea>
+                  </div>
+                  <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;">
+                    <input type="checkbox" id="pdoc-replace" checked>
+                    Is chapter ke purane Parent Doc questions replace karein (uncheck karne par naye add honge)
+                  </label>
+                  <div id="pdoc-prog-wrap" class="card card-compact hidden" style="background:var(--white);gap:6px;">
+                    <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+                      <span class="small-note" id="pdoc-prog-text" style="font-weight:700;color:var(--navy-900);">Preparing batches...</span>
+                      <button type="button" class="btn btn-danger btn-sm" id="pdoc-stop-btn">Stop</button>
+                    </div>
+                    <div class="progress-track"><div class="progress-fill" id="pdoc-prog-bar" style="width:0%;"></div></div>
+                  </div>
+                  <div class="row-wrap" style="justify-content:flex-end;">
+                    <button type="submit" class="btn btn-primary" id="pdoc-run-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                      AI Divide (Easy / Moderate / Hard) &amp; Save
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ` : mediaSubView === 'editor' ? `
             <div class="card" id="par-media-manager" style="border-radius:18px;">
               <h2 class="section-heading">Chapter Videos, NCERT PDF &amp; Pre-Generate</h2>
               <div class="form-field" style="margin-bottom:12px;">
@@ -2418,6 +2468,194 @@
           if (loadedChapterQuestions.length > 0) await loadChapterBankForEditor();
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not save custom MCQ.', 'danger');
+        }
+      });
+
+      const pdocChSel = panel.querySelector('#pdoc-ch');
+      const pdocStatusBox = panel.querySelector('#pdoc-status-box');
+      let pdocCancelled = false;
+
+      function syncDocImportStatus(chId) {
+        if (!pdocStatusBox || !chId) return;
+        global._parentMediaChapterId = chId;
+        const ch = chapterMap.get(chId);
+        const docQs = questions.filter((q) => q.chapterId === chId && q.isParentDoc && !q.disabledByParent);
+        const count = docQs.length || Number(ch?.parentDocMeta?.count) || 0;
+        let easy = 0;
+        let moderate = 0;
+        let hard = 0;
+        if (docQs.length > 0) {
+          docQs.forEach((q) => {
+            const d = String(q.difficulty || 'Moderate').toLowerCase();
+            if (d === 'easy') easy += 1;
+            else if (d === 'hard' || d === 'difficult') hard += 1;
+            else moderate += 1;
+          });
+        } else if (ch?.parentDocMeta) {
+          easy = Number(ch.parentDocMeta.easy) || 0;
+          moderate = Number(ch.parentDocMeta.moderate) || 0;
+          hard = Number(ch.parentDocMeta.hard) || 0;
+        }
+        const batchId = ch?.parentDocMeta?.docBatchId || docQs[0]?.docBatchId || 'parent_doc';
+        const st = chapterStates[chId] || {};
+        const ctDone = count > 0 && st.parentDocChapterTestDoneFor === batchId;
+        const dtDone = count > 0 && st.parentDocDailyTestDoneFor === batchId;
+        const unlocked = count === 0 || (ctDone && dtDone);
+
+        if (count === 0) {
+          pdocStatusBox.innerHTML = `
+            <div class="par-item-head">
+              <strong>Is chapter me koi Parent Doc Question assign nahi hai</strong>
+              <span class="badge badge-success">AI Generate Open ✓</span>
+            </div>
+            <div class="small-note">Ali abhi khud bhi NCERT PDF se AI MCQs generate kar sakta hai. Jab aap Doc upload karenge tab pehle poore assigned questions complete karne honge.</div>
+          `;
+          return;
+        }
+
+        pdocStatusBox.innerHTML = `
+          <div class="par-item-head">
+            <strong>Assigned Parent Doc: ${count} Questions</strong>
+            <span class="badge ${unlocked ? 'badge-success' : 'badge-warning'}">${unlocked ? 'AI Unlocked ✓' : 'AI Generate Locked 🔒'}</span>
+          </div>
+          <div class="par-item-metrics">
+            <span class="par-metric-chip is-right">Easy: ${easy}</span>
+            <span class="par-metric-chip">Moderate: ${moderate}</span>
+            <span class="par-metric-chip is-warn">Hard: ${hard}</span>
+            <span class="par-metric-chip ${ctDone ? 'is-right' : 'is-warn'}">Chapter Test: ${ctDone ? 'Done ✓' : 'Pending'}</span>
+            <span class="par-metric-chip ${dtDone ? 'is-right' : 'is-warn'}">Daily Test: ${dtDone ? 'Done ✓' : 'Pending'}</span>
+          </div>
+          <div class="row-wrap" style="gap:6px;margin-top:4px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="pdoc-view-bank">View / Edit Questions</button>
+            ${!unlocked ? `<button type="button" class="btn btn-subtle btn-sm" id="pdoc-unlock-ai" ${!navigator.onLine ? 'disabled' : ''}>Unlock AI Early</button>` : ''}
+            <button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-doc" ${!navigator.onLine ? 'disabled' : ''}>Clear All Doc Qs</button>
+          </div>
+        `;
+
+        pdocStatusBox.querySelector('#pdoc-view-bank')?.addEventListener('click', () => {
+          global._parentMediaChapterId = chId;
+          mediaSubView = 'addq';
+          global._parentMediaSub = 'addq';
+          renderMediaTab(panel);
+          setTimeout(() => panel.querySelector('#pmq-load-bank')?.click(), 40);
+        });
+
+        pdocStatusBox.querySelector('#pdoc-unlock-ai')?.addEventListener('click', async () => {
+          try {
+            await global.ARApi.parentAction('unlock_parent_doc_ai', { chapterId: chId });
+            await global.ARStorage.hydrateFromServer();
+            global.ARApp.showToast('AI Question Generator unlocked early for this chapter!', 'success');
+            renderParentDashboard(container);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not unlock AI.', 'danger');
+          }
+        });
+
+        pdocStatusBox.querySelector('#pdoc-clear-doc')?.addEventListener('click', async () => {
+          try {
+            const res = await global.ARApi.parentAction('clear_parent_doc_questions', { chapterId: chId });
+            await global.ARStorage.hydrateFromServer();
+            global.ARApp.showToast(`Cleared ${res.deletedCount || 0} Parent Doc question(s). AI Generate is now open!`, 'success');
+            renderParentDashboard(container);
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not clear Doc questions.', 'danger');
+          }
+        });
+      }
+
+      if (pdocChSel) {
+        syncDocImportStatus(pdocChSel.value);
+        pdocChSel.addEventListener('change', () => syncDocImportStatus(pdocChSel.value));
+      }
+
+      panel.querySelector('#pdoc-stop-btn')?.addEventListener('click', () => {
+        pdocCancelled = true;
+      });
+
+      panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const chId = pdocChSel?.value;
+        if (!chId) return;
+        const file = panel.querySelector('#pdoc-file')?.files?.[0] || null;
+        const pasted = panel.querySelector('#pdoc-paste')?.value.trim() || '';
+        if (!file && pasted.length < 15) {
+          global.ARApp.showToast('Pehle .docx/.pdf/.txt file chunein ya questions paste karein.', 'warning');
+          return;
+        }
+        if (file && file.size > 3.1 * 1024 * 1024) {
+          global.ARApp.showToast('File 3 MB se chhoti rakhein (ya text copy-paste karein).', 'warning');
+          return;
+        }
+
+        const runBtn = panel.querySelector('#pdoc-run-btn');
+        const progWrap = panel.querySelector('#pdoc-prog-wrap');
+        const progText = panel.querySelector('#pdoc-prog-text');
+        const progBar = panel.querySelector('#pdoc-prog-bar');
+        const replaceExisting = Boolean(panel.querySelector('#pdoc-replace')?.checked);
+
+        pdocCancelled = false;
+        if (runBtn) runBtn.disabled = true;
+        if (progWrap) progWrap.classList.remove('hidden');
+        if (progBar) progBar.style.width = '8%';
+        if (progText) progText.textContent = file ? `Reading "${file.name}"...` : 'Splitting pasted questions...';
+
+        try {
+          let extractPayload = { kind: 'txt', text: pasted, fileName: 'pasted.txt' };
+          if (file) {
+            const nameLower = file.name.toLowerCase();
+            if (nameLower.endsWith('.docx')) {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              extractPayload = { kind: 'docx', fileName: file.name, dataBase64: encodeBytesToBase64(bytes) };
+            } else if (nameLower.endsWith('.pdf')) {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              extractPayload = { kind: 'pdf', fileName: file.name, dataBase64: encodeBytesToBase64(bytes) };
+            } else if (nameLower.endsWith('.doc')) {
+              throw new Error('Legacy .doc binary format supported nahi hai — कृपया Word me .docx / .pdf save karein ya text copy-paste karein.');
+            } else {
+              extractPayload = { kind: 'txt', fileName: file.name, text: await file.text() };
+            }
+          }
+
+          const extracted = await global.ARApi.parentAction('extract_doc_text', extractPayload);
+          const batches = Array.isArray(extracted?.batches) ? extracted.batches : [];
+          const answerKeyHint = extracted?.answerKeyHint || '';
+          if (batches.length === 0) {
+            throw new Error('Document me koi questions nahi mile.');
+          }
+
+          const docBatchId = `doc_${Date.now().toString(36)}`;
+          let totalSaved = 0;
+          let latestMeta = null;
+
+          for (let i = 0; i < batches.length; i++) {
+            if (pdocCancelled) break;
+            if (progText) {
+              progText.textContent = `Batch ${i + 1}/${batches.length} — AI Easy/Moderate/Hard divide kar raha hai... (${totalSaved} saved)`;
+            }
+            const res = await global.ARApi.parentAction('import_doc_questions_batch', {
+              chapterId: chId,
+              batchText: batches[i],
+              answerKeyHint,
+              batchIndex: i,
+              docBatchId,
+              replaceExisting
+            });
+            totalSaved += Number(res?.savedCount || 0);
+            if (res?.parentDocMeta) latestMeta = res.parentDocMeta;
+            const pct = Math.round(((i + 1) / batches.length) * 100);
+            if (progBar) progBar.style.width = `${pct}%`;
+          }
+
+          await global.ARStorage.hydrateFromServer();
+          const summaryMsg = latestMeta
+            ? `${latestMeta.count} Questions Saved! (Easy: ${latestMeta.easy} • Mod: ${latestMeta.moderate} • Hard: ${latestMeta.hard})`
+            : `${totalSaved} Questions Saved & Divided!`;
+          global.ARApp.showToast(summaryMsg, 'success');
+          renderParentDashboard(container);
+        } catch (err) {
+          if (progText) progText.textContent = `Error: ${err.message || 'Import failed.'}`;
+          global.ARApp.showToast(err.message || 'Doc import failed.', 'danger');
+          if (runBtn) runBtn.disabled = !navigator.onLine;
         }
       });
     }

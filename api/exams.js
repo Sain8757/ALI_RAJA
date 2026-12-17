@@ -120,6 +120,20 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
     const flagUpdate = examRecord.examType === 'daily_chapter'
       ? { dailyMcqDone: true }
       : { chapterTestDone: true };
+
+    if (examRecord.usedParentDoc) {
+      const chMetaDoc = await db.collection('chapters').findOne(
+        { id: examRecord.chapterId },
+        { projection: { parentDocMeta: 1 } }
+      );
+      const expectedDocCount = Number(chMetaDoc?.parentDocMeta?.count) || 0;
+      const batchId = examRecord.parentDocBatchId || chMetaDoc?.parentDocMeta?.docBatchId || 'parent_doc';
+      if (expectedDocCount === 0 || graded.totalQuestions >= expectedDocCount) {
+        if (examRecord.examType === 'chapter_test') flagUpdate.parentDocChapterTestDoneFor = batchId;
+        else flagUpdate.parentDocDailyTestDoneFor = batchId;
+      }
+    }
+
     await db.collection('studentProgress').updateOne(
       { userId, recordKey: chKey },
       {
@@ -137,8 +151,8 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
     );
   }
 
-  // 3b. Update Gemini 100%-mastery lock state for daily_chapter / chapter_test
-  const lockScope = buildGeminiLockScope(examRecord.examType, examRecord.chapterId);
+  // 3b. Update Gemini 100%-mastery lock state for daily_chapter / chapter_test (not for Parent Doc papers)
+  const lockScope = examRecord.usedParentDoc ? null : buildGeminiLockScope(examRecord.examType, examRecord.chapterId);
   if (lockScope) {
     const lockRecKey = `gemini_lock:${lockScope}`;
     const existingLockDoc = await db.collection('studentProgress').findOne({ userId, recordKey: lockRecKey });
@@ -299,6 +313,8 @@ module.exports = withAuth(async function handler(req, res) {
     let questionLimitSec = null;
     let lockAnswerOnSelect = false;
     let usedGeminiPaper = Boolean(useGemini || body.usedGemini);
+    let usedParentDocPaper = false;
+    let parentDocBatchId = null;
     const retakeFromAttemptId = body.retakeFromAttemptId ? String(body.retakeFromAttemptId).trim() : null;
 
     if (retakeFromAttemptId) {
@@ -398,7 +414,15 @@ module.exports = withAuth(async function handler(req, res) {
       if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
       const chapter = await db.collection('chapters').findOne({ id: chapterId });
       if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
-      if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+
+      const parentDocQuestions = await db.collection('questions').find({
+        chapterId,
+        isParentDoc: true,
+        disabledByParent: { $ne: true }
+      }).toArray();
+      const hasParentDoc = parentDocQuestions.length > 0;
+
+      if (!hasParentDoc && (!chapter.ncertPdf || !chapter.ncertPdf.uploadId)) {
         return sendError(
           res,
           400,
@@ -409,162 +433,187 @@ module.exports = withAuth(async function handler(req, res) {
       const section = await db.collection('subjects').findOne({ id: chapter.subjectId });
       subjectId = chapter.subjectId;
 
-      const targetCount = examType === 'daily_chapter'
-        ? 100
-        : ([25, 50, 100].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25);
-
-      if (settings.strictStudyOrder) {
-        const chDoc = await db.collection('studentProgress').findOne({
+      if (hasParentDoc) {
+        const chStateDoc = await db.collection('studentProgress').findOne({
           userId: user.userId,
           recordKey: `chapter:${chapterId}`
         });
-        const st = chDoc?.value || {};
-        const hasVideo = st.watchedVideos && Object.values(st.watchedVideos).some(Boolean);
-        const hasNotes = Boolean(st.aiNotesDone || st.notesRead);
-        if (!hasVideo && !hasNotes) {
-          return sendError(
-            res,
-            403,
-            `Parent Strict Rule Active: "${chapter.title}" ka Test dene se pehle kam se kam Chapter Video dekhein ya AI Notes complete karein.`,
-            'STRICT_STUDY_ORDER'
-          );
-        }
-      }
+        const stVal = chStateDoc?.value || {};
+        const docBatchId = chapter.parentDocMeta?.docBatchId || parentDocQuestions[0]?.docBatchId || 'parent_doc';
+        const isParentDocUnlocked = stVal.parentDocChapterTestDoneFor === docBatchId && stVal.parentDocDailyTestDoneFor === docBatchId;
 
-      const scopeKey = buildGeminiLockScope(examType, chapterId);
-      const existingLockDoc = scopeKey
-        ? await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: `gemini_lock:${scopeKey}` })
-        : null;
-      const activeLock = existingLockDoc?.value?.locked ? existingLockDoc.value : null;
-      const lockedIds = Array.isArray(activeLock?.questionIds) ? activeLock.questionIds : [];
-
-      if (activeLock && lockedIds.length > 0) {
-        if (usedGeminiPaper && !body.useLockedPaper) {
-          return sendError(
-            res,
-            409,
-            `Mastery Lock Active: Pehle current ${activeLock.totalQuestions} questions ko 100% (${activeLock.totalQuestions}/${activeLock.totalQuestions}) sahi karein (Last score: ${activeLock.lastCorrectCount}/${activeLock.totalQuestions}). Tabhi naye Gemini questions generate honge!`,
-            'MASTERY_LOCK_ACTIVE'
-          );
-        }
-        const lockedQuestions = await db.collection('questions').find({ id: { $in: lockedIds } }).toArray();
-        const qMap = new Map(lockedQuestions.map((q) => [q.id, q]));
-        const orderedLocked = lockedIds.map((id) => qMap.get(id)).filter(Boolean);
-        if (orderedLocked.length > 0) {
-          selectedQuestions = orderedLocked;
+        if (!isParentDocUnlocked || body.useParentDoc === true) {
+          selectedQuestions = shuffleArray(parentDocQuestions);
+          usedParentDocPaper = true;
+          parentDocBatchId = docBatchId;
+          usedGeminiPaper = false;
           questionLimitSec = 70;
           durationSec = selectedQuestions.length * 70;
           lockAnswerOnSelect = true;
           title = examType === 'daily_chapter'
-            ? `Daily Chapter Exam — ${chapter.title} (Retake)`
-            : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title} (Retake)`;
-          usedGeminiPaper = true;
+            ? `Daily Parent Doc Exam (${selectedQuestions.length} Qs) — ${chapter.title}`
+            : `Parent Doc Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
         }
       }
 
       if (selectedQuestions.length === 0) {
-        // Adaptive distribution for chapter_test based on student history in this chapter
-        let distribution = {
-          Easy: Math.round(targetCount * 0.4),
-          Moderate: Math.round(targetCount * 0.4),
-          Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
-        };
-        if (examType === 'chapter_test') {
-          const prevChapterTests = recentAttempts.filter((a) => a.chapterId === chapterId);
-          const avgPct = prevChapterTests.length > 0
-            ? prevChapterTests.reduce((sum, a) => sum + (a.percentage || 0), 0) / prevChapterTests.length
-            : 60;
-          if (avgPct >= 80) {
-            distribution = {
-              Easy: Math.round(targetCount * 0.2),
-              Moderate: Math.round(targetCount * 0.45),
-              Hard: targetCount - Math.round(targetCount * 0.2) - Math.round(targetCount * 0.45)
-            };
-          } else if (avgPct < 55) {
-            distribution = {
-              Easy: Math.round(targetCount * 0.5),
-              Moderate: Math.round(targetCount * 0.35),
-              Hard: targetCount - Math.round(targetCount * 0.5) - Math.round(targetCount * 0.35)
-            };
+        const targetCount = examType === 'daily_chapter'
+          ? 100
+          : ([25, 50, 100].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25);
+
+        if (settings.strictStudyOrder) {
+          const chDoc = await db.collection('studentProgress').findOne({
+            userId: user.userId,
+            recordKey: `chapter:${chapterId}`
+          });
+          const st = chDoc?.value || {};
+          const hasVideo = st.watchedVideos && Object.values(st.watchedVideos).some(Boolean);
+          const hasNotes = Boolean(st.aiNotesDone || st.notesRead);
+          if (!hasVideo && !hasNotes) {
+            return sendError(
+              res,
+              403,
+              `Parent Strict Rule Active: "${chapter.title}" ka Test dene se pehle kam se kam Chapter Video dekhein ya AI Notes complete karein.`,
+              'STRICT_STUDY_ORDER'
+            );
           }
         }
 
-        const providedIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
-          .map((id) => String(id || '').trim())
-          .filter(Boolean))];
-        let providedQuestions = [];
-        if (providedIds.length > 0) {
-          providedQuestions = await db.collection('questions').find({
-            id: { $in: providedIds },
-            chapterId,
-            disabledByParent: { $ne: true }
-          }).toArray();
+        const scopeKey = buildGeminiLockScope(examType, chapterId);
+        const existingLockDoc = scopeKey
+          ? await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: `gemini_lock:${scopeKey}` })
+          : null;
+        const activeLock = existingLockDoc?.value?.locked ? existingLockDoc.value : null;
+        const lockedIds = Array.isArray(activeLock?.questionIds) ? activeLock.questionIds : [];
+
+        if (activeLock && lockedIds.length > 0) {
+          if (usedGeminiPaper && !body.useLockedPaper) {
+            return sendError(
+              res,
+              409,
+              `Mastery Lock Active: Pehle current ${activeLock.totalQuestions} questions ko 100% (${activeLock.totalQuestions}/${activeLock.totalQuestions}) sahi karein (Last score: ${activeLock.lastCorrectCount}/${activeLock.totalQuestions}). Tabhi naye Gemini questions generate honge!`,
+              'MASTERY_LOCK_ACTIVE'
+            );
+          }
+          const lockedQuestions = await db.collection('questions').find({ id: { $in: lockedIds } }).toArray();
+          const qMap = new Map(lockedQuestions.map((q) => [q.id, q]));
+          const orderedLocked = lockedIds.map((id) => qMap.get(id)).filter(Boolean);
+          if (orderedLocked.length > 0) {
+            selectedQuestions = orderedLocked;
+            questionLimitSec = 70;
+            durationSec = selectedQuestions.length * 70;
+            lockAnswerOnSelect = true;
+            title = examType === 'daily_chapter'
+              ? `Daily Chapter Exam — ${chapter.title} (Retake)`
+              : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title} (Retake)`;
+            usedGeminiPaper = true;
+          }
         }
 
-        if (providedQuestions.length >= targetCount) {
-          selectedQuestions = shuffleArray(providedQuestions).slice(0, targetCount);
-        } else {
-          let pool = await db.collection('questions').find({ chapterId, disabledByParent: { $ne: true } }).toArray();
-          if (providedQuestions.length > 0) {
-            const provSet = new Set(providedQuestions.map((q) => q.id));
-            pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
-          }
-
-          let geminiErr = null;
-          if (useGemini) {
-            try {
-              const chapterMistakes = await db.collection('studentProgress')
-                .find({ userId: user.userId, recordType: 'mistake', chapterId })
-                .toArray();
-              const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
-              const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
-              const fresh = await generateChapterMcqs({
-                db,
-                userId: user.userId,
-                role: user.role,
-                section,
-                chapter,
-                count: freshNeeded,
-                distribution: targetCount <= 25 ? distribution : null,
-                avoidQuestions: pool.slice(0, 50).map((q) => q.question),
-                targetTopics: weakTopics
-              });
-              pool = [...fresh, ...pool];
-              usedGeminiPaper = true;
-            } catch (err) {
-              geminiErr = err;
+        if (selectedQuestions.length === 0) {
+          // Adaptive distribution for chapter_test based on student history in this chapter
+          let distribution = {
+            Easy: Math.round(targetCount * 0.4),
+            Moderate: Math.round(targetCount * 0.4),
+            Hard: targetCount - Math.round(targetCount * 0.4) - Math.round(targetCount * 0.4)
+          };
+          if (examType === 'chapter_test') {
+            const prevChapterTests = recentAttempts.filter((a) => a.chapterId === chapterId);
+            const avgPct = prevChapterTests.length > 0
+              ? prevChapterTests.reduce((sum, a) => sum + (a.percentage || 0), 0) / prevChapterTests.length
+              : 60;
+            if (avgPct >= 80) {
+              distribution = {
+                Easy: Math.round(targetCount * 0.2),
+                Moderate: Math.round(targetCount * 0.45),
+                Hard: targetCount - Math.round(targetCount * 0.2) - Math.round(targetCount * 0.45)
+              };
+            } else if (avgPct < 55) {
+              distribution = {
+                Easy: Math.round(targetCount * 0.5),
+                Moderate: Math.round(targetCount * 0.35),
+                Hard: targetCount - Math.round(targetCount * 0.5) - Math.round(targetCount * 0.35)
+              };
             }
           }
 
-          if (pool.length < targetCount) {
-            const [aiNotesDoc, glossaryDocs] = await Promise.all([
-              db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
-              db.collection('vocabulary').find({ chapterId }).toArray()
-            ]);
-            const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
-            const autoFilled = buildChapterAutoFillQuestions({
-              chapter,
-              aiNotes: aiNotesDoc,
-              glossary: glossaryDocs,
-              countNeeded: targetCount - pool.length,
-              existingNorms
-            });
-            pool = [...pool, ...autoFilled];
+          const providedIds = [...new Set((Array.isArray(body.questionIds) ? body.questionIds : [])
+            .map((id) => String(id || '').trim())
+            .filter(Boolean))];
+          let providedQuestions = [];
+          if (providedIds.length > 0) {
+            providedQuestions = await db.collection('questions').find({
+              id: { $in: providedIds },
+              chapterId,
+              disabledByParent: { $ne: true }
+            }).toArray();
           }
 
-          if (pool.length === 0 && geminiErr) {
-            throw geminiErr;
+          if (providedQuestions.length >= targetCount) {
+            selectedQuestions = shuffleArray(providedQuestions).slice(0, targetCount);
+          } else {
+            let pool = await db.collection('questions').find({ chapterId, disabledByParent: { $ne: true } }).toArray();
+            if (providedQuestions.length > 0) {
+              const provSet = new Set(providedQuestions.map((q) => q.id));
+              pool = [...providedQuestions, ...pool.filter((q) => !provSet.has(q.id))];
+            }
+
+            let geminiErr = null;
+            if (useGemini) {
+              try {
+                const chapterMistakes = await db.collection('studentProgress')
+                  .find({ userId: user.userId, recordType: 'mistake', chapterId })
+                  .toArray();
+                const weakTopics = chapterMistakes.map((m) => m.value && m.value.topic).filter(Boolean);
+                const freshNeeded = Math.min(25, Math.max(1, targetCount - providedQuestions.length));
+                const fresh = await generateChapterMcqs({
+                  db,
+                  userId: user.userId,
+                  role: user.role,
+                  section,
+                  chapter,
+                  count: freshNeeded,
+                  distribution: targetCount <= 25 ? distribution : null,
+                  avoidQuestions: pool.slice(0, 50).map((q) => q.question),
+                  targetTopics: weakTopics
+                });
+                pool = [...fresh, ...pool];
+                usedGeminiPaper = true;
+              } catch (err) {
+                geminiErr = err;
+              }
+            }
+
+            if (pool.length < targetCount) {
+              const [aiNotesDoc, glossaryDocs] = await Promise.all([
+                db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
+                db.collection('vocabulary').find({ chapterId }).toArray()
+              ]);
+              const existingNorms = new Set(pool.map((q) => String(q.question || '').trim().toLowerCase()));
+              const autoFilled = buildChapterAutoFillQuestions({
+                chapter,
+                aiNotes: aiNotesDoc,
+                glossary: glossaryDocs,
+                countNeeded: targetCount - pool.length,
+                existingNorms
+              });
+              pool = [...pool, ...autoFilled];
+            }
+
+            if (pool.length === 0 && geminiErr) {
+              throw geminiErr;
+            }
+
+            selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);
           }
 
-          selectedQuestions = selectQuestionsWithDistribution(pool, targetCount, distribution, recentIds);
+          questionLimitSec = 70;
+          durationSec = selectedQuestions.length * 70;
+          lockAnswerOnSelect = true;
+          title = examType === 'daily_chapter'
+            ? `Daily Chapter Exam — ${chapter.title}`
+            : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
         }
-
-        questionLimitSec = 70;
-        durationSec = selectedQuestions.length * 70;
-        lockAnswerOnSelect = true;
-        title = examType === 'daily_chapter'
-          ? `Daily Chapter Exam — ${chapter.title}`
-          : `Chapter Test (${selectedQuestions.length} Qs) — ${chapter.title}`;
       }
     } else if (examType === 'pyq_paper') {
       const pyqYear = Number(body.pyqYear || body.year);
@@ -722,6 +771,8 @@ module.exports = withAuth(async function handler(req, res) {
       questionLimitSec,
       lockAnswerOnSelect,
       usedGemini: Boolean(usedGeminiPaper),
+      usedParentDoc: Boolean(usedParentDocPaper),
+      parentDocBatchId: parentDocBatchId || null,
       retakeOfAttemptId: retakeFromAttemptId || null,
       assignedTestId: body.assignedTestId ? String(body.assignedTestId).trim() : null,
       startedAt: now,
@@ -731,7 +782,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     await db.collection('examAttempts').insertOne(frozenExam);
 
-    const prepScope = buildGeminiLockScope(frozenExam.examType, frozenExam.chapterId);
+    const prepScope = usedParentDocPaper ? null : buildGeminiLockScope(frozenExam.examType, frozenExam.chapterId);
     if (prepScope && usedGeminiPaper && !retakeFromAttemptId) {
       const lockRecKey = `gemini_lock:${prepScope}`;
       const existingLockDoc = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: lockRecKey });
@@ -779,6 +830,9 @@ module.exports = withAuth(async function handler(req, res) {
         durationSec: frozenExam.durationSec,
         questionLimitSec: frozenExam.questionLimitSec,
         lockAnswerOnSelect: Boolean(frozenExam.lockAnswerOnSelect),
+        usedGemini: Boolean(frozenExam.usedGemini),
+        usedParentDoc: Boolean(frozenExam.usedParentDoc),
+        parentDocBatchId: frozenExam.parentDocBatchId || null,
         startedAtMs: now.getTime(),
         deadlineMs: deadlineAt.getTime(),
         questions: selectedQuestions

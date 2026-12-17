@@ -140,6 +140,8 @@ module.exports = withAuth(async function handler(req, res) {
           await db.collection('examAttempts').insertOne({
             ...syntheticFrozen,
             questionIds: qIds,
+            usedParentDoc: Boolean(p.usedParentDoc),
+            parentDocBatchId: p.parentDocBatchId || null,
             status: 'submitted',
             clientAttemptId,
             ...graded,
@@ -147,6 +149,26 @@ module.exports = withAuth(async function handler(req, res) {
             createdAt: now,
             updatedAt: now
           });
+          if (p.usedParentDoc && syntheticFrozen.chapterId && (syntheticFrozen.examType === 'chapter_test' || syntheticFrozen.examType === 'daily_chapter')) {
+            const chKey = `chapter:${syntheticFrozen.chapterId}`;
+            const [chMetaDoc, existingChDoc] = await Promise.all([
+              db.collection('chapters').findOne({ id: syntheticFrozen.chapterId }, { projection: { parentDocMeta: 1 } }),
+              db.collection('studentProgress').findOne({ userId: user.userId, recordKey: chKey })
+            ]);
+            const expectedCnt = Number(chMetaDoc?.parentDocMeta?.count) || 0;
+            const batchId = p.parentDocBatchId || chMetaDoc?.parentDocMeta?.docBatchId || 'parent_doc';
+            if (expectedCnt === 0 || graded.totalQuestions >= expectedCnt) {
+              const prevVal = existingChDoc?.value || {};
+              const flagPatch = syntheticFrozen.examType === 'chapter_test'
+                ? { chapterTestDone: true, parentDocChapterTestDoneFor: batchId }
+                : { dailyMcqDone: true, parentDocDailyTestDoneFor: batchId };
+              await db.collection('studentProgress').updateOne(
+                { userId: user.userId, recordKey: chKey },
+                { $set: { userId: user.userId, recordKey: chKey, recordType: 'chapter_state', chapterId: syntheticFrozen.chapterId, value: { ...prevVal, ...flagPatch, updatedAt: Date.now() }, updatedAt: now } },
+                { upsert: true }
+              );
+            }
+          }
           syncedIds.push(evt.id);
         } catch (err) {
           if (err && err.code === 11000) skippedDuplicateIds.push(evt.id);

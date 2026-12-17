@@ -816,7 +816,7 @@
 
     if (rec.chapterId) {
       await saveChapterState(rec.chapterId, isDailyChapter ? { dailyMcqDone: true } : { chapterTestDone: true });
-      if (rec.examType === 'daily_chapter' || rec.examType === 'chapter_test') {
+      if (!rec.usedParentDoc && (rec.examType === 'daily_chapter' || rec.examType === 'chapter_test')) {
         await updateGeminiLock({
           examType: rec.examType,
           chapterId: rec.chapterId,
@@ -840,6 +840,8 @@
         chapterId: rec.chapterId,
         subjectId: rec.subjectId,
         title: rec.title,
+        usedParentDoc: Boolean(rec.usedParentDoc),
+        parentDocBatchId: rec.parentDocBatchId || null,
         startedAt: rec.startedAt,
         deadlineAt: rec.deadlineAt || (rec.startedAt + (rec.durationSec || 3600) * 1000),
         submittedAt: rec.submittedAt,

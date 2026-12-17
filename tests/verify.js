@@ -668,16 +668,60 @@ async function run() {
   assert.strictEqual(lockCleared.bestCorrectCount, 4);
   assert(lockCleared.unlockedAt > 0);
 
-  // Verify custom timetableConfig & generateParentReportSummary
+  // Verify custom timetableConfig & holidayMode & generateParentReportSummary
   assert.strictEqual(typeof generateParentReportSummary, 'function');
-  const customCfg = sanitizeTimetableConfig({ wakeupStart: '07:30', mathStart: '14:00', alertsEnabled: true, invalidField: 'bad' });
+  const customCfg = sanitizeTimetableConfig({ wakeupStart: '07:30', mathStart: '14:00', alertsEnabled: true, holidayMode: true, invalidField: 'bad' });
   assert.strictEqual(customCfg.wakeupStart, '07:30');
   assert.strictEqual(customCfg.mathStart, '14:00');
+  assert.strictEqual(customCfg.holidayMode, true);
   const customBlocks = buildConfiguredBlocks(false, customCfg);
   const wakeBlk = customBlocks.find((b) => b.id === 'wakeup');
   assert.strictEqual(wakeBlk.start, '07:30');
   const istCustomWake = getIstDateParts(new Date('2026-12-16T02:05:00Z')); // 07:35 IST
   assert.strictEqual(getCurrentScheduleBlock(istCustomWake, customCfg)?.id, 'wakeup');
+
+  console.log('7c. Verifying Parent Doc parser (.docx ZIP XML + 250-Q batch splitting)...');
+  const zlib = require('zlib');
+  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches } = require('../lib/docParser');
+
+  const sampleXml = '<w:document><w:body><w:p><w:r><w:t>1. What is 2 + 2?</w:t></w:r></w:p><w:p><w:r><w:t>A) 3 B) 4 C) 5 D) 6</w:t></w:r></w:p></w:body></w:document>';
+  const fnameBuf = Buffer.from('word/document.xml', 'utf8');
+  const compXml = zlib.deflateRawSync(Buffer.from(sampleXml, 'utf8'));
+  const lfh = Buffer.alloc(30 + fnameBuf.length);
+  lfh.writeUInt32LE(0x04034b50, 0);
+  lfh.writeUInt16LE(20, 4);
+  lfh.writeUInt16LE(8, 8);
+  lfh.writeUInt32LE(compXml.length, 18);
+  lfh.writeUInt32LE(Buffer.byteLength(sampleXml), 22);
+  lfh.writeUInt16LE(fnameBuf.length, 26);
+  fnameBuf.copy(lfh, 30);
+  const cdh = Buffer.alloc(46 + fnameBuf.length);
+  cdh.writeUInt32LE(0x02014b50, 0);
+  cdh.writeUInt16LE(20, 4);
+  cdh.writeUInt16LE(20, 6);
+  cdh.writeUInt16LE(8, 10);
+  cdh.writeUInt32LE(compXml.length, 20);
+  cdh.writeUInt32LE(Buffer.byteLength(sampleXml), 24);
+  cdh.writeUInt16LE(fnameBuf.length, 28);
+  cdh.writeUInt32LE(0, 42);
+  fnameBuf.copy(cdh, 46);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cdh.length, 12);
+  eocd.writeUInt32LE(lfh.length + compXml.length, 16);
+  const syntheticDocx = Buffer.concat([lfh, compXml, cdh, eocd]);
+  const extractedDocxText = extractTextFromDocxBuffer(syntheticDocx);
+  assert(extractedDocxText.includes('What is 2 + 2?'));
+  assert(extractedDocxText.includes('A) 3 B) 4 C) 5 D) 6'));
+
+  const qs250 = Array.from({ length: 250 }, (_, idx) =>
+    `${idx + 1}. Sample question number ${idx + 1} for JMI exam?\nA) Opt1  B) Opt2  C) Opt3  D) Opt4`
+  ).join('\n\n') + '\n\nAnswer Key:\n1. A\n2. B';
+  const splitRes = splitQuestionsTextIntoBatches(qs250, { maxCharsPerBatch: 5200, maxQuestionsPerBatch: 20 });
+  assert(splitRes.batches.length >= 13, `Expected >=13 batches for 250 Qs, got ${splitRes.batches.length}`);
+  assert(splitRes.answerKeyHint.includes('Answer Key'));
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

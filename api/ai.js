@@ -123,7 +123,34 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (action === 'generate_mcqs') {
     if (!chapter || !section) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
-    if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+
+    const parentDocCount = await db.collection('questions').countDocuments({
+      chapterId: chapter.id,
+      isParentDoc: true,
+      disabledByParent: { $ne: true }
+    });
+    if (parentDocCount > 0 && user.role === 'student') {
+      const chDoc = await db.collection('studentProgress').findOne({
+        userId: user.userId,
+        recordKey: `chapter:${chapter.id}`
+      });
+      const st = chDoc?.value || {};
+      const batchId = chapter.parentDocMeta?.docBatchId || 'parent_doc';
+      const ctDone = st.parentDocChapterTestDoneFor === batchId;
+      const dtDone = st.parentDocDailyTestDoneFor === batchId;
+      if (!(ctDone && dtDone)) {
+        const missingParts = [
+          !ctDone ? `Chapter Test (${parentDocCount} Qs)` : null,
+          !dtDone ? `Daily Test (${parentDocCount} Qs)` : null
+        ].filter(Boolean).join(' aur ');
+        return sendError(
+          res,
+          403,
+          `Parent Doc Assignment Lock: Pehle ${missingParts} complete karein — uske baad AI Question Generator khulega!`,
+          'PARENT_DOC_LOCK_ACTIVE'
+        );
+      }
+    } else if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
       return sendError(res, 400, `NCERT Book PDF upload nahi hai ("${chapter.title}"). Pehle Parent Portal se NCERT Book PDF upload karein.`, 'NCERT_PDF_REQUIRED');
     }
     const lockScope = body.lockScope ? String(body.lockScope).trim() : null;

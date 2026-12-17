@@ -9,8 +9,11 @@ const {
   testParentGeminiKeys,
   isAuthOrKeyError,
   generateChapterNotes,
-  generateChapterVocabulary
+  generateChapterVocabulary,
+  extractRawTextFromPdfWithGemini,
+  classifyAndFormatDocQuestionsBatch
 } = require('../lib/gemini');
+const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches } = require('../lib/docParser');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
@@ -101,8 +104,48 @@ module.exports = withAuth(async function handler(req, res) {
   }
 
   const action = String((req.query && req.query.action) || '');
-  const body = await readJsonBody(req, 3.5 * 1024 * 1024);
+  const body = await readJsonBody(req, 4.2 * 1024 * 1024);
   const now = new Date();
+
+  async function syncChapterParentDocMeta(chapterId, preferredBatchId = null) {
+    const activeDocQs = await db.collection('questions')
+      .find(
+        { chapterId, isParentDoc: true, disabledByParent: { $ne: true } },
+        { projection: { difficulty: 1, docBatchId: 1 } }
+      )
+      .toArray();
+    if (activeDocQs.length === 0) {
+      await db.collection('chapters').updateOne(
+        { id: chapterId },
+        { $set: { parentDocMeta: null, updatedAt: new Date() } }
+      );
+      return null;
+    }
+    let easy = 0;
+    let moderate = 0;
+    let hard = 0;
+    for (const q of activeDocQs) {
+      const d = String(q.difficulty || 'Moderate').toLowerCase();
+      if (d === 'easy') easy += 1;
+      else if (d === 'hard' || d === 'difficult') hard += 1;
+      else moderate += 1;
+    }
+    const existingCh = await db.collection('chapters').findOne({ id: chapterId }, { projection: { parentDocMeta: 1 } });
+    const batchId = preferredBatchId || existingCh?.parentDocMeta?.docBatchId || activeDocQs[0]?.docBatchId || `doc_${Date.now().toString(36)}`;
+    const meta = {
+      docBatchId: batchId,
+      count: activeDocQs.length,
+      easy,
+      moderate,
+      hard,
+      updatedAt: Date.now()
+    };
+    await db.collection('chapters').updateOne(
+      { id: chapterId },
+      { $set: { parentDocMeta: meta, updatedAt: new Date() } }
+    );
+    return meta;
+  }
 
   if (action === 'set_targets') {
     const dailyQuestionGoal = Math.min(300, Math.max(5, Number(body.dailyQuestionGoal) || 20));
@@ -1000,24 +1043,159 @@ module.exports = withAuth(async function handler(req, res) {
     const questionId = String(body.questionId || '').trim();
     if (!questionId) return sendError(res, 400, 'questionId is required.', 'BAD_REQUEST');
     const disabled = Boolean(body.disabled);
-    const result = await db.collection('questions').updateOne(
+    const existing = await db.collection('questions').findOne({ id: questionId }, { projection: { id: 1, chapterId: 1, isParentDoc: 1 } });
+    if (!existing) return sendError(res, 404, 'Question not found.', 'NOT_FOUND');
+    await db.collection('questions').updateOne(
       { id: questionId },
       { $set: { disabledByParent: disabled, updatedAt: now } }
     );
-    if (!result.matchedCount) return sendError(res, 404, 'Question not found.', 'NOT_FOUND');
+    if (existing.isParentDoc && existing.chapterId) {
+      await syncChapterParentDocMeta(existing.chapterId);
+    }
     return sendJson(res, 200, { ok: true, questionId, disabledByParent: disabled });
   }
 
   if (action === 'delete_custom_question') {
     const questionId = String(body.questionId || '').trim();
     if (!questionId) return sendError(res, 400, 'questionId is required.', 'BAD_REQUEST');
-    const existing = await db.collection('questions').findOne({ id: questionId }, { projection: { id: 1, isCustomByParent: 1, isAIGenerated: 1 } });
+    const existing = await db.collection('questions').findOne({ id: questionId }, { projection: { id: 1, chapterId: 1, isParentDoc: 1, isCustomByParent: 1, isAIGenerated: 1 } });
     if (!existing) return sendError(res, 404, 'Question not found.', 'NOT_FOUND');
     if (!existing.isCustomByParent && !existing.isAIGenerated) {
       return sendError(res, 400, 'Seeded syllabus questions cannot be permanently deleted; use Hide instead.', 'CANNOT_DELETE_SEEDED');
     }
     await db.collection('questions').deleteOne({ id: questionId });
+    if (existing.isParentDoc && existing.chapterId) {
+      await syncChapterParentDocMeta(existing.chapterId);
+    }
     return sendJson(res, 200, { ok: true, questionId });
+  }
+
+  if (action === 'extract_doc_text') {
+    const kind = String(body.kind || 'txt').trim().toLowerCase();
+    const fileName = String(body.fileName || 'questions').trim().slice(0, 140);
+    let rawText = '';
+
+    if (kind === 'docx') {
+      const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
+      if (!b64) return sendError(res, 400, 'Empty .docx file.', 'BAD_REQUEST');
+      rawText = extractTextFromDocxBuffer(Buffer.from(b64, 'base64'));
+    } else if (kind === 'pdf') {
+      const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
+      if (!b64) return sendError(res, 400, 'Empty .pdf file.', 'BAD_REQUEST');
+      rawText = await extractRawTextFromPdfWithGemini({
+        db,
+        userId: req.auth.user.userId,
+        role: 'parent',
+        pdfBase64: b64,
+        fileName
+      });
+    } else {
+      rawText = String(body.text || '').trim();
+    }
+
+    if (!rawText || rawText.length < 15) {
+      return sendError(res, 400, 'Document me koi readable question text nahi mila.', 'EMPTY_DOC');
+    }
+
+    const { batches, answerKeyHint } = splitQuestionsTextIntoBatches(rawText, {
+      maxCharsPerBatch: 5200,
+      maxQuestionsPerBatch: 20
+    });
+    if (batches.length === 0) {
+      return sendError(res, 400, 'Questions split nahi ho paaye.', 'EMPTY_DOC');
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      batches,
+      answerKeyHint,
+      charCount: rawText.length
+    });
+  }
+
+  if (action === 'import_doc_questions_batch') {
+    const chapterId = String(body.chapterId || '').trim();
+    const batchText = String(body.batchText || '').trim();
+    const answerKeyHint = String(body.answerKeyHint || '').trim();
+    const batchIndex = Math.max(0, Number(body.batchIndex) || 0);
+    const docBatchId = String(body.docBatchId || `doc_${Date.now().toString(36)}`).trim().slice(0, 60);
+    const replaceExisting = Boolean(body.replaceExisting);
+
+    if (!chapterId || !batchText) {
+      return sendError(res, 400, 'chapterId and batchText are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+    const section = await db.collection('subjects').findOne({ id: chapter.subjectId });
+
+    if (replaceExisting && batchIndex === 0) {
+      await db.collection('questions').deleteMany({ chapterId, isParentDoc: true });
+    }
+
+    const saved = await classifyAndFormatDocQuestionsBatch({
+      db,
+      userId: req.auth.user.userId,
+      role: 'parent',
+      section,
+      chapter,
+      batchText,
+      answerKeyHint,
+      batchIndex,
+      docBatchId
+    });
+
+    const parentDocMeta = await syncChapterParentDocMeta(chapterId, docBatchId);
+
+    return sendJson(res, 200, {
+      ok: true,
+      batchIndex,
+      savedCount: saved.length,
+      questions: saved,
+      parentDocMeta
+    });
+  }
+
+  if (action === 'clear_parent_doc_questions') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const delRes = await db.collection('questions').deleteMany({ chapterId, isParentDoc: true });
+    await db.collection('chapters').updateOne(
+      { id: chapterId },
+      { $set: { parentDocMeta: null, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, chapterId, deletedCount: delRes.deletedCount || 0 });
+  }
+
+  if (action === 'unlock_parent_doc_ai') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1, subjectId: 1, parentDocMeta: 1 } });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+    const batchId = chapter.parentDocMeta?.docBatchId || 'parent_doc';
+    const recKey = `chapter:${chapterId}`;
+    const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: recKey });
+    const prev = existingDoc?.value || {};
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: recKey },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: recKey,
+          recordType: 'chapter_state',
+          chapterId,
+          subjectId: chapter.subjectId,
+          value: {
+            ...prev,
+            parentDocChapterTestDoneFor: batchId,
+            parentDocDailyTestDoneFor: batchId,
+            updatedAt: Date.now()
+          },
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, chapterId, unlockedBatchId: batchId });
   }
 
   if (action === 'restore_backup') {

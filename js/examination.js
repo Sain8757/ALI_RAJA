@@ -190,10 +190,17 @@
     durationMinutes,
     useGemini,
     useLockedPaper = false,
+    useParentDoc = false,
     fallbackPool,
     onProgress = () => {}
   }) {
-    if (!chapter || !chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
+    const allLocalQs = Array.isArray(fallbackPool) && fallbackPool.length > 0
+      ? fallbackPool
+      : (await global.ARStorage.getQuestions()).filter((q) => (q.chapter || q.chapterId) === chapter?.id);
+    const parentDocQs = allLocalQs.filter((q) => q && q.isParentDoc && !q.disabledByParent);
+    const hasParentDoc = parentDocQs.length > 0 || Number(chapter?.parentDocMeta?.count) > 0;
+
+    if (!chapter || (!hasParentDoc && (!chapter.ncertPdf || !chapter.ncertPdf.uploadId))) {
       throw createNcertRequiredError(chapter);
     }
 
@@ -205,7 +212,14 @@
     ]);
     sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
 
-    if (settings?.strictStudyOrder && !useLockedPaper) {
+    const parentDocBatchId = chapter.parentDocMeta?.docBatchId || parentDocQs[0]?.docBatchId || 'parent_doc';
+    const isParentDocUnlocked = !hasParentDoc || (
+      chState?.parentDocChapterTestDoneFor === parentDocBatchId &&
+      chState?.parentDocDailyTestDoneFor === parentDocBatchId
+    );
+    const effectiveUseParentDoc = Boolean(hasParentDoc && (!isParentDocUnlocked || useParentDoc));
+
+    if (settings?.strictStudyOrder && !useLockedPaper && !effectiveUseParentDoc) {
       const hasNotes = Boolean(chState?.aiNotesDone || chState?.notesRead);
       const hasVideo = Boolean(chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
       if (!hasNotes && !hasVideo) {
@@ -215,13 +229,15 @@
       }
     }
 
-    const lockEnforced = Boolean(activeLock?.locked && Array.isArray(activeLock.questionIds) && activeLock.questionIds.length > 0);
-    const effectiveUseLocked = Boolean(useLockedPaper || lockEnforced);
-    const effectiveUseGemini = effectiveUseLocked ? false : Boolean(useGemini);
+    const lockEnforced = !effectiveUseParentDoc && Boolean(activeLock?.locked && Array.isArray(activeLock.questionIds) && activeLock.questionIds.length > 0);
+    const effectiveUseLocked = !effectiveUseParentDoc && Boolean(useLockedPaper || lockEnforced);
+    const effectiveUseGemini = (effectiveUseLocked || effectiveUseParentDoc) ? false : Boolean(useGemini);
 
     let prepared = null;
     if (navigator.onLine && global.ARApi?.getCsrfToken()) {
-      const targetCount = examType === 'daily_chapter' ? 100 : (Number(questionCount) || 25);
+      const targetCount = effectiveUseParentDoc
+        ? (parentDocQs.length || Number(chapter.parentDocMeta?.count) || Number(questionCount) || 100)
+        : (examType === 'daily_chapter' ? 100 : (Number(questionCount) || 25));
       const generatedQuestions = [];
       const generatedIds = [];
       let geminiStoppedEarly = false;
@@ -303,7 +319,8 @@
         questionIds: generatedIds.length > 0 ? generatedIds : (effectiveUseLocked ? activeLock.questionIds : undefined),
         useGemini: effectiveUseGemini && !geminiStoppedEarly && generatedIds.length === 0,
         usedGemini: effectiveUseGemini || generatedIds.length > 0,
-        useLockedPaper: effectiveUseLocked
+        useLockedPaper: effectiveUseLocked,
+        useParentDoc: effectiveUseParentDoc
       });
       if (res && res.exam) {
         prepared = res.exam;
@@ -312,12 +329,12 @@
     }
 
     if (!prepared) {
-      const pool = fallbackPool && fallbackPool.length > 0
-        ? fallbackPool
-        : (await global.ARStorage.getQuestions()).filter((q) => (q.chapter || q.chapterId) === chapter.id);
+      const pool = allLocalQs.filter((q) => !q.disabledByParent);
 
       let selected = [];
-      if (effectiveUseLocked && Array.isArray(activeLock?.questionIds) && activeLock.questionIds.length > 0) {
+      if (effectiveUseParentDoc && parentDocQs.length > 0) {
+        selected = shuffleArray(parentDocQs);
+      } else if (effectiveUseLocked && Array.isArray(activeLock?.questionIds) && activeLock.questionIds.length > 0) {
         const allMap = new Map((await global.ARStorage.getQuestions()).map((q) => [q.id, q]));
         for (const q of pool) allMap.set(q.id, q);
         selected = activeLock.questionIds.map((id) => allMap.get(id)).filter(Boolean);
@@ -335,9 +352,11 @@
         examType,
         chapterId: chapter.id,
         subjectId: section.id,
-        title: examType === 'daily_chapter'
-          ? `Daily Chapter Exam — ${chapter.title}${effectiveUseLocked ? ' (Retake)' : ''}`
-          : `Chapter Test (${selected.length} Qs) — ${chapter.title}${effectiveUseLocked ? ' (Retake)' : ''}`,
+        title: effectiveUseParentDoc
+          ? `${examType === 'daily_chapter' ? 'Daily Parent Doc Exam' : 'Parent Doc Chapter Test'} (${selected.length} Qs) — ${chapter.title}`
+          : (examType === 'daily_chapter'
+            ? `Daily Chapter Exam — ${chapter.title}${effectiveUseLocked ? ' (Retake)' : ''}`
+            : `Chapter Test (${selected.length} Qs) — ${chapter.title}${effectiveUseLocked ? ' (Retake)' : ''}`),
         marksPerQuestion: 1,
         negativeMarking: false,
         negativeMarkValue: 0,
@@ -345,6 +364,8 @@
         questionLimitSec: 70,
         lockAnswerOnSelect: true,
         usedGemini: effectiveUseGemini || effectiveUseLocked,
+        usedParentDoc: effectiveUseParentDoc,
+        parentDocBatchId: effectiveUseParentDoc ? parentDocBatchId : null,
         startedAtMs: now,
         deadlineMs: now + durationSec * 1000,
         questions: selected,
@@ -352,7 +373,7 @@
       };
     }
 
-    if ((effectiveUseGemini || prepared.usedGemini) && !effectiveUseLocked && global.ARStorage.updateGeminiLock) {
+    if ((effectiveUseGemini || prepared.usedGemini) && !effectiveUseLocked && !prepared.usedParentDoc && global.ARStorage.updateGeminiLock) {
       await global.ARStorage.updateGeminiLock({
         examType,
         chapterId: chapter.id,
@@ -382,6 +403,8 @@
       questionLimitSec: Number(prepared.questionLimitSec) || 70,
       lockAnswerOnSelect: prepared.lockAnswerOnSelect !== false,
       usedGemini: Boolean(prepared.usedGemini || effectiveUseGemini || effectiveUseLocked),
+      usedParentDoc: Boolean(prepared.usedParentDoc || effectiveUseParentDoc),
+      parentDocBatchId: prepared.parentDocBatchId || (effectiveUseParentDoc ? parentDocBatchId : null),
       questionDeadlines: prepared.questionDeadlines || {},
       timedOutQuestions: {},
       questions: prepared.questions,
@@ -1334,7 +1357,20 @@
     if (report.examType === 'mock_exam') {
       await global.ARStorage.saveMockResult(report, syncedOnSubmit);
     } else {
-      await global.ARStorage.saveChapterTestResult(report, syncedOnSubmit);
+      await global.ARStorage.saveChapterTestResult({
+        ...report,
+        usedParentDoc: Boolean(exam.usedParentDoc),
+        parentDocBatchId: exam.parentDocBatchId || null
+      }, syncedOnSubmit);
+    }
+    if (exam.usedParentDoc && exam.chapterId && global.ARStorage.saveChapterState) {
+      const bId = exam.parentDocBatchId || 'parent_doc';
+      const patch = exam.examType === 'chapter_test'
+        ? { chapterTestDone: true, parentDocChapterTestDoneFor: bId }
+        : (exam.examType === 'daily_chapter' ? { dailyMcqDone: true, parentDocDailyTestDoneFor: bId } : {});
+      if (Object.keys(patch).length > 0) {
+        await global.ARStorage.saveChapterState(exam.chapterId, patch);
+      }
     }
     await global.ARStorage.clearActiveExam();
 
