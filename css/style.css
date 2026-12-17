@@ -3704,6 +3704,16 @@ body {
   gap: 4px;
 }
 
+.fdict-def-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 0.81rem;
+  line-height: 1.4;
+  color: var(--navy-900);
+}
+
 .fdict-example-head {
   display: flex;
   align-items: center;

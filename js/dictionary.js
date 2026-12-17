@@ -46,9 +46,11 @@
     }
     const topTwo = hindi.slice(0, 2);
     const meaningPart = topTwo.length > 0 ? `अर्थ: ${topTwo.join(', या ')}।` : '';
+    const def = String(entry.hindiDefinition || entry.englishMeaning || '').trim();
+    const defPart = def ? `परिभाषा: ${def}` : '';
     const ex = String(entry.hindiExample || entry.exampleSentence || entry.ncertLine || '').trim();
     const exPart = ex ? `उदाहरण: ${ex}` : '';
-    return [w ? `${w}.` : '', meaningPart, exPart].filter(Boolean).join(' ').slice(0, 420);
+    return [w ? `${w}.` : '', meaningPart, defPart, exPart].filter(Boolean).join(' ').slice(0, 500);
   }
 
   function speakDictionaryAuto(entry) {
@@ -876,6 +878,13 @@
                 <button type="button" class="btn btn-sky btn-sm" id="fdict-save-btn">+ Save</button>
               </div>
             </div>
+            ${(floatingState.result.hindiDefinition || floatingState.result.englishMeaning) ? `
+              <div class="fdict-def-box">
+                <strong style="color:var(--navy-900);font-size:0.75rem;">Definition (परिभाषा):</strong>
+                ${floatingState.result.hindiDefinition ? `<div style="margin-top:2px;font-weight:600;">${esc(floatingState.result.hindiDefinition)}</div>` : ''}
+                ${floatingState.result.englishMeaning ? `<div class="small-note" style="margin-top:2px;">${esc(floatingState.result.englishMeaning)}</div>` : ''}
+              </div>
+            ` : ''}
             ${hindiList.length > 0 ? `
               <div class="fdict-hindi-list">
                 ${hindiList.map((m, i) => `
@@ -948,8 +957,8 @@
 
     panelEl.querySelector('#fdict-speak-btn')?.addEventListener('click', () => {
       if (!floatingState.result) return;
-      const hiText = buildHindiMeaningsList(floatingState.result).slice(0, 2).join(', ');
-      global.ARSpeech?.speakBilingual(floatingState.result.word, hiText || floatingState.result.hindiMeaning || '');
+      global.ARSpeech?.primeForGesture?.();
+      speakDictionaryAuto(floatingState.result);
     });
 
     panelEl.querySelector('#fdict-speak-ex-btn')?.addEventListener('click', () => {
