@@ -32,6 +32,37 @@
     const esc = global.ARAnalytics.escapeHtml;
     const ico = (name, size = 17) => (global.ARApp?.ico ? global.ARApp.ico(name, size) : '');
 
+    // Build 28-day Study Consistency Heatmap
+    const logByDate = new Map((studyLogs || []).map((l) => [l.dateKey, l]));
+    const qGoal = Number(settings.dailyQuestionGoal || 20);
+    const heatmapDays = [];
+    const nowDate = new Date();
+    for (let i = 27; i >= 0; i -= 1) {
+      const d = new Date(nowDate.getTime() - i * 86400000);
+      const dk = global.ARStorage.todayKey(d);
+      const log = logByDate.get(dk);
+      const qs = Number(log?.questionsPracticed ?? log?.questionsAttempted ?? 0);
+      const mins = Math.round(Number(log?.seconds ?? log?.studySeconds ?? 0) / 60);
+      const level = qs >= qGoal ? 'is-goal' : ((qs > 0 || mins >= 10) ? 'is-active' : 'is-empty');
+      heatmapDays.push({
+        dateKey: dk,
+        shortLabel: d.toLocaleDateString([], { month: 'short', day: 'numeric' }),
+        qs,
+        mins,
+        level
+      });
+    }
+    const activeHeatmapCount = heatmapDays.filter((h) => h.level !== 'is-empty').length;
+    const goalMetHeatmapCount = heatmapDays.filter((h) => h.level === 'is-goal').length;
+
+    const milestones = [
+      { title: '7-Day Streak', earned: summary.streak >= 7, hint: `${Math.min(7, summary.streak)}/7 days` },
+      { title: '25 Chapters Done', earned: summary.chaptersCompleted >= 25, hint: `${Math.min(25, summary.chaptersCompleted)}/25 ch` },
+      { title: '50 Chapters Master', earned: summary.chaptersCompleted >= 50, hint: `${Math.min(50, summary.chaptersCompleted)}/50 ch` },
+      { title: '500 Qs Solved', earned: summary.totalQuestionsPracticed >= 500, hint: `${Math.min(500, summary.totalQuestionsPracticed)}/500 Qs` },
+      { title: '85%+ Accuracy Club', earned: summary.totalQuestionsPracticed >= 50 && summary.averageAccuracy >= 85, hint: `${summary.averageAccuracy}% acc` }
+    ];
+
     container.innerHTML = `
       <div class="par-app-hero" style="margin-bottom:16px;">
         <div class="par-hero-left">
@@ -119,6 +150,38 @@
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:16px;">
+        <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+          <div class="row-wrap" style="gap:10px;align-items:center;">
+            <span class="stu-action-ico is-green">${ico('calendar', 19)}</span>
+            <div>
+              <h2 class="section-heading" style="margin:0;">28-Day Study Consistency Heatmap</h2>
+              <p class="small-note" style="margin:2px 0 0;" id="prof-heatmap-detail">
+                Active ${activeHeatmapCount}/28 days &bull; Goal hit ${goalMetHeatmapCount} days (Tap any day)
+              </p>
+            </div>
+          </div>
+          <div class="row-wrap" style="gap:6px;font-size:0.72rem;">
+            <span class="badge badge-success">Goal Met</span>
+            <span class="badge badge-sky">Studied</span>
+          </div>
+        </div>
+        <div class="stu-heatmap-grid">
+          ${heatmapDays.map((h) => `
+            <button type="button" class="stu-heat-cell ${h.level}" data-heat-info="${esc(`${h.shortLabel}: ${h.qs} Qs • ${h.mins} min`)}" title="${esc(`${h.shortLabel}: ${h.qs} Qs`)}">
+              <span>${esc(h.shortLabel.split(' ')[1] || h.dateKey.slice(-2))}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="row-wrap" style="gap:6px;margin-top:12px;">
+          ${milestones.map((m) => `
+            <span class="badge ${m.earned ? 'badge-success' : 'badge-neutral'}">
+              ${m.earned ? '✓ ' : ''}${esc(m.title)} (${esc(m.hint)})
+            </span>
+          `).join('')}
+        </div>
+      </div>
+
       <div class="card card-sky" style="margin-bottom:16px;" id="prof-alerts-card">
         <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
           <div class="row-wrap" style="gap:10px;align-items:center;">
@@ -196,6 +259,13 @@
 
     container.querySelector('#prof-hard-refresh-btn')?.addEventListener('click', () => {
       global.ARApp.hardRefreshApp?.();
+    });
+    container.querySelectorAll('[data-heat-info]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const info = cell.getAttribute('data-heat-info');
+        const detailEl = container.querySelector('#prof-heatmap-detail');
+        if (detailEl && info) detailEl.textContent = info;
+      });
     });
 
     (async () => {

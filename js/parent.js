@@ -331,6 +331,7 @@
       studentSettings: null,
       disciplineLog: { todayWakeup: null, recentWakeups: [], heartbeat: null, pushLog: {} },
       assignedTests: [],
+      studentDoubts: [],
       recentAiLogs: [],
       geminiKeys: [],
       envGeminiKeyConfigured: false
@@ -636,9 +637,41 @@
       const weakTodayIds = report.chapterRows
         .filter((c) => c.chapterId && (c.correct + c.wrong) > 0 && Math.round((c.correct / (c.correct + c.wrong)) * 100) < 75 && !tmSet.has(c.chapterId))
         .map((c) => c.chapterId);
+      const allDoubts = Array.isArray(serverMeta.studentDoubts) ? serverMeta.studentDoubts : [];
+      const pendingDoubts = allDoubts.filter((d) => !d.resolvedAt);
 
       panel.innerHTML = `
         <div class="stack" style="gap:14px;">
+          ${pendingDoubts.length > 0 ? `
+            <div class="card" style="border-radius:18px;border-left:4px solid #ef4444;background:var(--danger-bg);">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+                <div>
+                  <span class="badge badge-danger">${pendingDoubts.length} Doubt(s) Sent by Ali</span>
+                  <h2 class="section-heading" style="margin:4px 0 0;">Ali&rsquo;s Live Doubt Queue (Shaam ko Samjhayein)</h2>
+                </div>
+              </div>
+              <div class="par-item-grid">
+                ${pendingDoubts.slice(0, 8).map((d) => `
+                  <div class="par-item-card">
+                    <div class="par-item-head">
+                      <div>
+                        <span class="badge badge-sky">${esc(d.subjectName || 'Subject')}</span>
+                        <strong style="color:var(--navy-900);display:block;margin-top:4px;">${esc(d.chapterTitle || d.chapterId || 'Chapter')}</strong>
+                      </div>
+                      <span class="small-note">${new Date(d.createdAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
+                    </div>
+                    ${d.questionText ? `<div class="small-note" style="font-weight:700;color:var(--navy-900);">${esc(d.questionText)}</div>` : ''}
+                    ${d.note ? `<div class="small-note">Note: ${esc(d.note)}</div>` : ''}
+                    <div class="row-wrap" style="gap:6px;margin-top:4px;">
+                      <button type="button" class="btn btn-primary btn-sm" data-resolve-doubt="${esc(d.doubtId)}" ${!navigator.onLine ? 'disabled' : ''}>✓ Mark Explained</button>
+                      ${d.chapterId ? `<button type="button" class="btn btn-secondary btn-sm" data-pin-priority="${esc(d.chapterId)}" ${!navigator.onLine ? 'disabled' : ''}>Pin Priority</button>` : ''}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
           <div class="card card-sky" style="border-radius:18px;">
             <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
               <div>
@@ -817,7 +850,18 @@
 
           <div class="grid-2">
             <div class="card" style="border-radius:18px;">
-              <h2 class="section-heading">7-Day Study Activity</h2>
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+                <h2 class="section-heading" style="margin:0;">7-Day Study &amp; Weekly Card</h2>
+                <div class="row-wrap" style="gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm" id="par-weekly-wa-btn">WhatsApp Weekly</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="par-weekly-print-btn">${ico('printer', 14)} Report Card</button>
+                </div>
+              </div>
+              <div class="par-item-metrics" style="margin-bottom:10px;">
+                <span class="par-metric-chip">7d Qs: ${weeklyQuestions}</span>
+                <span class="par-metric-chip">7d Time: ${global.ARTimer.formatHumanDuration(weeklySeconds)}</span>
+                <span class="par-metric-chip is-right">Overall Acc: ${summary.averageAccuracy}%</span>
+              </div>
               <div class="stack" style="gap:6px;">
                 ${[...last7].reverse().map((d) => `
                   <div class="par-item-card" style="padding:10px 12px;">
@@ -1006,6 +1050,89 @@
             queued ? `Removed "${chTitle}" from tomorrow.` : `Assigned "${chTitle}" for tomorrow!`
           );
         });
+      });
+
+      panel.querySelectorAll('[data-resolve-doubt]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const doubtId = btn.getAttribute('data-resolve-doubt');
+          if (!doubtId) return;
+          btn.disabled = true;
+          try {
+            await global.ARApi.parentAction('resolve_doubt', { doubtId, resolved: true });
+            serverMeta.studentDoubts = (serverMeta.studentDoubts || []).map((d) => (d.doubtId === doubtId ? { ...d, resolvedAt: Date.now() } : d));
+            global.ARApp.showToast('Doubt marked explained ✓', 'success');
+            renderOverviewTab(panel);
+          } catch (err) {
+            btn.disabled = false;
+            global.ARApp.showToast(err.message || 'Could not update doubt.', 'warning');
+          }
+        });
+      });
+
+      panel.querySelectorAll('[data-pin-priority]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const chId = btn.getAttribute('data-pin-priority');
+          if (!chId) return;
+          btn.disabled = true;
+          try {
+            const res = await global.ARApi.parentAction('pin_priority_chapter', { chapterId: chId });
+            if (res?.settings) {
+              effectiveSettings.priorityChapterId = chId;
+              await global.ARStorage.saveSettings(res.settings);
+            }
+            global.ARApp.showToast(`Pinned "${chapterMap.get(chId)?.title || chId}" as Priority Chapter!`, 'success');
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not pin chapter.', 'warning');
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      const buildWeeklyReportText = () => {
+        const subLines = summary.subjectStats
+          .filter((s) => s.attempted > 0 || s.completedChapters > 0)
+          .slice(0, 10)
+          .map((s) => `• ${s.shortName || s.name}: ${s.completedChapters}/${s.totalChapters} ch, Acc ${s.accuracy !== null ? s.accuracy + '%' : '—'}`)
+          .join('\n');
+        return [
+          `*ALI RAJA — Weekly JMI Progress Report Card*`,
+          `7-Day Total: ${weeklyQuestions} Qs • ${global.ARTimer.formatHumanDuration(weeklySeconds)}`,
+          `Syllabus: ${summary.chaptersCompleted}/${summary.totalChapters} (${summary.overallPrepPct}%) | Overall Acc: ${summary.averageAccuracy}%`,
+          `Pending Mistakes: ${pendingMistakeCount} | Wake-ups logged (7d): ${(disc.recentWakeups || []).length}`,
+          '',
+          subLines || 'No chapter scores yet.'
+        ].join('\n');
+      };
+
+      panel.querySelector('#par-weekly-wa-btn')?.addEventListener('click', async () => {
+        const txt = buildWeeklyReportText();
+        try {
+          await navigator.clipboard.writeText(txt);
+          global.ARApp.showToast('Weekly Report Card WhatsApp text copied!', 'success');
+        } catch (_e) {
+          global.ARApp.openCustomDialog('Weekly WhatsApp Report', `<textarea class="textarea" rows="8" readonly>${esc(txt)}</textarea>`, [{ label: 'Close', className: 'btn btn-secondary', close: true }]);
+        }
+      });
+
+      panel.querySelector('#par-weekly-print-btn')?.addEventListener('click', () => {
+        const txt = buildWeeklyReportText();
+        global.ARApp.openCustomDialog(
+          'Weekly JMI Progress Report Card',
+          `<div class="stack" style="gap:10px;">
+            <div class="par-item-metrics">
+              <span class="par-metric-chip">7d Qs: ${weeklyQuestions}</span>
+              <span class="par-metric-chip">Time: ${global.ARTimer.formatHumanDuration(weeklySeconds)}</span>
+              <span class="par-metric-chip is-right">Acc: ${summary.averageAccuracy}%</span>
+            </div>
+            <pre style="white-space:pre-wrap;font-family:inherit;font-size:0.86rem;margin:0;background:var(--bg-subtle);padding:12px;border-radius:12px;">${esc(txt)}</pre>
+          </div>`,
+          [
+            { label: 'Print Report', className: 'btn btn-primary', id: 'par-dlg-print' },
+            { label: 'Close', className: 'btn btn-secondary', close: true }
+          ]
+        );
+        document.getElementById('par-dlg-print')?.addEventListener('click', () => global.print());
       });
 
       panel.querySelectorAll('[data-rem-tm]').forEach((btn) => {
@@ -2510,10 +2637,28 @@
                   <input id="pt-examdate" type="date" class="input" value="${esc(effectiveSettings.targetExamDate || '2027-05-15')}">
                 </div>
                 <div class="form-field form-field-full">
+                  <label class="form-label" for="pt-priority-ch">Priority Pin Chapter (&ldquo;Complete First&rdquo; Banner on Ali&rsquo;s Home)</label>
+                  <select id="pt-priority-ch" class="select">
+                    <option value="">None (Normal Order)</option>
+                    ${allChapterEntries.map((c) => `
+                      <option value="${esc(c.id)}" ${effectiveSettings.priorityChapterId === c.id ? 'selected' : ''}>${esc(c.subjectName)}: ${esc(c.title)}</option>
+                    `).join('')}
+                  </select>
+                </div>
+                <div class="form-field form-field-full">
                   <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:700;padding:10px 12px;background:var(--sky-50);border-radius:12px;">
                     <input type="checkbox" id="pt-strict-order" ${effectiveSettings.strictStudyOrder ? 'checked' : ''}>
                     Strict Study Rule: Pehle Video ya AI Notes complete hon, tabhi Chapter/Daily Test start hoga
                   </label>
+                </div>
+                <div class="form-field form-field-full">
+                  <div class="row-wrap" style="gap:8px;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--warning-bg);border-radius:12px;">
+                    <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:700;">
+                      <input type="checkbox" id="pt-mistakes-lock-on" ${effectiveSettings.mistakesLockEnabled ? 'checked' : ''}>
+                      Mistakes-First Lock: Jab pending mistakes limit se zyada hon, Full Mock lock rahe
+                    </label>
+                    <input id="pt-mistakes-lock-limit" type="number" min="1" max="50" class="input" style="max-width:78px;" value="${Number(effectiveSettings.mistakesLockLimit || 5)}" title="Max pending mistakes allowed before lock">
+                  </div>
                 </div>
                 <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
                   <div class="row-wrap" style="justify-content:space-between;align-items:center;">
@@ -2601,7 +2746,10 @@
             negativeMarking: Boolean(panel.querySelector('#pt-neg-on')?.checked),
             negativeMarkValue: Number(panel.querySelector('#pt-neg-val')?.value || 0.25),
             targetExamDate: panel.querySelector('#pt-examdate')?.value || '2027-05-15',
+            priorityChapterId: panel.querySelector('#pt-priority-ch')?.value || '',
             strictStudyOrder: Boolean(panel.querySelector('#pt-strict-order')?.checked),
+            mistakesLockEnabled: Boolean(panel.querySelector('#pt-mistakes-lock-on')?.checked),
+            mistakesLockLimit: Number(panel.querySelector('#pt-mistakes-lock-limit')?.value || 5),
             timetableConfig: {
               alertsEnabled: Boolean(panel.querySelector('#pt-alerts-on')?.checked),
               wakeupStart: panel.querySelector('#pt-tt-wake')?.value || '08:00',

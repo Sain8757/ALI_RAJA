@@ -4082,6 +4082,66 @@ html[data-theme="dark"] .par-assign-box {
   border-color: rgba(148, 163, 184, 0.24);
 }
 
+/* =========================================================
+   28-Day Study Consistency Heatmap (Profile)
+   ========================================================= */
+.stu-heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stu-heat-cell {
+  border: 1px solid var(--border-light);
+  border-radius: 9px;
+  min-height: 34px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.stu-heat-cell:hover {
+  transform: scale(1.04);
+}
+
+.stu-heat-cell.is-empty {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.stu-heat-cell.is-active {
+  background: #bae6fd;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+.stu-heat-cell.is-goal {
+  background: #22c55e;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .stu-heat-cell.is-empty {
+  background: #1b273d;
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .stu-heat-cell.is-active {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+html[data-theme="dark"] .stu-heat-cell.is-goal {
+  background: #16a34a;
+  border-color: #22c55e;
+  color: #ffffff;
+}
+
 .fdict-example-head {
   display: flex;
   align-items: center;

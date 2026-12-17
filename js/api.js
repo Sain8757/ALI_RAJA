@@ -91,6 +91,7 @@
     submitExam: (body) => request('/api/exams?action=submit', { method: 'POST', body }),
     getExamAttempt: (attemptId) => request(`/api/exams?attemptId=${encodeURIComponent(attemptId)}`),
     saveGeminiLock: (payload) => request('/api/data?resource=geminiLock', { method: 'POST', body: payload }),
+    sendStudentDoubt: (payload) => request('/api/data?resource=studentDoubt', { method: 'POST', body: payload }),
     syncEvents: (events) => request('/api/sync', { method: 'POST', body: { events } }),
     getParentOverview: () => request('/api/parent'),
     parentAction: (action, body) => request(`/api/parent?action=${encodeURIComponent(action)}`, { method: 'POST', body }),

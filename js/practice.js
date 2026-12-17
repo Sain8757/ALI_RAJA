@@ -364,7 +364,7 @@
     } else if (activeTab === 'test') {
       renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked);
     } else if (activeTab === 'revision') {
-      renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes);
+      renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes, aiNotesDoc, glossaryWords, section);
     } else if (activeTab === 'ncert') {
       renderNcertBookTab(panel, container, section, chapter);
     } else {
@@ -1241,8 +1241,61 @@
     });
   }
 
-  function openChapterFlashcardsModal(chapter, content, glossaryWords) {
+  function openFlashcardsDeck(title, cards) {
     const esc = global.ARAnalytics.escapeHtml;
+    if (!Array.isArray(cards) || cards.length === 0) {
+      global.ARApp.showToast('Generate AI Notes, Vocabulary, ya kuch Mistakes hone par Flashcards banenge!', 'warning');
+      return;
+    }
+
+    let idx = 0;
+    let flipped = false;
+
+    function drawCard(bodyEl) {
+      const card = cards[idx];
+      const speechReady = global.ARSpeech && global.ARSpeech.isSupported();
+      bodyEl.innerHTML = `
+        <div class="stack" style="gap:12px;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+            <span class="badge badge-sky">${esc(card.tag)}</span>
+            <div class="row-wrap" style="gap:6px;align-items:center;">
+              ${speechReady ? `<button type="button" class="btn btn-secondary btn-sm" id="fc-speak-btn">&#128266; Listen</button>` : ''}
+              <span class="small-note">Card ${idx + 1} / ${cards.length}</span>
+            </div>
+          </div>
+          <button type="button" class="flashcard-surface ${flipped ? 'is-flipped' : ''}" id="fc-flip-surface">
+            <span class="small-note" style="text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">
+              ${flipped ? 'Answer / Explanation (Tap to flip)' : 'Prompt / Term (Tap to reveal)'}
+            </span>
+            <div class="flashcard-text">${esc(flipped ? card.back : card.front).replace(/\n/g, '<br>')}</div>
+          </button>
+          <div class="row-wrap" style="justify-content:space-between;">
+            <button type="button" class="btn btn-secondary btn-sm" id="fc-prev" ${idx === 0 ? 'disabled' : ''}>&larr; Prev</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="fc-flip-btn">${flipped ? 'Show Front' : 'Flip Card'}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="fc-next" ${idx >= cards.length - 1 ? 'disabled' : ''}>Next &rarr;</button>
+          </div>
+        </div>
+      `;
+      const toggle = () => { flipped = !flipped; drawCard(bodyEl); };
+      bodyEl.querySelector('#fc-flip-surface')?.addEventListener('click', toggle);
+      bodyEl.querySelector('#fc-flip-btn')?.addEventListener('click', toggle);
+      bodyEl.querySelector('#fc-speak-btn')?.addEventListener('click', () => {
+        global.ARSpeech?.primeForGesture?.();
+        const text = flipped ? card.back : `${card.front}. ${card.back}`;
+        const hasHindi = /[\u0900-\u097F]/.test(text);
+        global.ARSpeech?.speak(text, hasHindi ? 'hi-IN' : 'en-IN', 0.96, { voiceName: 'Aoede' });
+      });
+      bodyEl.querySelector('#fc-prev')?.addEventListener('click', () => { if (idx > 0) { idx--; flipped = false; drawCard(bodyEl); } });
+      bodyEl.querySelector('#fc-next')?.addEventListener('click', () => { if (idx < cards.length - 1) { idx++; flipped = false; drawCard(bodyEl); } });
+    }
+
+    const bodyEl = global.ARApp.openCustomDialog(title, '<div></div>', [
+      { label: 'Close', className: 'btn btn-secondary', close: true }
+    ]);
+    drawCard(bodyEl);
+  }
+
+  function openChapterFlashcardsModal(chapter, content, glossaryWords) {
     const cards = [];
     if (content) {
       for (const f of (content.formulas || [])) {
@@ -1265,47 +1318,7 @@
     for (const pt of (chapter.importantConcepts || []).slice(0, 6)) {
       if (cards.length < 18) cards.push({ tag: 'Concept', front: chapter.title, back: pt });
     }
-
-    if (cards.length === 0) {
-      global.ARApp.showToast('Generate AI Notes or Vocabulary first to build Flashcards!', 'warning');
-      return;
-    }
-
-    let idx = 0;
-    let flipped = false;
-
-    function drawCard(bodyEl) {
-      const card = cards[idx];
-      bodyEl.innerHTML = `
-        <div class="stack" style="gap:12px;">
-          <div class="row-wrap" style="justify-content:space-between;">
-            <span class="badge badge-sky">${esc(card.tag)}</span>
-            <span class="small-note">Card ${idx + 1} / ${cards.length}</span>
-          </div>
-          <button type="button" class="flashcard-surface ${flipped ? 'is-flipped' : ''}" id="fc-flip-surface">
-            <span class="small-note" style="text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">
-              ${flipped ? 'Answer / Explanation (Tap to flip)' : 'Prompt / Term (Tap to reveal)'}
-            </span>
-            <div class="flashcard-text">${esc(flipped ? card.back : card.front).replace(/\n/g, '<br>')}</div>
-          </button>
-          <div class="row-wrap" style="justify-content:space-between;">
-            <button type="button" class="btn btn-secondary btn-sm" id="fc-prev" ${idx === 0 ? 'disabled' : ''}>&larr; Prev</button>
-            <button type="button" class="btn btn-subtle btn-sm" id="fc-flip-btn">${flipped ? 'Show Front' : 'Flip Card'}</button>
-            <button type="button" class="btn btn-primary btn-sm" id="fc-next" ${idx >= cards.length - 1 ? 'disabled' : ''}>Next &rarr;</button>
-          </div>
-        </div>
-      `;
-      const toggle = () => { flipped = !flipped; drawCard(bodyEl); };
-      bodyEl.querySelector('#fc-flip-surface')?.addEventListener('click', toggle);
-      bodyEl.querySelector('#fc-flip-btn')?.addEventListener('click', toggle);
-      bodyEl.querySelector('#fc-prev')?.addEventListener('click', () => { if (idx > 0) { idx--; flipped = false; drawCard(bodyEl); } });
-      bodyEl.querySelector('#fc-next')?.addEventListener('click', () => { if (idx < cards.length - 1) { idx++; flipped = false; drawCard(bodyEl); } });
-    }
-
-    const bodyEl = global.ARApp.openCustomDialog(`Flashcards — ${chapter.title}`, '<div></div>', [
-      { label: 'Close', className: 'btn btn-secondary', close: true }
-    ]);
-    drawCard(bodyEl);
+    openFlashcardsDeck(`Flashcards — ${chapter.title}`, cards);
   }
 
   function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}, strictBlocked = false) {
@@ -1805,7 +1818,7 @@
     });
   }
 
-  function renderRevisionTab(panel, rootContainer, chapter, chStat, chState, chMistakes) {
+  function renderRevisionTab(panel, rootContainer, chapter, chStat, chState, chMistakes, aiNotesDoc = null, glossaryWords = [], section = null) {
     const esc = global.ARAnalytics.escapeHtml;
     const pendingMistakes = chMistakes.filter((m) => !m.revised);
     const revCount = Number(chState?.revisionCount || (chStat.revisionDone ? 1 : 0));
@@ -1826,9 +1839,13 @@
                 ${nextRev > 0 ? `<span class="small-note" style="${isDueNow ? 'color:var(--warning-text);font-weight:700;' : ''}">${isDueNow ? 'Due Today!' : `Next: ${new Date(nextRev).toLocaleDateString()}`}</span>` : ''}
               </div>
             </div>
-            <button type="button" class="btn ${chStat.revisionDone ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-rev">
-              ${chStat.revisionDone ? '✓ Revision Complete' : 'Mark Revision Complete'}
-            </button>
+            <div class="row-wrap" style="gap:8px;">
+              <button type="button" class="btn btn-sky btn-sm" id="cp-rev-flashcards">Voice Flashcards</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="cp-rev-doubt" ${!navigator.onLine ? 'disabled' : ''}>Ask Parent Doubt</button>
+              <button type="button" class="btn ${chStat.revisionDone ? 'btn-success' : 'btn-primary'} btn-sm" id="cp-toggle-rev">
+                ${chStat.revisionDone ? '✓ Revision Complete' : 'Mark Revision Complete'}
+              </button>
+            </div>
           </div>
           <div class="grid-3" style="gap:10px;">
             <div class="stat-tile"><div class="stat-label">2. AI Notes</div><div class="stat-val">${chStat.aiNotesDone ? '✓' : '—'}</div></div>
@@ -1914,6 +1931,42 @@
     });
 
     panel.querySelector('#cp-open-mistakes').addEventListener('click', () => global.ARApp.navigate('mistakes'));
+    panel.querySelector('#cp-rev-flashcards')?.addEventListener('click', () => {
+      openChapterFlashcardsModal(chapter, aiNotesDoc?.content || null, glossaryWords);
+    });
+    panel.querySelector('#cp-rev-doubt')?.addEventListener('click', () => {
+      const dlg = global.ARApp.openCustomDialog(
+        `Ask Parent Doubt — ${chapter.title}`,
+        `
+          <form id="cp-doubt-form" class="stack" style="gap:10px;">
+            <label class="form-label" for="cp-doubt-note">Kaunse topic ya sawal me dikkat aa rahi hai?</label>
+            <textarea id="cp-doubt-note" class="textarea" rows="3" maxlength="280" placeholder="e.g. Is chapter ke Exercise 2 aur Linear Equations wala step samajhna hai..." required></textarea>
+            <button type="submit" class="btn btn-primary" id="cp-doubt-send-btn">Send Doubt to Parent</button>
+          </form>
+        `,
+        [{ label: 'Cancel', className: 'btn btn-secondary', close: true }]
+      );
+      dlg.querySelector('#cp-doubt-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const note = dlg.querySelector('#cp-doubt-note')?.value.trim() || '';
+        if (!note) return;
+        const btn = dlg.querySelector('#cp-doubt-send-btn');
+        if (btn) btn.disabled = true;
+        try {
+          await global.ARApi.sendStudentDoubt({
+            chapterId: chapter.id,
+            chapterTitle: chapter.title,
+            subjectName: section?.shortName || section?.name || chapter.subjectId,
+            note
+          });
+          global.ARApp.closeDialog();
+          global.ARApp.showToast('Doubt Parent Dashboard par bhej diya gaya hai!', 'success');
+        } catch (err) {
+          if (btn) btn.disabled = false;
+          global.ARApp.showToast(err.message || 'Could not send doubt.', 'warning');
+        }
+      });
+    });
   }
 
   async function renderPracticeHub(container) {
@@ -2007,6 +2060,15 @@
           </div>
           <div class="action-card-meta"><span>${navigator.onLine ? 'Online Ready' : 'Requires Internet'}</span><span>Ask &rarr;</span></div>
         </button>
+
+        <button type="button" class="action-card" id="ph-flashcards">
+          <div>
+            <span class="badge badge-success">5-Min Voice Revision</span>
+            <h2 class="action-card-title" style="margin-top:10px;">Quick Flashcards Deck</h2>
+            <p class="action-card-desc">Swipeable voice cards from your pending mistakes, starred Qs &amp; vocab.</p>
+          </div>
+          <div class="action-card-meta"><span>Hindi + English Voice</span><span>Flip &rarr;</span></div>
+        </button>
       </div>
 
       <div class="card">
@@ -2034,6 +2096,33 @@
       startChapterPractice(container, 'custom', 'All', starredQuestions, 'Starred Important Questions');
     });
     container.querySelector('#ph-buddy').addEventListener('click', () => global.ARStudyBuddy.openStudyBuddy({}));
+    container.querySelector('#ph-flashcards')?.addEventListener('click', () => {
+      const cards = [];
+      mistakes.filter((m) => !m.revised).slice(0, 8).forEach((m) => {
+        const ans = m.options?.[m.correctIndex] || '';
+        cards.push({
+          tag: 'Mistake Recall',
+          front: m.question,
+          back: `${ans}${m.explanation ? `\n${m.explanation}` : ''}`
+        });
+      });
+      vocab.slice(0, 10).forEach((w) => {
+        cards.push({
+          tag: 'Vocab Recall',
+          front: w.word,
+          back: `${w.hindiMeaning || ''}${w.englishMeaning ? ` — ${w.englishMeaning}` : ''}${w.hindiExample ? `\n${w.hindiExample}` : ''}`
+        });
+      });
+      starredQuestions.slice(0, 6).forEach((q) => {
+        const ans = q.options?.[q.correctIndex] || '';
+        cards.push({
+          tag: 'Starred Q',
+          front: q.question,
+          back: `${ans}${q.explanation ? `\n${q.explanation}` : ''}`
+        });
+      });
+      openFlashcardsDeck('5-Min Rapid Revision Flashcards', cards);
+    });
     container.querySelector('#ph-browse-chapters').addEventListener('click', () => renderSubjectsAndChapters(container, { mode: 'practice' }));
   }
 

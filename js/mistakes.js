@@ -171,6 +171,7 @@
                 <span class="small-note">Reassessed passes: <strong>${m.revisedSuccessCount || 0}</strong></span>
                 <div class="row-wrap" style="gap:6px;">
                   <button type="button" class="btn btn-subtle btn-sm" data-open-ch="${esc(m.chapter)}">Chapter</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-send-doubt="${esc(m.questionId)}" ${!navigator.onLine ? 'disabled' : ''}>Ask Parent</button>
                   <button type="button" class="btn btn-sky btn-sm" data-ai-remedy="${esc(m.questionId)}" ${!navigator.onLine ? 'disabled' : ''}>
                     ${navigator.onLine ? 'AI Explain &amp; 10 Fresh Qs' : 'Offline (AI Needs Internet)'}
                   </button>
@@ -219,6 +220,32 @@
 
     container.querySelectorAll('[data-open-ch]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-open-ch'), tab: 'notes' }));
+    });
+
+    container.querySelectorAll('[data-send-doubt]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const qid = btn.getAttribute('data-send-doubt');
+        const target = mistakes.find((m) => m.questionId === qid);
+        if (!target) return;
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+        try {
+          await global.ARApi.sendStudentDoubt({
+            chapterId: target.chapter,
+            chapterTitle: chMap[target.chapter] || target.chapter,
+            subjectName: subMap[target.subject] || target.subject,
+            questionId: qid,
+            questionText: target.question,
+            note: `Mistake (${target.topic || 'Concept'}) samajhna hai`
+          });
+          btn.textContent = 'Doubt Sent ✓';
+          global.ARApp.showToast('Doubt Parent Portal par bhej diya gaya hai!', 'success');
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = 'Ask Parent';
+          global.ARApp.showToast(err.message || 'Could not send doubt.', 'warning');
+        }
+      });
     });
 
     container.querySelectorAll('[data-toggle-revised]').forEach((btn) => {

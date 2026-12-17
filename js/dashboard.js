@@ -68,6 +68,8 @@
     const assignedChapters = (Array.isArray(studyPlan?.targetChapterIds) ? studyPlan.targetChapterIds : [])
       .map((id) => chapterLookup.get(id))
       .filter(Boolean);
+    const priorityCh = settings.priorityChapterId ? chapterLookup.get(settings.priorityChapterId) : null;
+    const priorityChStat = priorityCh ? (summary.chapterStats[priorityCh.id] || {}) : null;
     const scheduleSummary = global.ARSchedule?.getLiveScheduleSummary ? global.ARSchedule.getLiveScheduleSummary() : null;
     const dailyMission = global.ARSchedule?.getDailyFourChapterMission
       ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats)
@@ -184,6 +186,22 @@
           <span class="snap-sub">Saved words</span>
         </button>
       </section>
+
+      ${priorityCh && !priorityChStat?.isCompleted ? `
+        <section class="card" style="margin-bottom:18px;border-left:4px solid #f59e0b;background:var(--warning-bg);">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;">
+            <div class="row-wrap" style="gap:10px;align-items:center;flex:1 1 220px;min-width:0;">
+              <span class="stu-action-ico is-amber">${ico('target', 20)}</span>
+              <div style="flex:1;min-width:0;">
+                <span class="badge badge-warning">PINNED BY PARENT &bull; COMPLETE FIRST</span>
+                <h2 class="section-heading" style="margin:4px 0 0;">${esc(priorityCh.title)}</h2>
+                <div class="small-note">${esc(priorityCh.subjectName)} &bull; ${priorityChStat?.sectionsCompletedCount || 0}/5 sections completed</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="dash-open-priority">${ico('play', 14)} Open Priority Chapter &rarr;</button>
+          </div>
+        </section>
+      ` : ''}
 
       ${dailyMission ? `
         <section class="card card-sky" style="margin-bottom:18px;" id="dash-daily-mission-card">
@@ -572,6 +590,9 @@
 
     container.querySelector('#dash-continue-btn')?.addEventListener('click', () => {
       if (continueCh) global.ARApp.navigate('chapter', { chapterId: continueCh.id, tab: 'video' });
+    });
+    container.querySelector('#dash-open-priority')?.addEventListener('click', () => {
+      if (priorityCh) global.ARApp.navigate('chapter', { chapterId: priorityCh.id, tab: 'notes' });
     });
 
     container.querySelector('#dash-buddy-btn')?.addEventListener('click', () => {

@@ -673,13 +673,17 @@
 
   async function renderExamView(container, options = {}) {
     stopExamTimer();
-    const [settings, subjects, questions, savedExam, mockHistory] = await Promise.all([
+    const [settings, subjects, questions, savedExam, mockHistory, mistakes] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
       global.ARStorage.getActiveExam(),
-      global.ARStorage.getAllMockResults()
+      global.ARStorage.getAllMockResults(),
+      global.ARStorage.getAllMistakes()
     ]);
+    const pendingMistakesCount = (mistakes || []).filter((m) => !m.revised).length;
+    const mistakesLockLimit = Number(settings.mistakesLockLimit || 5);
+    const mistakesLocked = Boolean(settings.mistakesLockEnabled && pendingMistakesCount >= mistakesLockLimit);
 
     sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
 
@@ -728,6 +732,16 @@
 
       ${resumeBanner}
 
+      ${mistakesLocked ? `
+        <div class="notice-banner is-warning" style="margin-bottom:18px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <strong>Pending Mistakes Lock Active (Parent Rule)</strong><br>
+            <span class="small-note">Abhi ${pendingMistakesCount} pending mistakes hain (limit: ${mistakesLockLimit}). Naya Full Mock start karne se pehle Mistake Notebook revise karein.</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="exam-go-mistakes">Review Mistakes &rarr;</button>
+        </div>
+      ` : ''}
+
       <div class="grid-2" style="align-items:start;">
         <div class="card">
           <h2 class="section-heading">Mock Examination Configuration</h2>
@@ -754,8 +768,8 @@
             </div>
           </div>
 
-          <button type="button" class="btn btn-primary btn-lg" style="width:100%;" id="exam-start-btn" ${effectiveTotal === 0 ? 'disabled' : ''}>
-            Download &amp; Start Mock Exam (${effectiveTotal} Qs)
+          <button type="button" class="btn btn-primary btn-lg" style="width:100%;" id="exam-start-btn" ${(effectiveTotal === 0 || mistakesLocked) ? 'disabled' : ''}>
+            ${mistakesLocked ? `Locked — Revise Mistakes First (${pendingMistakesCount}/${mistakesLockLimit})` : `Download &amp; Start Mock Exam (${effectiveTotal} Qs)`}
           </button>
         </div>
 
@@ -802,6 +816,7 @@
       </div>
     `;
 
+    container.querySelector('#exam-go-mistakes')?.addEventListener('click', () => global.ARApp.navigate('mistakes'));
     container.querySelectorAll('[data-mh-rep]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('results', { reportId: btn.getAttribute('data-mh-rep') }));
     });

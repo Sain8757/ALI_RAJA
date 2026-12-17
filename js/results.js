@@ -244,6 +244,29 @@
       `;
     }).join('');
 
+    // Negative Marking & Guessing Analyzer (Post-Test Coach)
+    const negVal = Number(report.negativeMarkValue || settings.negativeMarkValue || 0.25);
+    const marksPerQ = Number(report.marksPerQuestion || settings.marksPerQuestion || 1);
+    const positiveMarks = Math.round((Number(report.correctCount || 0) * marksPerQ) * 100) / 100;
+    const actualNegDeduction = report.negativeMarking
+      ? Math.round((Number(report.incorrectCount || 0) * negVal) * 100) / 100
+      : 0;
+    const jmiSimDeduction = Math.round((Number(report.incorrectCount || 0) * 0.25) * 100) / 100;
+    const fastWrongGuesses = (report.items || []).filter((it) => it.selectedIndex !== null && !it.isCorrect && Number(it.timeSpentSec || 0) > 0 && Number(it.timeSpentSec || 0) < 15).length;
+
+    const wrongTopicLoss = new Map();
+    (report.items || []).forEach((it) => {
+      if (it.selectedIndex !== null && !it.isCorrect) {
+        const chId = it.chapter || it.questionSnapshot?.chapter || '';
+        const topic = it.topic || it.questionSnapshot?.topic || 'Core Concept';
+        const key = `${chId}::${topic}`;
+        const cur = wrongTopicLoss.get(key) || { chapterId: chId, topic, missed: 0 };
+        cur.missed += 1;
+        wrongTopicLoss.set(key, cur);
+      }
+    });
+    const topGainTopics = [...wrongTopicLoss.values()].sort((a, b) => b.missed - a.missed).slice(0, 3);
+
     function renderReviewItems(filter) {
       const filtered = (report.items || []).filter((it) => {
         if (filter === 'wrong') return it.selectedIndex !== null && !it.isCorrect;
@@ -322,6 +345,42 @@
         </div>
       </section>
 
+      <div class="card card-sky" style="margin-bottom:20px;">
+        <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+          <h2 class="section-heading" style="margin:0;">Post-Test Coach: Negative Marking &amp; Quick-Gain</h2>
+          <span class="badge ${fastWrongGuesses > 3 ? 'badge-warning' : 'badge-sky'}">
+            ${fastWrongGuesses} Fast Guesses (&lt;15s)
+          </span>
+        </div>
+        <div class="grid-3" style="gap:10px;margin-bottom:12px;">
+          <div class="stat-tile">
+            <div class="stat-label">Positive Earned</div>
+            <div class="stat-val" style="color:var(--success-text);">+${positiveMarks}</div>
+            <div class="stat-hint">${report.correctCount} correct Qs</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">${report.negativeMarking ? 'Negative Penalty' : 'JMI -0.25 Simulation'}</div>
+            <div class="stat-val" style="color:var(--danger-text);">-${report.negativeMarking ? actualNegDeduction : jmiSimDeduction}</div>
+            <div class="stat-hint">${report.incorrectCount} wrong answers</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Potential Score Boost</div>
+            <div class="stat-val">+${Math.round(Number(report.incorrectCount || 0) * marksPerQ)}</div>
+            <div class="stat-hint">Marks recoverable by fixing mistakes</div>
+          </div>
+        </div>
+        ${topGainTopics.length > 0 ? `
+          <div class="small-note" style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">Top Topics to Fix First:</div>
+          <div class="row-wrap" style="gap:8px;">
+            ${topGainTopics.map((t) => `
+              <button type="button" class="btn btn-secondary btn-sm" ${t.chapterId ? `data-coach-ch="${esc(t.chapterId)}"` : ''}>
+                ${esc(t.topic)} (-${t.missed} Qs) &rarr;
+              </button>
+            `).join('')}
+          </div>
+        ` : '<div class="small-note">Zero wrong answers — solid precision!</div>'}
+      </div>
+
       <div class="grid-2" style="margin-bottom:20px;">
         <div class="card">
           <h2 class="section-heading">Subject-wise Analysis</h2>
@@ -368,6 +427,9 @@
 
     container.querySelector('#rep-all-perf').addEventListener('click', () => global.ARApp.navigate('performance'));
     container.querySelector('#rep-mistakes-btn').addEventListener('click', () => global.ARApp.navigate('mistakes'));
+    container.querySelectorAll('[data-coach-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-coach-ch'), tab: 'revision' }));
+    });
     container.querySelector('#rep-retake-btn')?.addEventListener('click', async () => {
       const btn = container.querySelector('#rep-retake-btn');
       btn.disabled = true;

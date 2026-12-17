@@ -380,5 +380,48 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, lock: nextLock });
   }
 
+  if (resource === 'studentDoubt') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only student can send doubts.', 'FORBIDDEN');
+    }
+    const chapterId = String(body.chapterId || '').trim().slice(0, 80);
+    const chapterTitle = String(body.chapterTitle || '').trim().slice(0, 120);
+    const subjectName = String(body.subjectName || '').trim().slice(0, 80);
+    const questionId = String(body.questionId || '').trim().slice(0, 100);
+    const questionText = String(body.questionText || '').trim().slice(0, 260);
+    const note = String(body.note || '').trim().slice(0, 300);
+    if (!chapterId && !questionText && !note) {
+      return sendError(res, 400, 'Doubt detail or question is required.', 'BAD_REQUEST');
+    }
+    const createdAt = Date.now();
+    const doubtId = `dbt_${createdAt}_${Math.random().toString(36).slice(2, 7)}`;
+    const value = {
+      doubtId,
+      chapterId,
+      chapterTitle,
+      subjectName,
+      questionId,
+      questionText,
+      note,
+      createdAt,
+      resolvedAt: null
+    };
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: `doubt:${doubtId}` },
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: `doubt:${doubtId}`,
+          recordType: 'student_doubt',
+          chapterId: chapterId || null,
+          value,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, doubt: value });
+  }
+
   return sendError(res, 400, 'Unknown POST resource.', 'BAD_RESOURCE');
 });

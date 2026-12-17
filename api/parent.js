@@ -30,7 +30,7 @@ module.exports = withAuth(async function handler(req, res) {
   if (req.method === 'GET') {
     const tKey = todayKey();
     const tmKey = tomorrowKey();
-    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, pushLogDoc, assignedTestDocs] = await Promise.all([
+    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, pushLogDoc, assignedTestDocs, doubtDocs] = await Promise.all([
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
@@ -47,12 +47,19 @@ module.exports = withAuth(async function handler(req, res) {
       db.collection('studentProgress').find({ userId: student.userId, recordType: 'wakeup_ack' }).sort({ updatedAt: -1 }).limit(7).toArray(),
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'studyHeartbeat' }),
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pushReminderLog:${tKey}` }),
-      db.collection('studentProgress').find({ userId: student.userId, recordType: 'parent_assigned_test' }).sort({ updatedAt: -1 }).limit(20).toArray()
+      db.collection('studentProgress').find({ userId: student.userId, recordType: 'parent_assigned_test' }).sort({ updatedAt: -1 }).limit(20).toArray(),
+      db.collection('studentProgress').find({ userId: student.userId, recordType: 'student_doubt' }).sort({ updatedAt: -1 }).limit(30).toArray()
     ]);
 
     const recentWakeups = recentWakeupsDocs.map((d) => d.value).filter(Boolean);
     const todayWakeup = recentWakeups.find((w) => w.dateKey === tKey) || null;
     const assignedTests = assignedTestDocs.map((d) => d.value).filter(Boolean).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const studentDoubts = doubtDocs.map((d) => d.value).filter(Boolean).sort((a, b) => {
+      const ar = a.resolvedAt ? 1 : 0;
+      const br = b.resolvedAt ? 1 : 0;
+      if (ar !== br) return ar - br;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
 
     return sendJson(res, 200, {
       ok: true,
@@ -75,6 +82,7 @@ module.exports = withAuth(async function handler(req, res) {
         pushLog: pushLogDoc?.value || {}
       },
       assignedTests,
+      studentDoubts,
       recentAiLogs: aiLogs,
       geminiKeys: buildPublicGeminiKeySummary(parentDoc?.geminiApiKeys || []),
       envGeminiKeyConfigured: Boolean(getOptionalEnv('GEMINI_API_KEY') || getOptionalEnv('GEMINI_API_KEYS'))
@@ -118,6 +126,9 @@ module.exports = withAuth(async function handler(req, res) {
       ...(typeof body.negativeMarking === 'boolean' ? { negativeMarking: body.negativeMarking } : {}),
       ...(body.negativeMarkValue !== undefined ? { negativeMarkValue: Math.max(0, Number(body.negativeMarkValue)) } : {}),
       ...(typeof body.strictStudyOrder === 'boolean' ? { strictStudyOrder: body.strictStudyOrder } : {}),
+      ...(typeof body.mistakesLockEnabled === 'boolean' ? { mistakesLockEnabled: body.mistakesLockEnabled } : {}),
+      ...(body.mistakesLockLimit !== undefined ? { mistakesLockLimit: Math.min(50, Math.max(1, Number(body.mistakesLockLimit) || 5)) } : {}),
+      ...(typeof body.priorityChapterId === 'string' ? { priorityChapterId: body.priorityChapterId.trim().slice(0, 80) } : {}),
       ...(nextTimetable ? { timetableConfig: nextTimetable } : {})
     };
 
@@ -285,6 +296,39 @@ module.exports = withAuth(async function handler(req, res) {
       recordKey: `assigned_test:${testId}`
     });
     return sendJson(res, 200, { ok: true, testId });
+  }
+
+  if (action === 'resolve_doubt') {
+    const doubtId = String(body.doubtId || '').trim();
+    if (!doubtId) return sendError(res, 400, 'doubtId is required.', 'BAD_REQUEST');
+    const resolved = body.resolved !== false;
+    const resolvedAt = resolved ? Date.now() : null;
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: `doubt:${doubtId}` },
+      { $set: { 'value.resolvedAt': resolvedAt, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, doubtId, resolvedAt });
+  }
+
+  if (action === 'pin_priority_chapter') {
+    const priorityChapterId = String(body.chapterId || '').trim().slice(0, 80);
+    const settingsDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' });
+    const prevSettings = (settingsDoc && settingsDoc.value) || {};
+    const nextSettings = { ...prevSettings, priorityChapterId };
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: 'settings' },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: 'settings',
+          recordType: 'settings',
+          value: nextSettings,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    return sendJson(res, 200, { ok: true, settings: nextSettings, priorityChapterId });
   }
 
   if (action === 'send_custom_push') {
