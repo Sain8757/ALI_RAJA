@@ -2368,7 +2368,10 @@
                 <input id="par-cp-body" type="text" class="input" maxlength="250" placeholder="e.g. Ali beta, Maths Chapter 2 revise karo!" required>
                 <button type="submit" class="btn btn-primary" id="par-cp-send" ${!navigator.onLine ? 'disabled' : ''}>Send Alert Now</button>
               </form>
-              <div id="par-push-feedback" class="small-note" style="margin-top:8px;"></div>
+              <div class="small-note" style="margin-top:8px;">
+                Note: iPad lock hone par Apple sirf written banner + notification chime dikhata hai; jaise hi Ali notification tap karega ya app kholega, message likha dikhega aur voice me bolega. (Lock screen par Siri voice ke liye iPad Settings &gt; Notifications &gt; Announce Notifications ON kar sakte hain.)
+              </div>
+              <div id="par-push-feedback" class="small-note" style="margin-top:6px;"></div>
             </div>
           ` : settingsSubView === 'keys' ? `
             <div class="card" style="border-radius:18px;">

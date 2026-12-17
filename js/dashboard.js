@@ -185,15 +185,64 @@
         </button>
       </section>
 
+      ${dailyMission ? `
+        <section class="card card-sky" style="margin-bottom:18px;" id="dash-daily-mission-card">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;">
+            <div class="row-wrap" style="gap:11px;align-items:center;flex:1 1 220px;min-width:0;">
+              <span class="stu-action-ico ${dailyMission.completedCount >= 4 ? 'is-green' : 'is-sky'}">${ico('target', 20)}</span>
+              <div style="flex:1;min-width:0;">
+                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">
+                  Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4
+                </span>
+                <h2 class="section-heading" style="margin:4px 0 0;">Har Roz 4 Chapters Complete Karo</h2>
+                <p class="small-note" style="margin:2px 0 0;">1 Maths + 1 Science + 1 SST + 1 English (5/5 Sections)</p>
+              </div>
+            </div>
+            <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}% Today</span>
+          </div>
+          <div class="progress-track" style="margin-bottom:12px;">
+            <div class="progress-fill" style="width:${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}%;"></div>
+          </div>
+          <div class="assigned-chapters-grid">
+            ${dailyMission.items.map((item) => {
+              const ch = item.chapter;
+              if (!ch) return '';
+              const sm = subjectMeta(item.key || ch.subjectId);
+              return `
+                <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
+                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;flex:1 1 0;min-width:0;">
+                    <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 17)}</span>
+                    <div style="text-align:left;flex:1;min-width:0;">
+                      <div class="small-note" style="font-weight:700;">
+                        ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})
+                      </div>
+                      <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
+                      <div class="small-note" style="margin-top:2px;">
+                        ${item.completed
+                          ? '✓ 5/5 complete'
+                          : `${item.sectionsCompletedCount}/5 done &bull; ${esc(item.nextTabLabel)}`}
+                      </div>
+                    </div>
+                  </div>
+                  <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
+                    ${item.completed ? 'Done ✓' : 'Open &rarr;'}
+                  </span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      ` : ''}
+
       ${jmiScoreboard ? `
-        <section class="card dash-jmi-card" style="margin-bottom:20px;" aria-label="JMI 2027 Countdown and Subject Target Scoreboard">
-          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
-            <div class="row-wrap" style="gap:11px;align-items:center;">
+        <section class="card dash-jmi-card" style="margin-bottom:18px;" aria-label="JMI 2027 Countdown and Subject Target Scoreboard">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+            <div class="row-wrap" style="gap:11px;align-items:center;flex:1 1 220px;min-width:0;">
               <span class="stu-action-ico is-indigo">${ico('trophy', 20)}</span>
-              <div>
+              <div style="flex:1;min-width:0;">
                 <span class="badge badge-navy">JMI Entrance 2027 Readiness</span>
                 <h2 class="section-heading" style="margin:4px 0 0;">
-                  ${jmiScoreboard.daysLeft} Days Left • Projected Score: ${jmiScoreboard.totalProjected}/100
+                  ${jmiScoreboard.daysLeft} Days Left &bull; Score: ${jmiScoreboard.totalProjected}/100
                 </h2>
               </div>
             </div>
@@ -205,33 +254,33 @@
           <div class="jmi-pillars-grid">
             ${jmiScoreboard.pillars.map((p) => `
               <div class="jmi-pillar-tile">
-                <div class="row-wrap" style="justify-content:space-between;margin-bottom:5px;">
-                  <strong style="color:var(--navy-900);font-size:0.9rem;">${esc(p.label)}</strong>
+                <div class="row-wrap" style="justify-content:space-between;margin-bottom:5px;gap:6px;">
+                  <strong style="color:var(--navy-900);font-size:0.86rem;">${esc(p.label)}</strong>
                   <span class="badge ${p.pct >= 75 ? 'badge-success' : (p.pct >= 45 ? 'badge-sky' : 'badge-warning')}">${p.projectedMarks}/${p.maxMarks}</span>
                 </div>
                 <div class="progress-track" style="height:7px;">
                   <div class="progress-fill" style="width:${p.pct}%;"></div>
                 </div>
-                <div class="small-note" style="margin-top:5px;">Done ${p.doneCh}/${p.totalCh} ch • Acc ${p.avgAcc}%</div>
+                <div class="small-note" style="margin-top:5px;">Done ${p.doneCh}/${p.totalCh} ch &bull; Acc ${p.avgAcc}%</div>
               </div>
             `).join('')}
           </div>
-          <div class="row-wrap" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light);justify-content:space-between;gap:10px;">
+          <div class="row-wrap" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-light);justify-content:space-between;gap:10px;">
             <span class="small-note">Boost speed &amp; quick revision before 70s/Q tests:</span>
             <div class="row-wrap" style="gap:8px;">
-              <button type="button" class="btn btn-secondary btn-sm" id="dash-vault-btn">${ico('bookmark', 14)} Formulas &amp; Dates Vault</button>
-              <button type="button" class="btn btn-primary btn-sm" id="dash-sprint-btn">${ico('zap', 14)} Speed Maths Sprint &rarr;</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-vault-btn">${ico('bookmark', 14)} Formulas Vault</button>
+              <button type="button" class="btn btn-primary btn-sm" id="dash-sprint-btn">${ico('zap', 14)} Speed Sprint &rarr;</button>
             </div>
           </div>
         </section>
       ` : ''}
 
       ${memoryQueue.length > 0 ? `
-        <section class="card dash-memory-card" style="margin-bottom:20px;" aria-label="Smart Memory Revision Queue">
+        <section class="card dash-memory-card" style="margin-bottom:18px;" aria-label="Smart Memory Revision Queue">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:10px;">
-            <div class="row-wrap" style="gap:10px;align-items:center;">
+            <div class="row-wrap" style="gap:10px;align-items:center;flex:1 1 220px;min-width:0;">
               <span class="stu-action-ico is-amber">${ico('repeat', 20)}</span>
-              <div>
+              <div style="flex:1;min-width:0;">
                 <span class="badge badge-warning">Spaced Repetition</span>
                 <h2 class="section-heading" style="margin:4px 0 0;">Revise Again Today (Don&rsquo;t Forget!)</h2>
               </div>
@@ -243,9 +292,9 @@
               const sm = subjectMeta(item.chapter.subjectId || item.subjectName);
               return `
                 <button type="button" class="assigned-ch-pill" data-rev-q-ch="${esc(item.chapter.id)}" data-rev-q-tab="${esc(item.tab)}">
-                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;min-width:0;">
+                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;flex:1 1 0;min-width:0;">
                     <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 16)}</span>
-                    <div style="text-align:left;min-width:0;">
+                    <div style="text-align:left;flex:1;min-width:0;">
                       <div class="small-note" style="font-weight:700;">${esc(item.subjectName)}</div>
                       <strong style="color:var(--navy-900);display:block;">${esc(item.chapter.title)}</strong>
                       <div style="margin-top:3px;"><span class="badge ${item.badgeCls}">${esc(item.reason)}</span></div>
@@ -259,61 +308,12 @@
         </section>
       ` : ''}
 
-      ${dailyMission ? `
-        <section class="card card-sky" style="margin-bottom:20px;" id="dash-daily-mission-card">
-          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;">
-            <div class="row-wrap" style="gap:11px;align-items:center;">
-              <span class="stu-action-ico ${dailyMission.completedCount >= 4 ? 'is-green' : 'is-sky'}">${ico('target', 20)}</span>
-              <div>
-                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">
-                  Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4 Done
-                </span>
-                <h2 class="section-heading" style="margin:4px 0 0;">Har Roz 4 Chapters Khatam Karo (5/5 Sections Each)</h2>
-                <p class="small-note" style="margin:2px 0 0;">1 Maths + 1 Science + 1 SST + 1 English</p>
-              </div>
-            </div>
-            <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}% Today</span>
-          </div>
-          <div class="progress-track" style="margin-bottom:14px;">
-            <div class="progress-fill" style="width:${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}%;"></div>
-          </div>
-          <div class="assigned-chapters-grid">
-            ${dailyMission.items.map((item) => {
-              const ch = item.chapter;
-              if (!ch) return '';
-              const sm = subjectMeta(item.key || ch.subjectId);
-              return `
-                <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
-                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;min-width:0;">
-                    <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 17)}</span>
-                    <div style="text-align:left;min-width:0;">
-                      <div class="small-note" style="font-weight:700;">
-                        ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})
-                      </div>
-                      <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
-                      <div class="small-note" style="margin-top:2px;">
-                        ${item.completed
-                          ? '✓ All 5/5 sections complete!'
-                          : `${item.sectionsCompletedCount}/5 done &bull; Next: ${esc(item.nextTabLabel)}`}
-                      </div>
-                    </div>
-                  </div>
-                  <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
-                    ${item.completed ? 'Done ✓' : `${esc(item.nextTabLabel)} &rarr;`}
-                  </span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        </section>
-      ` : ''}
-
       ${pendingParentTests.length > 0 ? `
         <section class="card" style="margin-bottom:20px;border-left:4px solid var(--navy-900);background:var(--sky-50);">
-          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <div class="row-wrap" style="gap:10px;align-items:center;">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:10px;">
+            <div class="row-wrap" style="gap:10px;align-items:center;flex:1 1 220px;min-width:0;">
               <span class="stu-action-ico is-amber">${ico('bell', 20)}</span>
-              <div>
+              <div style="flex:1;min-width:0;">
                 <span class="badge badge-warning">Special Test Assigned by Parent</span>
                 <h2 class="section-heading" style="margin:4px 0 0;">Parent Scheduled Tests (${pendingParentTests.length} Pending)</h2>
               </div>
@@ -338,10 +338,10 @@
 
       ${assignedChapters.length > 0 ? `
         <section class="card assigned-chapters-card" style="margin-bottom:20px;">
-          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <div class="row-wrap" style="gap:10px;align-items:center;">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:10px;">
+            <div class="row-wrap" style="gap:10px;align-items:center;flex:1 1 220px;min-width:0;">
               <span class="stu-action-ico is-teal">${ico('target', 20)}</span>
-              <div>
+              <div style="flex:1;min-width:0;">
                 <span class="badge badge-navy">Assigned by Parent Today</span>
                 <h2 class="section-heading" style="margin:4px 0 0;">Today&rsquo;s Target Chapters (${assignedChapters.length})</h2>
               </div>
@@ -354,11 +354,11 @@
               const sm = subjectMeta(ch.subjectId || ch.subjectName);
               return `
                 <button type="button" class="assigned-ch-pill ${st.isCompleted ? 'is-done' : ''}" data-open-assigned="${esc(ch.id)}">
-                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;min-width:0;">
+                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;flex:1 1 0;min-width:0;">
                     <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 16)}</span>
-                    <div style="text-align:left;min-width:0;">
+                    <div style="text-align:left;flex:1;min-width:0;">
                       <div class="small-note" style="font-weight:700;">${esc(ch.subjectName)}</div>
-                      <strong style="color:var(--navy-900);">${esc(ch.title)}</strong>
+                      <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
                     </div>
                   </div>
                   <span class="badge ${st.isCompleted ? 'badge-success' : 'badge-sky'}">${st.isCompleted ? 'Done ✓' : 'Open &rarr;'}</span>
@@ -423,10 +423,10 @@
       </section>
 
       <section class="card card-sky" style="margin-bottom:20px;">
-        <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:16px;">
-          <div class="row-wrap" style="gap:12px;align-items:center;">
+        <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:14px;">
+          <div class="row-wrap" style="gap:12px;align-items:center;flex:1 1 240px;min-width:0;">
             <span class="stu-action-ico is-indigo">${ico('sparkles', 22)}</span>
-            <div>
+            <div style="flex:1;min-width:0;">
               <span class="badge badge-navy">Gemini AI • Class 8</span>
               <h2 class="action-card-title" style="margin-top:6px;">Selected-Chapter Exam</h2>
               <p class="action-card-desc">Choose chapters for a 25-question mixed exam (Easy + Moderate + Hard, 70s/question).</p>
@@ -516,13 +516,13 @@
       </dialog>
 
       ${wod ? `
-        <section class="card card-sky" style="margin-bottom:20px;">
+        <section class="card card-sky" style="margin-bottom:18px;">
           <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:12px;">
-            <div class="row-wrap" style="gap:11px;align-items:center;">
+            <div class="row-wrap" style="gap:11px;align-items:center;flex:1 1 220px;min-width:0;">
               <span class="stu-action-ico is-teal">${ico('dictionary', 20)}</span>
-              <div>
+              <div style="flex:1;min-width:0;">
                 <span class="badge badge-navy">Word of the Day</span>
-                <strong style="margin-left:8px;font-size:1.05rem;color:var(--navy-900);">${esc(wod.word)}</strong>
+                <strong style="margin-left:8px;font-size:1rem;color:var(--navy-900);">${esc(wod.word)}</strong>
                 <div class="small-note" style="margin-top:3px;">(${esc(wod.hindiMeaning)}) — ${esc(wod.englishMeaning)}</div>
               </div>
             </div>

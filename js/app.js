@@ -50,8 +50,41 @@
     cloud: '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>',
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
-    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
   };
+
+  const THEME_LS_KEY = 'ar_theme';
+
+  function getTheme() {
+    try {
+      return localStorage.getItem(THEME_LS_KEY) === 'dark' ? 'dark' : 'light';
+    } catch (_e) {
+      return 'light';
+    }
+  }
+
+  function applyTheme(mode) {
+    const next = mode === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem(THEME_LS_KEY, next); } catch (_e) {}
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', next === 'dark' ? '#0b1120' : '#0F2547');
+    const toggleBtn = document.getElementById('theme-toggle-btn');
+    if (toggleBtn) {
+      toggleBtn.innerHTML = ico(next === 'dark' ? 'sun' : 'moon', 16);
+      toggleBtn.title = next === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+      toggleBtn.setAttribute('aria-label', toggleBtn.title);
+    }
+    return next;
+  }
+
+  function toggleTheme() {
+    const next = applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+    showToast(next === 'dark' ? 'Dark Mode ON' : 'Light Mode ON', 'info');
+    return next;
+  }
 
   function ico(name, size = 18) {
     const d = APP_ICONS[name] || APP_ICONS.book;
@@ -543,6 +576,9 @@
       dictHdrBtn.innerHTML = `${ico('dictionary', 15)} <span>Dict</span>`;
     }
 
+    applyTheme(getTheme());
+    document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
+
     setupHistoryControls();
 
     document.getElementById('dialog-close-btn')?.addEventListener('click', closeDialog);
@@ -744,6 +780,17 @@
       return true;
     } catch (_playErr) {
       if (mySeq !== speechSeq) return false;
+      if (_playErr && _playErr.name === 'NotAllowedError') {
+        const retryOnTap = () => {
+          if (mySeq !== speechSeq) return;
+          aiAudioEl.pause();
+          aiAudioEl.src = dataUrl;
+          aiAudioEl.currentTime = 0;
+          aiAudioEl.play().catch(() => {});
+        };
+        document.addEventListener('pointerdown', retryOnTap, { once: true, passive: true });
+        document.addEventListener('keydown', retryOnTap, { once: true, passive: true });
+      }
       return speakNativeFallback(clean, lang, fallbackRate);
     }
   }
@@ -1444,7 +1491,10 @@
     downloadPyqPdfBytes,
     mountPdfReader,
     openPyqPdfReaderDialog,
-    ico
+    ico,
+    getTheme,
+    applyTheme,
+    toggleTheme
   };
 
   document.addEventListener('DOMContentLoaded', bootstrap);

@@ -11,7 +11,8 @@
   }
 
   .stats-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dash-snapshot-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dash-snapshot-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .assigned-chapters-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
   .nav-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -49,12 +50,17 @@
   .stat-val { font-size: 1.12rem; }
   .stat-label { font-size: 0.71rem; }
   .stat-hint { font-size: 0.67rem; }
-  .hero-banner { padding: 14px 13px; border-radius: 15px; }
-  .hero-title { font-size: 1.24rem; }
-  .page-title { font-size: 1.12rem; }
-  .page-subtitle { font-size: 0.8rem; }
-  .section-heading { font-size: 0.94rem; }
-  .small-note { font-size: 0.75rem; }
+  .hero-banner { padding: 13px 12px; border-radius: 15px; }
+  .hero-title { font-size: 1.15rem; }
+  .hero-sub { font-size: 0.8rem; margin-bottom: 11px; }
+  .page-title { font-size: 1.06rem; }
+  .page-subtitle { font-size: 0.77rem; }
+  .section-heading { font-size: 0.88rem; }
+  .action-card { padding: 12px; gap: 9px; }
+  .action-card-title { font-size: 0.9rem; }
+  .action-card-desc { font-size: 0.75rem; }
+  .assigned-chapters-grid { grid-template-columns: 1fr; }
+  .small-note { font-size: 0.72rem; }
   .btn { min-height: 37px; padding: 7px 12px; font-size: 0.82rem; border-radius: 11px; }
   .btn-sm { min-height: 31px; padding: 5px 9px; font-size: 0.75rem; }
   .bottom-nav { padding: 4px max(6px, var(--safe-right)) calc(4px + var(--safe-bottom)) max(6px, var(--safe-left)); }
