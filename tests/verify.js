@@ -680,9 +680,9 @@ async function run() {
   const istCustomWake = getIstDateParts(new Date('2026-12-16T02:05:00Z')); // 07:35 IST
   assert.strictEqual(getCurrentScheduleBlock(istCustomWake, customCfg)?.id, 'wakeup');
 
-  console.log('7c. Verifying Parent Doc parser (.docx ZIP XML + 250-Q batch splitting)...');
+  console.log('7c. Verifying Parent Doc parser (.docx ZIP XML, 250-Q batch splitting & .json zero-AI import)...');
   const zlib = require('zlib');
-  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches } = require('../lib/docParser');
+  const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions } = require('../lib/docParser');
 
   const sampleXml = '<w:document><w:body><w:p><w:r><w:t>1. What is 2 + 2?</w:t></w:r></w:p><w:p><w:r><w:t>A) 3 B) 4 C) 5 D) 6</w:t></w:r></w:p></w:body></w:document>';
   const fnameBuf = Buffer.from('word/document.xml', 'utf8');
@@ -722,6 +722,50 @@ async function run() {
   const splitRes = splitQuestionsTextIntoBatches(qs250, { maxCharsPerBatch: 5200, maxQuestionsPerBatch: 20 });
   assert(splitRes.batches.length >= 13, `Expected >=13 batches for 250 Qs, got ${splitRes.batches.length}`);
   assert(splitRes.answerKeyHint.includes('Answer Key'));
+
+  const fencedJson = '```json\n' + JSON.stringify({
+    questions: [
+      {
+        topic: 'Rational Numbers',
+        difficulty: 'Easy',
+        question: 'What is the additive inverse of 3/5?',
+        options: ['-3/5', '3/5', '5/3', '-5/3'],
+        correctIndex: 0,
+        explanation: 'Sum of 3/5 and -3/5 is 0.'
+      },
+      {
+        topic: 'Square Roots',
+        difficulty: 'Medium',
+        question: 'Which of the following is the square of 15?',
+        options: { A: '125', B: '225', C: '250', D: '195' },
+        answer: 'B',
+        explanation: '15 x 15 = 225.'
+      },
+      {
+        topic: 'Identities',
+        difficulty: 'Difficult',
+        question: 'Find (a + b)^2 when a = 3 and b = 4.',
+        options: ['12', '25', '49', '36'],
+        correctAnswer: 'C',
+        explanation: '(3 + 4)^2 = 7^2 = 49.'
+      }
+    ]
+  }) + '\n```';
+  const parsedJsonOut = parseParentDocJsonQuestions(fencedJson, {
+    chapterId: 'math-old-01',
+    subjectId: 'math-old',
+    docBatchId: 'doc_test_1',
+    createdBy: 'parent'
+  });
+  assert.strictEqual(parsedJsonOut.validDocs.length, 3);
+  assert.strictEqual(parsedJsonOut.validDocs[0].difficulty, 'Easy');
+  assert.strictEqual(parsedJsonOut.validDocs[1].difficulty, 'Moderate');
+  assert.strictEqual(parsedJsonOut.validDocs[1].correctIndex, 1);
+  assert.strictEqual(parsedJsonOut.validDocs[2].difficulty, 'Hard');
+  assert.strictEqual(parsedJsonOut.validDocs[2].correctIndex, 2);
+  assert.strictEqual(parsedJsonOut.validDocs[2].isParentDoc, true);
+  assert.strictEqual(parsedJsonOut.validDocs[2].isAIGenerated, false);
+  assert.strictEqual(parsedJsonOut.validDocs[1].explanation, '15 x 15 = 225.');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

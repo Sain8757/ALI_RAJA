@@ -1472,14 +1472,32 @@
 
                 <div id="pdoc-status-box" class="par-item-card" style="background:var(--white);margin-bottom:12px;"></div>
 
+                <div class="par-item-card" style="background:var(--white);margin-bottom:12px;border:1px solid var(--border-sky);">
+                  <div class="par-item-head">
+                    <div>
+                      <strong style="color:var(--navy-900);">&#9889; Fastest Method (0% AI Pressure): Claude JSON</strong>
+                      <div class="small-note">Claude se exact JSON banwa kar upload/paste karein — 250 Qs 1 second me bina Gemini AI ke load ho jaayenge (Answers + Explanation + Mistake Notebook ke saath)!</div>
+                    </div>
+                  </div>
+                  <div class="row-wrap" style="gap:8px;align-items:center;">
+                    <select id="pdoc-claude-count" class="select" style="max-width:130px;">
+                      <option value="100">100 Qs</option>
+                      <option value="150">150 Qs</option>
+                      <option value="200">200 Qs</option>
+                      <option value="250" selected>250 Qs</option>
+                    </select>
+                    <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-claude-prompt">&#128203; Copy Claude JSON Prompt</button>
+                  </div>
+                </div>
+
                 <form id="pdoc-import-form" class="stack" style="gap:10px;">
                   <div class="form-field">
-                    <label class="form-label" for="pdoc-file">Option 1: Upload Doc File (.docx, .pdf, .txt — max 3 MB)</label>
-                    <input id="pdoc-file" type="file" accept=".docx,.pdf,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain" class="input" style="padding:8px;background:var(--white);">
+                    <label class="form-label" for="pdoc-file">Option 1: Upload File (.json Recommended, .docx, .md, .txt, .pdf — max 3 MB)</label>
+                    <input id="pdoc-file" type="file" accept=".json,.docx,.pdf,.txt,.md,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain" class="input" style="padding:8px;background:var(--white);">
                   </div>
                   <div class="form-field">
-                    <label class="form-label" for="pdoc-paste">Option 2: Ya Questions Direct Paste Karein (100 / 200 / 250+ Qs)</label>
-                    <textarea id="pdoc-paste" class="textarea" rows="5" placeholder="Word / Google Docs / PDF se copy karke yahan paste karein... (e.g. 1. Question... A) ... B) ... C) ... D) ...)"></textarea>
+                    <label class="form-label" for="pdoc-paste">Option 2: Ya JSON / Questions Text Direct Paste Karein</label>
+                    <textarea id="pdoc-paste" class="textarea" rows="5" placeholder='Claude ka JSON { "questions": [...] } ya plain questions paste karein...'></textarea>
                   </div>
                   <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;">
                     <input type="checkbox" id="pdoc-replace" checked>
@@ -2572,6 +2590,49 @@
         pdocCancelled = true;
       });
 
+      panel.querySelector('#pdoc-copy-claude-prompt')?.addEventListener('click', async () => {
+        const chId = pdocChSel?.value;
+        const ch = chapterMap.get(chId);
+        const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        const qCnt = Number(panel.querySelector('#pdoc-claude-count')?.value || 250);
+        const easyCnt = Math.round(qCnt * 0.4);
+        const modCnt = Math.round(qCnt * 0.4);
+        const hardCnt = qCnt - easyCnt - modCnt;
+        const promptText = [
+          `Generate EXACTLY ${qCnt} unique, exam-ready MCQs for Class 8 NCERT / JMI Class 9 Entrance:`,
+          `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
+          `Chapter: ${ch?.title || 'Selected Chapter'}`,
+          `Difficulty Split: ${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard".`,
+          `Return ONLY valid JSON matching this exact schema (no extra commentary):`,
+          `{`,
+          `  "questions": [`,
+          `    {`,
+          `      "topic": "Specific concept name",`,
+          `      "difficulty": "Easy" | "Moderate" | "Hard",`,
+          `      "question": "Clear Class 8 level question text",`,
+          `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
+          `      "correctIndex": 0,`,
+          `      "explanation": "Clear 1-2 line solution/explanation for student revision"`,
+          `    }`,
+          `  ]`,
+          `}`,
+          `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Include NCERT conceptual, formula, and JMI entrance twist questions.`
+        ].join('\n');
+
+        try {
+          await navigator.clipboard.writeText(promptText);
+          global.ARApp.showToast(`Claude ${qCnt}-Q JSON Prompt copied! Ab Claude me paste karein.`, 'success');
+        } catch (_err) {
+          const box = panel.querySelector('#pdoc-paste');
+          if (box) {
+            box.value = promptText;
+            box.focus();
+            box.select();
+          }
+          global.ARApp.showToast('Prompt box me aa gaya — Copy kar lein!', 'info');
+        }
+      });
+
       panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const chId = pdocChSel?.value;
@@ -2579,7 +2640,7 @@
         const file = panel.querySelector('#pdoc-file')?.files?.[0] || null;
         const pasted = panel.querySelector('#pdoc-paste')?.value.trim() || '';
         if (!file && pasted.length < 15) {
-          global.ARApp.showToast('Pehle .docx/.pdf/.txt file chunein ya questions paste karein.', 'warning');
+          global.ARApp.showToast('Pehle .json/.docx/.pdf/.txt file chunein ya paste karein.', 'warning');
           return;
         }
         if (file && file.size > 3.1 * 1024 * 1024) {
@@ -2596,10 +2657,34 @@
         pdocCancelled = false;
         if (runBtn) runBtn.disabled = true;
         if (progWrap) progWrap.classList.remove('hidden');
-        if (progBar) progBar.style.width = '8%';
-        if (progText) progText.textContent = file ? `Reading "${file.name}"...` : 'Splitting pasted questions...';
+        if (progBar) progBar.style.width = '12%';
+        if (progText) progText.textContent = file ? `Reading "${file.name}"...` : 'Preparing questions...';
 
         try {
+          const isJsonFile = Boolean(file && file.name.toLowerCase().endsWith('.json'));
+          const strippedPaste = pasted.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+          const isJsonPaste = !file && (strippedPaste.startsWith('{') || strippedPaste.startsWith('['));
+
+          if (isJsonFile || isJsonPaste) {
+            const rawJsonText = isJsonFile ? await file.text() : strippedPaste;
+            if (progText) progText.textContent = 'Zero-AI Instant JSON Import chal raha hai (< 1 sec)...';
+            if (progBar) progBar.style.width = '65%';
+            const jRes = await global.ARApi.parentAction('import_doc_json', {
+              chapterId: chId,
+              rawJson: rawJsonText,
+              replaceExisting
+            });
+            if (progBar) progBar.style.width = '100%';
+            await global.ARStorage.hydrateFromServer();
+            const m = jRes?.parentDocMeta;
+            const msg = m
+              ? `${m.count} JSON Questions Instantly Saved! (Easy: ${m.easy} • Mod: ${m.moderate} • Hard: ${m.hard})`
+              : `${jRes?.savedCount || 0} JSON Questions Saved!`;
+            global.ARApp.showToast(msg, 'success');
+            renderParentDashboard(container);
+            return;
+          }
+
           let extractPayload = { kind: 'txt', text: pasted, fileName: 'pasted.txt' };
           if (file) {
             const nameLower = file.name.toLowerCase();
@@ -2610,7 +2695,7 @@
               const bytes = new Uint8Array(await file.arrayBuffer());
               extractPayload = { kind: 'pdf', fileName: file.name, dataBase64: encodeBytesToBase64(bytes) };
             } else if (nameLower.endsWith('.doc')) {
-              throw new Error('Legacy .doc binary format supported nahi hai — कृपया Word me .docx / .pdf save karein ya text copy-paste karein.');
+              throw new Error('Legacy .doc binary format supported nahi hai — kripya Word me .json / .docx save karein ya paste karein.');
             } else {
               extractPayload = { kind: 'txt', fileName: file.name, text: await file.text() };
             }

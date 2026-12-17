@@ -13,7 +13,7 @@ const {
   extractRawTextFromPdfWithGemini,
   classifyAndFormatDocQuestionsBatch
 } = require('../lib/gemini');
-const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches } = require('../lib/docParser');
+const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions } = require('../lib/docParser');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
@@ -1151,6 +1151,60 @@ module.exports = withAuth(async function handler(req, res) {
       batchIndex,
       savedCount: saved.length,
       questions: saved,
+      parentDocMeta
+    });
+  }
+
+  if (action === 'import_doc_json') {
+    const chapterId = String(body.chapterId || '').trim();
+    const replaceExisting = body.replaceExisting !== false;
+    const rawJsonInput = body.questions !== undefined ? body.questions : body.rawJson;
+    if (!chapterId || rawJsonInput === undefined) {
+      return sendError(res, 400, 'chapterId and JSON questions are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    let parsedOut;
+    try {
+      parsedOut = parseParentDocJsonQuestions(rawJsonInput, {
+        chapterId,
+        subjectId: chapter.subjectId,
+        docBatchId: body.docBatchId || `doc_${Date.now().toString(36)}`,
+        createdBy: req.auth.user.userId
+      });
+    } catch (parseErr) {
+      return sendError(res, 400, parseErr.message || 'Invalid JSON format.', 'INVALID_JSON');
+    }
+
+    if (parsedOut.validDocs.length === 0) {
+      return sendError(
+        res,
+        400,
+        `Koi valid MCQ nahi mila (${parsedOut.errors.join(' | ') || 'check format'}).`,
+        'EMPTY_JSON_QUESTIONS'
+      );
+    }
+
+    if (replaceExisting) {
+      await db.collection('questions').deleteMany({ chapterId, isParentDoc: true });
+    }
+
+    const ops = parsedOut.validDocs.map((doc) => ({
+      updateOne: {
+        filter: { id: doc.id },
+        update: { $set: doc },
+        upsert: true
+      }
+    }));
+    await db.collection('questions').bulkWrite(ops, { ordered: false });
+
+    const parentDocMeta = await syncChapterParentDocMeta(chapterId, parsedOut.docBatchId);
+
+    return sendJson(res, 200, {
+      ok: true,
+      savedCount: parsedOut.validDocs.length,
+      skippedCount: parsedOut.skippedCount,
       parentDocMeta
     });
   }
