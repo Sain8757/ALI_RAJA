@@ -850,7 +850,13 @@ module.exports = withAuth(async function handler(req, res) {
           safePreview = previewCheck.value;
         }
       }
+      const existingPaperDoc = await db.collection('studentProgress').findOne({
+        userId: student.userId,
+        recordKey: `pyq_paper:${year}`
+      });
+      const prevPaper = (existingPaperDoc && existingPaperDoc.value) || {};
       const pyqPaper = {
+        ...prevPaper,
         year,
         title: `JMI Class 9 Entrance ${year}`,
         uploadId,
@@ -943,7 +949,13 @@ module.exports = withAuth(async function handler(req, res) {
       aggChMap.get(cKey).count += 1;
     }
 
+    const existingPaperDoc = await db.collection('studentProgress').findOne({
+      userId: student.userId,
+      recordKey: `pyq_paper:${year}`
+    });
+    const prevPaper = (existingPaperDoc && existingPaperDoc.value) || {};
     const pyqPaper = {
+      ...prevPaper,
       year,
       title: `JMI Class 9 Entrance ${year}`,
       hasJsonQuestions: true,
@@ -951,28 +963,26 @@ module.exports = withAuth(async function handler(req, res) {
       subjectCounts: [...aggSubMap.values()].sort((a, b) => b.count - a.count),
       chapterWeightage: [...aggChMap.values()].sort((a, b) => b.count - a.count),
       bookletMeta: parsedOut.bookletMeta,
-      uploadedAt: now.getTime(),
+      jsonImportedAt: now.getTime(),
+      uploadedAt: prevPaper.uploadedAt || now.getTime(),
       uploadedBy: req.auth.user.username
     };
 
-    await Promise.all([
-      db.collection('studentProgress').updateOne(
-        { userId: student.userId, recordKey: `pyq_paper:${year}` },
-        {
-          $set: {
-            userId: student.userId,
-            recordKey: `pyq_paper:${year}`,
-            recordType: 'pyq_paper',
-            pyqYear: year,
-            value: pyqPaper,
-            updatedAt: now
-          },
-          $setOnInsert: { createdAt: now }
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: `pyq_paper:${year}` },
+      {
+        $set: {
+          userId: student.userId,
+          recordKey: `pyq_paper:${year}`,
+          recordType: 'pyq_paper',
+          pyqYear: year,
+          value: pyqPaper,
+          updatedAt: now
         },
-        { upsert: true }
-      ),
-      db.collection('pyqPdfChunks').deleteMany({ year })
-    ]);
+        $setOnInsert: { createdAt: now }
+      },
+      { upsert: true }
+    );
 
     return sendJson(res, 200, {
       ok: true,
@@ -987,16 +997,43 @@ module.exports = withAuth(async function handler(req, res) {
     });
   }
 
-  if (action === 'delete_pyq_pdf' || action === 'delete_pyq_paper') {
+  if (action === 'delete_pyq_pdf') {
     const year = Number(body.year);
     if (!Number.isInteger(year) || year < 2016 || year > 2026) {
       return sendError(res, 400, 'Invalid PYQ year.', 'INVALID_PYQ_YEAR');
     }
-    await Promise.all([
-      db.collection('studentProgress').deleteOne({ userId: student.userId, recordKey: `pyq_paper:${year}` }),
-      db.collection('questions').deleteMany({ chapterId: `pyq-${year}` }),
-      db.collection('pyqPdfChunks').deleteMany({ year })
-    ]);
+    const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pyq_paper:${year}` });
+    const prev = existingDoc?.value || {};
+    await db.collection('pyqPdfChunks').deleteMany({ year });
+    if (prev.hasJsonQuestions) {
+      const { uploadId: _u, fileName: _f, fileSize: _s, mimeType: _m, totalChunks: _t, coverPreviewDataUrl: _c, ...rest } = prev;
+      await db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: `pyq_paper:${year}` },
+        { $set: { value: rest, updatedAt: now } }
+      );
+    } else {
+      await db.collection('studentProgress').deleteOne({ userId: student.userId, recordKey: `pyq_paper:${year}` });
+    }
+    return sendJson(res, 200, { ok: true, year });
+  }
+
+  if (action === 'delete_pyq_paper') {
+    const year = Number(body.year);
+    if (!Number.isInteger(year) || year < 2016 || year > 2026) {
+      return sendError(res, 400, 'Invalid PYQ year.', 'INVALID_PYQ_YEAR');
+    }
+    const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pyq_paper:${year}` });
+    const prev = existingDoc?.value || {};
+    await db.collection('questions').deleteMany({ chapterId: `pyq-${year}` });
+    if (prev.uploadId) {
+      const { hasJsonQuestions: _h, questionCount: _q, subjectCounts: _sc, chapterWeightage: _cw, bookletMeta: _bm, jsonImportedAt: _ji, ...rest } = prev;
+      await db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: `pyq_paper:${year}` },
+        { $set: { value: rest, updatedAt: now } }
+      );
+    } else {
+      await db.collection('studentProgress').deleteOne({ userId: student.userId, recordKey: `pyq_paper:${year}` });
+    }
     return sendJson(res, 200, { ok: true, year });
   }
 

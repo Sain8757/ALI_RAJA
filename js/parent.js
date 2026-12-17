@@ -343,7 +343,7 @@
         pyqQsByYear.get(yr).push(q);
       }
     });
-    const readyPyqCount = pyqYears.filter((yr) => (pyqQsByYear.get(yr)?.length || 0) > 0).length;
+    const readyPyqCount = pyqYears.filter((yr) => (pyqQsByYear.get(yr)?.length || 0) > 0 || Boolean(pyqByYear.get(yr)?.uploadId)).length;
     const selectedPyqYear = Number(global._parentPyqYear) >= 2016 && Number(global._parentPyqYear) <= 2026 ? Number(global._parentPyqYear) : 2026;
 
     let serverMeta = {
@@ -3360,7 +3360,7 @@
     }
 
     // =====================================================
-    // TAB 4: PYQ Papers (2016–2026 • Classified JSON Booklet + Weightage)
+    // TAB 4: PYQ Papers (2016–2026 • PDF + Classified JSON Booklet Side-by-Side)
     // =====================================================
     function renderPyqTab(panel) {
       panel.innerHTML = `
@@ -3368,98 +3368,157 @@
           <div class="card" id="par-pyq-section" style="border-radius:18px;">
             <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
               <div>
-                <h2 class="section-heading" style="margin:0;">Previous Years Papers (2016–2026 • JSON Booklet)</h2>
-                <p class="small-note" style="margin:3px 0 0;">Har saal ka JMI Question Paper JSON me upload karein (Subject &amp; Chapter classified) — Ali ko Official Booklet, Subject-wise Test aur Chapter Weightage dikhega.</p>
+                <h2 class="section-heading" style="margin:0;">Previous 10 Years Papers (2016–2026 • PDF + JSON)</h2>
+                <p class="small-note" style="margin:3px 0 0;">Left side Question Paper PDF (3D cover ke saath) aur Right side Classified JSON Booklet upload karein.</p>
               </div>
               <span class="badge badge-navy">${readyPyqCount} / ${pyqYears.length} Ready</span>
             </div>
 
             <div class="pyq-square-grid par-pyq-grid" style="margin-bottom:16px;">
               ${pyqYears.map((yr) => {
+                const pMeta = pyqByYear.get(yr);
                 const yrQs = pyqQsByYear.get(yr) || [];
+                const hasPdf = Boolean(pMeta && pMeta.uploadId);
+                const hasJson = yrQs.length > 0;
                 const isSel = yr === selectedPyqYear;
                 return `
-                  <button type="button" class="pyq-square-card ${isSel ? 'is-selected' : ''} ${yrQs.length > 0 ? 'is-uploaded' : ''}" data-par-pyq-pick="${yr}">
+                  <button type="button" class="pyq-square-card ${isSel ? 'is-selected' : ''} ${(hasPdf || hasJson) ? 'is-uploaded' : ''}" data-par-pyq-pick="${yr}">
                     <div class="pyq-sq-head">
                       <strong class="pyq-sq-year">${yr}</strong>
-                      <span class="badge ${yrQs.length > 0 ? 'badge-success' : 'badge-neutral'}">${yrQs.length > 0 ? `${yrQs.length} Qs ✓` : 'Empty'}</span>
+                      <div class="row-wrap" style="gap:3px;">
+                        ${hasPdf ? '<span class="badge badge-success" style="font-size:0.65rem;">PDF ✓</span>' : ''}
+                        ${hasJson ? `<span class="badge badge-sky" style="font-size:0.65rem;">${yrQs.length}Q ✓</span>` : (!hasPdf ? '<span class="badge badge-neutral" style="font-size:0.65rem;">Empty</span>' : '')}
+                      </div>
                     </div>
-                    <div style="padding:10px 6px;font-size:0.78rem;color:var(--text-secondary);">
-                      ${yrQs.length > 0 ? 'JMI JSON Booklet ✓' : 'Tap to upload JSON'}
-                    </div>
+                    ${global.ARApp.buildPyq3dBookHtml(yr, pMeta, esc)}
+                    <div class="pyq-sq-foot small-note">${hasPdf ? esc(pMeta.fileName || `JMI_${yr}.pdf`) : (hasJson ? `${yrQs.length} JSON Qs` : 'Tap to manage')}</div>
                   </button>
                 `;
               }).join('')}
             </div>
 
-            <div class="card card-sky stack" style="gap:12px;">
-              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
-                <div class="row-wrap" style="gap:8px;align-items:center;">
-                  <label class="form-label" for="par-pyq-year" style="margin:0;">Selected Paper Year:</label>
-                  <select id="par-pyq-year" class="select" style="width:auto;min-width:165px;background:var(--white);">
-                    ${pyqYears.map((yr) => {
-                      const cnt = (pyqQsByYear.get(yr) || []).length;
-                      return `<option value="${yr}" ${yr === selectedPyqYear ? 'selected' : ''}>JMI ${yr}${cnt > 0 ? ` (${cnt} Qs ✓)` : ''}</option>`;
-                    }).join('')}
-                  </select>
-                </div>
-                <span class="badge badge-neutral" id="par-pyq-badge">Checking...</span>
+            <div class="row-wrap card card-compact card-sky" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+              <div class="row-wrap" style="gap:8px;align-items:center;">
+                <label class="form-label" for="par-pyq-year" style="margin:0;">Selected Year:</label>
+                <select id="par-pyq-year" class="select" style="width:auto;min-width:185px;background:var(--white);">
+                  ${pyqYears.map((yr) => {
+                    const pMeta = pyqByYear.get(yr);
+                    const cnt = (pyqQsByYear.get(yr) || []).length;
+                    const tags = [pMeta?.uploadId ? 'PDF ✓' : '', cnt > 0 ? `${cnt}Q ✓` : ''].filter(Boolean).join(' • ');
+                    return `<option value="${yr}" ${yr === selectedPyqYear ? 'selected' : ''}>JMI ${yr}${tags ? ` (${tags})` : ''}</option>`;
+                  }).join('')}
+                </select>
               </div>
+              <span class="badge badge-neutral" id="par-pyq-badge">Checking...</span>
+            </div>
 
-              <div id="par-pyq-info" class="small-note">Select year and upload classified PYQ JSON.</div>
-
-              <div class="par-item-card" style="background:var(--white);border:1px solid var(--border-sky);">
-                <div class="par-item-head">
-                  <div>
-                    <strong style="color:var(--navy-900);">&#128221; Claude PYQ JSON Prompt (With Subject &amp; Chapter Tags)</strong>
-                    <div class="small-note">Is prompt ko Claude me bhej kar kisi bhi saal ke JMI Question Paper ko Subject + Chapter classified JSON me badlein!</div>
+            <div class="grid-2" style="align-items:start;gap:14px;">
+              <!-- LEFT: PYQ PDF UPLOAD + 3D PREVIEW -->
+              <div class="card card-sky stack" style="gap:10px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+                  <strong style="color:var(--navy-900);">&#128196; Question Paper PDF (3D View)</strong>
+                  <span class="badge badge-neutral" id="par-pyq-pdf-badge">No PDF</span>
+                </div>
+                <div id="par-pyq-pdf-info" class="small-note">No PDF uploaded for this year yet.</div>
+                <div style="display:flex;justify-content:center;padding:6px 0;" id="par-pyq-live-3d" class="par-pyq-3d-host"></div>
+                <input id="par-pyq-pdf-file" type="file" accept="application/pdf,.pdf" class="input" style="padding:8px;background:var(--white);">
+                <div id="par-pyq-prog-wrap" class="hidden">
+                  <div class="small-note" id="par-pyq-prog-text" style="margin-bottom:4px;">Uploading PDF...</div>
+                  <div class="progress-track"><div class="progress-fill" id="par-pyq-prog-bar" style="width:0%;"></div></div>
+                </div>
+                <div class="row-wrap" style="gap:6px;justify-content:space-between;">
+                  <div class="row-wrap" style="gap:6px;">
+                    <button type="button" class="btn btn-danger btn-sm" id="par-pyq-pdf-delete" disabled>Remove PDF</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="par-pyq-pdf-view" disabled>Read PDF</button>
                   </div>
-                  <button type="button" class="btn btn-secondary btn-sm" id="par-pyq-copy-prompt">&#128203; Copy PYQ Prompt</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="par-pyq-pdf-upload" ${!navigator.onLine ? 'disabled' : ''}>Upload PDF</button>
                 </div>
               </div>
 
-              <form id="par-pyq-json-form" class="stack" style="gap:10px;">
-                <div class="form-field">
-                  <label class="form-label" for="par-pyq-file">Upload PYQ JSON File (.json)</label>
+              <!-- RIGHT: PYQ CLASSIFIED JSON IMPORTER -->
+              <div class="card card-sky stack" style="gap:10px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+                  <strong style="color:var(--navy-900);">&#128221; PYQ JSON Booklet &amp; Weightage</strong>
+                  <span class="badge badge-neutral" id="par-pyq-json-badge">0 Qs</span>
+                </div>
+                <div id="par-pyq-info" class="small-note">Upload JSON to enable Subject-wise PYQ Test &amp; Chapter Weightage.</div>
+                <div class="par-item-card" style="background:var(--white);border:1px solid var(--border-sky);padding:10px;">
+                  <div class="par-item-head">
+                    <div class="small-note">Claude se Subject + Chapter tagged JSON banwane ke liye prompt copy karein:</div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="par-pyq-copy-prompt">&#128203; Copy Prompt</button>
+                  </div>
+                </div>
+                <form id="par-pyq-json-form" class="stack" style="gap:8px;">
                   <input id="par-pyq-file" type="file" accept=".json,application/json" class="input" style="padding:8px;background:var(--white);">
-                </div>
-                <div class="form-field">
-                  <label class="form-label" for="par-pyq-paste">Ya PYQ JSON Direct Paste Karein</label>
-                  <textarea id="par-pyq-paste" class="textarea" rows="5" placeholder='{ "examTitle": "JMI Class IX Entrance 2024", "questions": [ { "questionNumber": 1, "subject": "History", "chapter": "Chapter 1: How, When and Where", "difficulty": "Easy", "question": "...", "options": ["...","...","...","..."], "correctAnswer": "A", "explanation": "..." } ] }'></textarea>
-                </div>
-                <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;">
-                  <input type="checkbox" id="par-pyq-replace" checked>
-                  Is saal ke purane questions replace karein (uncheck karne par naye add honge)
-                </label>
-                <div class="row-wrap" style="gap:8px;justify-content:space-between;">
-                  <button type="button" class="btn btn-danger btn-sm" id="par-pyq-delete" disabled>Clear Year Questions</button>
-                  <button type="submit" class="btn btn-primary" id="par-pyq-upload" ${!navigator.onLine ? 'disabled' : ''}>Import PYQ JSON &amp; Classify</button>
-                </div>
-              </form>
-
-              <div id="par-pyq-weightage-box" class="stack" style="gap:8px;"></div>
+                  <textarea id="par-pyq-paste" class="textarea" rows="4" placeholder='{ "examTitle": "JMI Class IX Entrance 2024", "questions": [ { "questionNumber": 1, "subject": "History", "chapter": "hist-01", "difficulty": "Easy", "question": "...", "options": ["...","...","...","..."], "correctAnswer": "A", "explanation": "..." } ] }'></textarea>
+                  <label class="row-wrap" style="gap:8px;font-size:0.82rem;font-weight:600;">
+                    <input type="checkbox" id="par-pyq-replace" checked>
+                    Replace existing JSON questions for this year
+                  </label>
+                  <div class="row-wrap" style="gap:6px;justify-content:space-between;">
+                    <button type="button" class="btn btn-danger btn-sm" id="par-pyq-delete" disabled>Clear JSON Qs</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="par-pyq-upload" ${!navigator.onLine ? 'disabled' : ''}>Import PYQ JSON</button>
+                  </div>
+                </form>
+                <div id="par-pyq-weightage-box" class="stack" style="gap:6px;"></div>
+              </div>
             </div>
           </div>
         </div>
       `;
 
       const pyqYearSelect = panel.querySelector('#par-pyq-year');
+      const pyqLive3dHost = panel.querySelector('#par-pyq-live-3d');
+      const pyqPdfInput = panel.querySelector('#par-pyq-pdf-file');
+      let pendingPyqPreviewUrl = null;
+      let pendingPyqBlobUrl = null;
 
       function syncPyqEditor(yearVal) {
         const yr = Number(yearVal);
         global._parentPyqYear = yr;
         const yrQs = (pyqQsByYear.get(yr) || []).sort((a, b) => (Number(a.questionNumber) || 999) - (Number(b.questionNumber) || 999));
         const meta = pyqByYear.get(yr) || null;
+        const hasPdf = Boolean(meta && meta.uploadId);
+        const hasJson = yrQs.length > 0;
+
         const badgeEl = panel.querySelector('#par-pyq-badge');
+        const pdfBadge = panel.querySelector('#par-pyq-pdf-badge');
+        const pdfInfo = panel.querySelector('#par-pyq-pdf-info');
+        const pdfDelBtn = panel.querySelector('#par-pyq-pdf-delete');
+        const pdfViewBtn = panel.querySelector('#par-pyq-pdf-view');
+
+        const jsonBadge = panel.querySelector('#par-pyq-json-badge');
         const infoEl = panel.querySelector('#par-pyq-info');
         const delBtn = panel.querySelector('#par-pyq-delete');
         const wBox = panel.querySelector('#par-pyq-weightage-box');
+
         panel.querySelectorAll('[data-par-pyq-pick]').forEach((btn) => {
           btn.classList.toggle('is-selected', Number(btn.getAttribute('data-par-pyq-pick')) === yr);
         });
-        if (yrQs.length > 0) {
-          if (badgeEl) { badgeEl.className = 'badge badge-success'; badgeEl.textContent = `${yr} • ${yrQs.length} Qs ✓`; }
-          if (infoEl) infoEl.innerHTML = `<strong>${esc(meta?.bookletMeta?.examTitle || `JMI Class IX Entrance (${yr})`)}</strong> — ${yrQs.length} classified questions saved &amp; synced offline.`;
+
+        if (badgeEl) {
+          const tags = [hasPdf ? 'PDF ✓' : '', hasJson ? `${yrQs.length}Q ✓` : ''].filter(Boolean);
+          badgeEl.className = `badge ${tags.length > 0 ? 'badge-success' : 'badge-neutral'}`;
+          badgeEl.textContent = tags.length > 0 ? `${yr} • ${tags.join(' • ')}` : `${yr} • Empty`;
+        }
+
+        if (hasPdf) {
+          const sizeMb = (Number(meta.fileSize || 0) / (1024 * 1024)).toFixed(2);
+          if (pdfBadge) { pdfBadge.className = 'badge badge-success'; pdfBadge.textContent = 'PDF ✓'; }
+          if (pdfInfo) pdfInfo.innerHTML = `<strong>${esc(meta.fileName)}</strong> (${sizeMb} MB)`;
+          if (pdfDelBtn) pdfDelBtn.disabled = !navigator.onLine;
+          if (pdfViewBtn) pdfViewBtn.disabled = false;
+        } else {
+          if (pdfBadge) { pdfBadge.className = 'badge badge-neutral'; pdfBadge.textContent = 'No PDF'; }
+          if (pdfInfo) pdfInfo.textContent = `No PDF uploaded for JMI ${yr} yet.`;
+          if (pdfDelBtn) pdfDelBtn.disabled = true;
+          if (pdfViewBtn) pdfViewBtn.disabled = true;
+        }
+        if (pyqLive3dHost) pyqLive3dHost.innerHTML = global.ARApp.buildPyq3dBookHtml(yr, meta, esc);
+
+        if (hasJson) {
+          if (jsonBadge) { jsonBadge.className = 'badge badge-success'; jsonBadge.textContent = `${yrQs.length} Qs ✓`; }
+          if (infoEl) infoEl.innerHTML = `<strong>${esc(meta?.bookletMeta?.examTitle || `JMI Class IX Entrance (${yr})`)}</strong> — ${yrQs.length} classified questions saved.`;
           if (delBtn) delBtn.disabled = !navigator.onLine;
           if (wBox) {
             const subMap = new Map();
@@ -3472,19 +3531,19 @@
             }
             wBox.innerHTML = `
               <div class="par-item-card" style="background:var(--white);">
-                <strong style="color:var(--navy-900);font-size:0.88rem;">JMI ${yr} Subject &amp; Chapter Weightage</strong>
+                <strong style="color:var(--navy-900);font-size:0.86rem;">JMI ${yr} Subject &amp; Chapter Weightage</strong>
                 <div class="par-item-metrics">
                   ${[...subMap.entries()].sort((a, b) => b[1] - a[1]).map(([sn, cnt]) => `<span class="par-metric-chip is-right">${esc(sn)}: ${cnt} Qs</span>`).join('')}
                 </div>
                 <div class="small-note" style="margin-top:4px;">
-                  ${[...chMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([cn, cnt]) => `• ${esc(cn)} (<strong>${cnt}</strong>)`).join('<br>')}
+                  ${[...chMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([cn, cnt]) => `• ${esc(cn)} (<strong>${cnt}</strong>)`).join('<br>')}
                 </div>
               </div>
             `;
           }
         } else {
-          if (badgeEl) { badgeEl.className = 'badge badge-neutral'; badgeEl.textContent = 'Empty'; }
-          if (infoEl) infoEl.textContent = `JMI ${yr} ke PYQ JSON questions abhi upload nahi hue hain.`;
+          if (jsonBadge) { jsonBadge.className = 'badge badge-neutral'; jsonBadge.textContent = '0 Qs'; }
+          if (infoEl) infoEl.textContent = `JMI ${yr} ke classified JSON questions abhi upload nahi hue hain.`;
           if (delBtn) delBtn.disabled = true;
           if (wBox) wBox.innerHTML = '';
         }
@@ -3492,13 +3551,98 @@
 
       if (pyqYearSelect) {
         syncPyqEditor(pyqYearSelect.value);
-        pyqYearSelect.addEventListener('change', () => syncPyqEditor(pyqYearSelect.value));
+        pyqYearSelect.addEventListener('change', () => {
+          pendingPyqPreviewUrl = null;
+          if (pendingPyqBlobUrl) { try { URL.revokeObjectURL(pendingPyqBlobUrl); } catch (_e) {} pendingPyqBlobUrl = null; }
+          syncPyqEditor(pyqYearSelect.value);
+        });
       }
       panel.querySelectorAll('[data-par-pyq-pick]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const yr = btn.getAttribute('data-par-pyq-pick');
           if (pyqYearSelect && yr) { pyqYearSelect.value = yr; syncPyqEditor(yr); }
         });
+      });
+
+      pyqPdfInput?.addEventListener('change', async () => {
+        const file = pyqPdfInput.files?.[0];
+        const yr = Number(pyqYearSelect?.value || 2026);
+        if (!file || !pyqLive3dHost) return;
+        pendingPyqPreviewUrl = null;
+        if (pendingPyqBlobUrl) { try { URL.revokeObjectURL(pendingPyqBlobUrl); } catch (_e) {} pendingPyqBlobUrl = null; }
+        if (file.size <= 25 * 1024 * 1024) {
+          try {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            pendingPyqBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            pyqLive3dHost.innerHTML = global.ARApp.buildPyq3dBookHtml(yr, { liveBlobPdfUrl: pendingPyqBlobUrl }, esc);
+            const renderedUrl = await global.ARApp.renderPdfFirstPagePreview(bytes);
+            if (renderedUrl) {
+              pendingPyqPreviewUrl = renderedUrl;
+              pyqLive3dHost.innerHTML = global.ARApp.buildPyq3dBookHtml(yr, { livePreviewUrl: renderedUrl }, esc);
+            }
+          } catch (_err) {}
+        }
+      });
+
+      panel.querySelector('#par-pyq-pdf-view')?.addEventListener('click', () => {
+        const yr = Number(pyqYearSelect?.value);
+        const meta = pyqByYear.get(yr);
+        if (meta && meta.uploadId) global.ARApp.openPyqPdfReaderDialog(yr, meta);
+      });
+
+      panel.querySelector('#par-pyq-pdf-upload')?.addEventListener('click', async () => {
+        const yr = Number(pyqYearSelect?.value);
+        const file = pyqPdfInput?.files?.[0];
+        if (!yr || !file) return global.ARApp.showToast('Choose a PDF first.', 'warning');
+        if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return global.ARApp.showToast('Choose a valid .pdf file.', 'warning');
+        if (file.size > 25 * 1024 * 1024) return global.ARApp.showToast('Max size 25 MB.', 'warning');
+        const upBtn = panel.querySelector('#par-pyq-pdf-upload');
+        const progWrap = panel.querySelector('#par-pyq-prog-wrap');
+        const progText = panel.querySelector('#par-pyq-prog-text');
+        const progBar = panel.querySelector('#par-pyq-prog-bar');
+        upBtn.disabled = true;
+        progWrap?.classList.remove('hidden');
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (!pendingPyqPreviewUrl) {
+            if (progText) progText.textContent = 'Rendering 1st page preview...';
+            pendingPyqPreviewUrl = await global.ARApp.renderPdfFirstPagePreview(bytes);
+          }
+          const chunkSize = 1500 * 1024;
+          const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
+          const uploadId = `pyq_${yr}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          for (let idx = 0; idx < totalChunks; idx++) {
+            const dataBase64 = encodeBytesToBase64(bytes.subarray(idx * chunkSize, Math.min(bytes.length, (idx + 1) * chunkSize)));
+            if (progText) progText.textContent = `Uploading JMI ${yr} PDF: ${idx + 1}/${totalChunks}...`;
+            if (progBar) progBar.style.width = `${Math.round(((idx + 1) / totalChunks) * 100)}%`;
+            await global.ARApi.parentAction('upload_pyq_pdf_chunk', {
+              year: yr, uploadId, fileName: file.name, fileSize: file.size, chunkIndex: idx, totalChunks, dataBase64,
+              ...(idx === totalChunks - 1 && pendingPyqPreviewUrl ? { coverPreviewDataUrl: pendingPyqPreviewUrl } : {})
+            });
+          }
+          await global.ARStorage.deletePyqPdf(yr);
+          await global.ARStorage.hydrateFromServer();
+          global.ARApp.showToast(`JMI ${yr} PDF uploaded!`, 'success');
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'PDF upload failed.', 'danger');
+          upBtn.disabled = !navigator.onLine;
+        }
+      });
+
+      panel.querySelector('#par-pyq-pdf-delete')?.addEventListener('click', async () => {
+        const yr = Number(pyqYearSelect?.value);
+        const ok = await global.ARApp.confirmDialog(`Remove JMI ${yr} PDF?`, `Delete uploaded PDF for ${yr}? (JSON questions safe rahenge)`, 'Remove PDF');
+        if (!ok) return;
+        try {
+          await global.ARApi.parentAction('delete_pyq_pdf', { year: yr });
+          await global.ARStorage.deletePyqPdf(yr);
+          await global.ARStorage.hydrateFromServer();
+          global.ARApp.showToast(`Removed JMI ${yr} PDF.`, 'success');
+          renderParentDashboard(container);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not remove PDF.', 'danger');
+        }
       });
 
       panel.querySelector('#par-pyq-copy-prompt')?.addEventListener('click', async () => {
@@ -3554,21 +3698,21 @@
           renderParentDashboard(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'PYQ JSON import failed.', 'danger');
-          if (upBtn) { upBtn.disabled = !navigator.onLine; upBtn.textContent = 'Import PYQ JSON & Classify'; }
+          if (upBtn) { upBtn.disabled = !navigator.onLine; upBtn.textContent = 'Import PYQ JSON'; }
         }
       });
 
       panel.querySelector('#par-pyq-delete')?.addEventListener('click', async () => {
         const yr = Number(pyqYearSelect?.value);
-        const ok = await global.ARApp.confirmDialog(`Clear JMI ${yr} PYQ Questions?`, `Remove all imported PYQ questions for ${yr}?`, 'Clear');
+        const ok = await global.ARApp.confirmDialog(`Clear JMI ${yr} JSON Questions?`, `Remove imported JSON questions for ${yr}? (PDF safe rahega)`, 'Clear JSON');
         if (!ok) return;
         try {
           await global.ARApi.parentAction('delete_pyq_paper', { year: yr });
           await global.ARStorage.hydrateFromServer();
-          global.ARApp.showToast(`Cleared JMI ${yr} PYQ paper.`, 'success');
+          global.ARApp.showToast(`Cleared JMI ${yr} JSON questions.`, 'success');
           renderParentDashboard(container);
         } catch (err) {
-          global.ARApp.showToast(err.message || 'Could not clear paper.', 'danger');
+          global.ARApp.showToast(err.message || 'Could not clear JSON questions.', 'danger');
         }
       });
     }

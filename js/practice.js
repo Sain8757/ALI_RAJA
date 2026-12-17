@@ -2722,7 +2722,7 @@
     }
     const subjectWeightList = [...subjectWeightMap.values()].sort((a, b) => b.count - a.count);
     const chapterWeightList = [...chapterWeightMap.values()].sort((a, b) => b.count - a.count);
-    const readyYearsCount = pyqYears.filter((yr) => (pyqQsByYear.get(yr)?.length || 0) > 0).length;
+    const readyYearsCount = pyqYears.filter((yr) => (pyqQsByYear.get(yr)?.length || 0) > 0 || Boolean(pyqByYear.get(yr)?.uploadId)).length;
 
     container.innerHTML = `
       <div class="page-header">
@@ -2800,25 +2800,28 @@
           ${pyqYears.map((yr) => {
             const pMeta = pyqByYear.get(yr);
             const yrQs = (pyqQsByYear.get(yr) || []).sort((a, b) => (Number(a.questionNumber) || 999) - (Number(b.questionNumber) || 999));
-            const subSummary = (pMeta?.subjectCounts || []).slice(0, 4).map((s) => `${esc(s.subjectName)}: ${s.count}`).join(' • ');
+            const hasPdf = Boolean(pMeta && pMeta.uploadId);
+            const hasJson = yrQs.length > 0;
+            const subSummary = (pMeta?.subjectCounts || []).slice(0, 3).map((s) => `${esc(s.subjectName)}: ${s.count}`).join(' • ');
             return `
-              <article class="pyq-square-card ${yrQs.length > 0 ? 'is-uploaded' : 'is-empty'}">
+              <article class="pyq-square-card ${(hasPdf || hasJson) ? 'is-uploaded' : 'is-empty'}">
                 <div class="pyq-sq-head">
                   <strong class="pyq-sq-year">${yr}</strong>
-                  <span class="badge ${yrQs.length > 0 ? 'badge-success' : 'badge-neutral'}">${yrQs.length > 0 ? `${yrQs.length} Qs ✓` : 'Empty'}</span>
+                  <div class="row-wrap" style="gap:3px;">
+                    ${hasPdf ? '<span class="badge badge-success" style="font-size:0.65rem;">PDF ✓</span>' : ''}
+                    ${hasJson ? `<span class="badge badge-sky" style="font-size:0.65rem;">${yrQs.length}Q ✓</span>` : (!hasPdf ? '<span class="badge badge-neutral" style="font-size:0.65rem;">Waiting</span>' : '')}
+                  </div>
                 </div>
-                <div class="pyq-sq-book-tap" data-pyq-booklet="${yr}" style="padding:10px 8px;text-align:center;cursor:pointer;flex:1;display:flex;flex-direction:column;justify-content:center;gap:4px;">
-                  <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.04em;color:var(--navy-900);text-transform:uppercase;">JAMIA MILLIA ISLAMIA</div>
-                  <div style="font-size:0.84rem;font-weight:700;color:var(--sky-700);">Class IX Booklet ${yr}</div>
-                  <div class="small-note" style="font-size:0.72rem;">${subSummary || (yrQs.length > 0 ? `${yrQs.length} Classified Questions` : 'Upload JSON from Parent')}</div>
+                <div class="pyq-sq-book-tap" ${hasJson ? `data-pyq-booklet="${yr}"` : (hasPdf ? `data-pyq-read="${yr}"` : '')} title="${hasJson ? `Open JMI ${yr} Booklet` : (hasPdf ? `Read ${yr} PDF` : `Ask Parent to upload ${yr}`)}">
+                  ${global.ARApp.buildPyq3dBookHtml(yr, pMeta, esc)}
                 </div>
-                <div class="pyq-sq-actions">
-                  ${yrQs.length > 0 ? `
+                ${subSummary ? `<div class="small-note" style="font-size:0.68rem;text-align:center;line-height:1.25;">${subSummary}</div>` : ''}
+                <div class="pyq-sq-actions" style="flex-wrap:wrap;">
+                  ${hasPdf ? `<button type="button" class="btn btn-secondary btn-sm" data-pyq-read="${yr}">Read PDF</button>` : ''}
+                  ${hasJson ? `
                     <button type="button" class="btn btn-secondary btn-sm" data-pyq-booklet="${yr}">Booklet</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-pyq-test="${yr}">Start Test</button>
-                  ` : `
-                    <span class="small-note">Parent JSON needed</span>
-                  `}
+                    <button type="button" class="btn btn-primary btn-sm" data-pyq-test="${yr}">JSON Test</button>
+                  ` : (!hasPdf ? `<span class="small-note">Parent upload needed</span>` : `<span class="small-note" style="font-size:0.68rem;">JSON not uploaded</span>`)}
                 </div>
               </article>
             `;
@@ -2844,6 +2847,14 @@
         global.ARApp.showToast(err.message || 'Could not start PYQ Test.', 'danger');
       }
     }
+
+    container.querySelectorAll('[data-pyq-read]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const yr = Number(btn.getAttribute('data-pyq-read'));
+        const meta = pyqByYear.get(yr);
+        if (meta && meta.uploadId) global.ARApp.openPyqPdfReaderDialog(yr, meta);
+      });
+    });
 
     container.querySelectorAll('[data-pyq-test]').forEach((btn) => {
       btn.addEventListener('click', () => startPyqExam(Number(btn.getAttribute('data-pyq-test')), { questionCount: 'all', preserveOrder: true }));
