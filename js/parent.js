@@ -2665,28 +2665,43 @@
           const strippedPaste = pasted.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
           const isJsonPaste = !file && (strippedPaste.startsWith('{') || strippedPaste.startsWith('['));
 
+          let extractPayload = { kind: 'txt', text: pasted, fileName: 'pasted.txt' };
+
           if (isJsonFile || isJsonPaste) {
             const rawJsonText = isJsonFile ? await file.text() : strippedPaste;
-            if (progText) progText.textContent = 'Zero-AI Instant JSON Import chal raha hai (< 1 sec)...';
-            if (progBar) progBar.style.width = '65%';
-            const jRes = await global.ARApi.parentAction('import_doc_json', {
-              chapterId: chId,
-              rawJson: rawJsonText,
-              replaceExisting
-            });
-            if (progBar) progBar.style.width = '100%';
-            await global.ARStorage.hydrateFromServer();
-            const m = jRes?.parentDocMeta;
-            const msg = m
-              ? `${m.count} JSON Questions Instantly Saved! (Easy: ${m.easy} • Mod: ${m.moderate} • Hard: ${m.hard})`
-              : `${jRes?.savedCount || 0} JSON Questions Saved!`;
-            global.ARApp.showToast(msg, 'success');
-            renderParentDashboard(container);
-            return;
-          }
-
-          let extractPayload = { kind: 'txt', text: pasted, fileName: 'pasted.txt' };
-          if (file) {
+            let parsedPreview = null;
+            try { parsedPreview = JSON.parse(rawJsonText); } catch (_e) {}
+            const list = Array.isArray(parsedPreview) ? parsedPreview : (parsedPreview?.questions || parsedPreview?.mcqs || parsedPreview?.data);
+            const missingAnswers = Array.isArray(list) && list.length > 0 && list.some((q) =>
+              q && q.correctIndex === undefined && q.correctAnswer === undefined && q.answer === undefined && q.ans === undefined && q.correctOption === undefined
+            );
+            if (!missingAnswers) {
+              if (progText) progText.textContent = 'Zero-AI Instant JSON Import chal raha hai (< 1 sec)...';
+              if (progBar) progBar.style.width = '65%';
+              const jRes = await global.ARApi.parentAction('import_doc_json', {
+                chapterId: chId,
+                rawJson: rawJsonText,
+                replaceExisting
+              });
+              if (progBar) progBar.style.width = '100%';
+              await global.ARStorage.hydrateFromServer();
+              const m = jRes?.parentDocMeta;
+              const msg = m
+                ? `${m.count} JSON Questions Instantly Saved! (Easy: ${m.easy} • Mod: ${m.moderate} • Hard: ${m.hard})`
+                : `${jRes?.savedCount || 0} JSON Questions Saved!`;
+              global.ARApp.showToast(msg, 'success');
+              renderParentDashboard(container);
+              return;
+            }
+            const formattedText = list.map((q, idx) => {
+              const opts = Array.isArray(q.options)
+                ? q.options.map((o, oi) => `${['A', 'B', 'C', 'D'][oi] || oi + 1}) ${o}`).join('\n')
+                : (q.options && typeof q.options === 'object' ? ['A', 'B', 'C', 'D'].map((k) => `${k}) ${q.options[k] || ''}`).join('\n') : '');
+              return `${idx + 1}. ${q.question || q.q || ''}\n${opts}`;
+            }).join('\n\n');
+            extractPayload = { kind: 'txt', text: formattedText, fileName: 'json_questions.txt' };
+            if (progText) progText.textContent = 'Answers missing in JSON — AI solving answers & Easy/Moderate/Hard...';
+          } else if (file) {
             const nameLower = file.name.toLowerCase();
             if (nameLower.endsWith('.docx')) {
               const bytes = new Uint8Array(await file.arrayBuffer());
