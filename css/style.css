@@ -4977,3 +4977,31 @@ html[data-theme="dark"] .par-dock-btn.active {
   color: #7dd3fc;
   box-shadow: 0 2px 0 #090f1d, inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
+
+/* Mistake & Revision Notebook Responsive Filters & Completed Card Tone */
+.mis-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mis-search-field {
+  grid-column: span 2;
+}
+
+.mis-card-done {
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 42%);
+}
+
+html[data-theme="dark"] .mis-card-done {
+  background: linear-gradient(180deg, #102a22 0%, #131c2e 48%);
+}
+
+@media (max-width: 768px) {
+  .mis-filter-grid {
+    grid-template-columns: 1fr;
+  }
+  .mis-search-field {
+    grid-column: span 1;
+  }
+}

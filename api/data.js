@@ -48,6 +48,7 @@ async function handleGetBootstrap(db, studentUserId) {
   const attempts = [];
   const pyqPapers = [];
   const parentAssignedTests = [];
+  const vocabTestHistory = [];
   let settings = null;
   let syncPulse = { parentUpdatedAt: 0, studentUpdatedAt: 0 };
 
@@ -73,6 +74,8 @@ async function handleGetBootstrap(db, studentUserId) {
       pyqPapers.push(doc.value);
     } else if (doc.recordType === 'parent_assigned_test' && doc.value) {
       parentAssignedTests.push(doc.value);
+    } else if (doc.recordType === 'vocab_test_history' && doc.value) {
+      vocabTestHistory.push(doc.value);
     }
   }
 
@@ -88,6 +91,7 @@ async function handleGetBootstrap(db, studentUserId) {
     practiceAttempts: attempts.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).slice(-300),
     pyqPapers: pyqPapers.sort((a, b) => Number(a.year) - Number(b.year)),
     parentAssignedTests: parentAssignedTests.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20),
+    vocabTestHistory: vocabTestHistory.sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)).slice(0, 50),
     vocabulary: vocabDocs,
     studyPlan,
     achievements,
@@ -333,27 +337,140 @@ module.exports = withAuth(async function handler(req, res) {
     if (user.role !== 'student') {
       return sendError(res, 403, 'Only student can update mistakes.', 'FORBIDDEN');
     }
-    const questionId = String(body.questionId || '').trim();
+    const questionId = String(body.questionId || '').trim().slice(0, 120);
     if (!questionId) return sendError(res, 400, 'questionId required.', 'BAD_REQUEST');
 
     const recKey = `mistake:${questionId}`;
     const existing = await db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: recKey });
-    if (!existing) return sendError(res, 404, 'Mistake not found.', 'NOT_FOUND');
+    const upsertSnap = body.upsertMistake && typeof body.upsertMistake === 'object' ? body.upsertMistake : null;
+    if (!existing && !upsertSnap) return sendError(res, 404, 'Mistake not found.', 'NOT_FOUND');
 
-    const nextVal = { ...existing.value };
-    if (typeof body.revised === 'boolean') nextVal.revised = body.revised;
-    if (typeof body.incrementSuccess === 'boolean' && body.incrementSuccess) {
-      nextVal.revisedSuccessCount = (nextVal.revisedSuccessCount || 0) + 1;
-      nextVal.revised = true;
+    const prevVal = existing?.value || {};
+    const prevHist = Array.isArray(prevVal.revisionHistory) ? prevVal.revisionHistory : [];
+    let nextVal;
+
+    if (upsertSnap) {
+      const nextHist = [
+        ...prevHist,
+        ...(Array.isArray(upsertSnap.historyEntry ? [upsertSnap.historyEntry] : upsertSnap.revisionHistory)
+          ? (upsertSnap.historyEntry ? [upsertSnap.historyEntry] : upsertSnap.revisionHistory.slice(-1))
+          : [])
+      ].slice(-20);
+      nextVal = {
+        ...prevVal,
+        questionId,
+        subject: String(upsertSnap.subject || prevVal.subject || 'general').slice(0, 80),
+        chapter: String(upsertSnap.chapter || prevVal.chapter || 'general').slice(0, 100),
+        topic: String(upsertSnap.topic || prevVal.topic || 'Core Concept').slice(0, 120),
+        difficulty: String(upsertSnap.difficulty || prevVal.difficulty || 'Moderate').slice(0, 30),
+        question: String(upsertSnap.question || prevVal.question || '').slice(0, 1000),
+        options: Array.isArray(upsertSnap.options) ? upsertSnap.options.slice(0, 4).map((o) => String(o || '').slice(0, 300)) : (prevVal.options || []),
+        correctIndex: Number.isInteger(upsertSnap.correctIndex) ? upsertSnap.correctIndex : (prevVal.correctIndex ?? 0),
+        explanation: String(upsertSnap.explanation || prevVal.explanation || '').slice(0, 1000),
+        concept: String(upsertSnap.concept || prevVal.concept || '').slice(0, 200),
+        lastSelectedIndex: upsertSnap.lastSelectedIndex ?? prevVal.lastSelectedIndex ?? null,
+        lastAttemptDate: String(upsertSnap.lastAttemptDate || todayKey()).slice(0, 20),
+        lastAttemptAt: Number(upsertSnap.lastAttemptAt || Date.now()),
+        wrongCount: Number(prevVal.wrongCount || 0) + 1,
+        revised: false,
+        revisedAt: null,
+        revisedSuccessCount: Number(prevVal.revisedSuccessCount || 0),
+        aiRemediation: upsertSnap.aiRemediation || prevVal.aiRemediation || null,
+        sourceMode: String(upsertSnap.sourceMode || prevVal.sourceMode || 'practice').slice(0, 50),
+        sourceTitle: String(upsertSnap.sourceTitle || prevVal.sourceTitle || '').slice(0, 140),
+        vocabWordId: upsertSnap.vocabWordId || prevVal.vocabWordId || null,
+        vocabWord: upsertSnap.vocabWord || prevVal.vocabWord || null,
+        vocabQuizMode: upsertSnap.vocabQuizMode || prevVal.vocabQuizMode || null,
+        hindiMeaning: upsertSnap.hindiMeaning || prevVal.hindiMeaning || null,
+        englishMeaning: upsertSnap.englishMeaning || prevVal.englishMeaning || null,
+        typedAnswer: upsertSnap.typedAnswer || prevVal.typedAnswer || null,
+        revisionHistory: nextHist,
+        updatedAt: Date.now()
+      };
+    } else {
+      const nextHist = [...prevHist];
+      if (body.historyEntry && typeof body.historyEntry === 'object') {
+        nextHist.push(body.historyEntry);
+      } else if (typeof body.revised === 'boolean') {
+        nextHist.push({
+          action: body.revised ? (body.incrementSuccess ? 'retried_pass' : 'marked_revised') : 'reopened',
+          at: Date.now(),
+          dateKey: todayKey()
+        });
+      }
+      nextVal = { ...prevVal, revisionHistory: nextHist.slice(-20) };
+      if (typeof body.revised === 'boolean') {
+        nextVal.revised = body.revised;
+        nextVal.revisedAt = body.revised ? Number(body.revisedAt || Date.now()) : null;
+      }
+      if (typeof body.revisedSuccessCount === 'number') {
+        nextVal.revisedSuccessCount = Math.max(Number(nextVal.revisedSuccessCount || 0), Number(body.revisedSuccessCount || 0));
+      }
+      if (typeof body.incrementSuccess === 'boolean' && body.incrementSuccess) {
+        nextVal.revisedSuccessCount = (nextVal.revisedSuccessCount || 0) + 1;
+        nextVal.revised = true;
+        nextVal.revisedAt = nextVal.revisedAt || Date.now();
+      }
+      if (body.aiRemediation && typeof body.aiRemediation === 'object') {
+        nextVal.aiRemediation = body.aiRemediation;
+      }
+      nextVal.updatedAt = Date.now();
     }
-    nextVal.updatedAt = Date.now();
 
     await db.collection('studentProgress').updateOne(
       { userId: studentUserId, recordKey: recKey },
-      { $set: { value: nextVal, updatedAt: now } }
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: recKey,
+          recordType: 'mistake',
+          chapterId: nextVal.chapter || null,
+          subjectId: nextVal.subject || null,
+          value: nextVal,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
     );
     await touchSyncPulse(db, studentUserId, 'student', 'mistake');
     return sendJson(res, 200, { ok: true, mistake: nextVal });
+  }
+
+  if (resource === 'vocabTestHistory') {
+    if (user.role !== 'student') {
+      return sendError(res, 403, 'Only student can save vocabulary test history.', 'FORBIDDEN');
+    }
+    const id = String(body.id || `vth_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`).trim().slice(0, 80);
+    const entry = {
+      id,
+      quizMode: String(body.quizMode || 'quick').slice(0, 40),
+      quizTitle: String(body.quizTitle || 'Quick Vocab Test').slice(0, 120),
+      chapterId: body.chapterId ? String(body.chapterId).slice(0, 80) : null,
+      chapterTitle: body.chapterTitle ? String(body.chapterTitle).slice(0, 120) : '',
+      total: Math.max(0, Number(body.total || 0)),
+      correct: Math.max(0, Number(body.correct || 0)),
+      wrongCount: Math.max(0, Number(body.wrongCount || 0)),
+      accuracy: Math.max(0, Math.min(100, Number(body.accuracy || 0))),
+      wrongWords: Array.isArray(body.wrongWords) ? body.wrongWords.slice(0, 30) : [],
+      submittedAt: Number(body.submittedAt || Date.now()),
+      dateKey: String(body.dateKey || todayKey()).slice(0, 20)
+    };
+    await db.collection('studentProgress').updateOne(
+      { userId: studentUserId, recordKey: `vocab_test_history:${id}` },
+      {
+        $set: {
+          userId: studentUserId,
+          recordKey: `vocab_test_history:${id}`,
+          recordType: 'vocab_test_history',
+          chapterId: entry.chapterId,
+          value: entry,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+    await touchSyncPulse(db, studentUserId, 'student', 'vocabTestHistory');
+    return sendJson(res, 200, { ok: true, entry });
   }
 
   if (resource === 'question') {

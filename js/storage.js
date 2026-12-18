@@ -218,6 +218,35 @@
     });
   }
 
+  async function saveVocabTestResult(entry) {
+    const rec = {
+      id: entry.id || `vth_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      quizMode: entry.quizMode || 'quick',
+      quizTitle: entry.quizTitle || 'Quick Vocab Test',
+      chapterId: entry.chapterId || null,
+      chapterTitle: entry.chapterTitle || '',
+      total: Number(entry.total || 0),
+      correct: Number(entry.correct || 0),
+      wrongCount: Number(entry.wrongCount || 0),
+      accuracy: Number(entry.accuracy || 0),
+      wrongWords: Array.isArray(entry.wrongWords) ? entry.wrongWords.slice(0, 30) : [],
+      submittedAt: Number(entry.submittedAt || Date.now()),
+      dateKey: entry.dateKey || todayKey()
+    };
+    const existing = (await getKV('vocabTestHistory', [])) || [];
+    const next = [rec, ...existing.filter((x) => x && x.id !== rec.id)].slice(0, 50);
+    await setKV('vocabTestHistory', next);
+    if (navigator.onLine && global.ARApi?.saveVocabTestHistory && global.ARAuth?.isStudent?.()) {
+      global.ARApi.saveVocabTestHistory(rec).catch(() => {});
+    }
+    return rec;
+  }
+
+  async function getVocabTestHistory() {
+    const list = (await getKV('vocabTestHistory', [])) || [];
+    return [...list].sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+  }
+
   async function getKV(key, defaultValue = null) {
     const rec = await idbGet('kv', key);
     return rec ? rec.value : defaultValue;
@@ -434,6 +463,7 @@
       }
       if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
       if (Array.isArray(data.parentAssignedTests)) await setKV('parentAssignedTests', data.parentAssignedTests);
+      if (Array.isArray(data.vocabTestHistory)) await setKV('vocabTestHistory', data.vocabTestHistory);
       if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
       if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
       if (data.syncPulse && typeof data.syncPulse === 'object') await setKV('syncPulse', data.syncPulse);
@@ -507,7 +537,10 @@
     await addStudySeconds(Math.max(15, entry.timeSpentSec || 25), entry.dateKey, 1);
 
     if (!entry.isCorrect && attempt.questionSnapshot) {
-      await upsertMistake(attempt.questionSnapshot, entry.selectedIndex, entry.dateKey);
+      await upsertMistake(attempt.questionSnapshot, entry.selectedIndex, entry.dateKey, {
+        sourceMode: entry.mode || 'practice',
+        sourceTitle: attempt.questionSnapshot.sourceTitle || ''
+      });
     }
 
     await enqueueSync('practice_attempt', entry);
@@ -519,28 +552,62 @@
     return all.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
   }
 
-  async function upsertMistake(question, selectedIndex, dateKey = todayKey()) {
-    const existing = await idbGet('mistakes', question.id);
+  async function upsertMistake(question, selectedIndex, dateKey = todayKey(), meta = {}) {
+    const qId = question.id || question.questionId;
+    if (!qId) return null;
+    const existing = await idbGet('mistakes', qId);
+    const prevHist = Array.isArray(existing?.revisionHistory) ? existing.revisionHistory : [];
+    const nowMs = Date.now();
+    const sourceMode = meta.sourceMode || question.sourceMode || existing?.sourceMode || 'practice';
+    const sourceTitle = meta.sourceTitle || question.sourceTitle || existing?.sourceTitle || '';
+    const historyEntry = {
+      action: 'missed',
+      sourceMode,
+      title: sourceTitle,
+      selectedIndex,
+      detail: meta.detail || '',
+      at: nowMs,
+      dateKey
+    };
+    const subId = question.subject || question.subjectId || (String(sourceMode).startsWith('vocab') ? 'vocab' : (existing?.subject || 'general'));
+    const chId = question.chapter || question.chapterId || existing?.chapter || 'general';
     const entry = {
-      questionId: question.id,
-      subject: question.subject,
-      chapter: question.chapter,
-      topic: question.topic || 'General Topic',
-      difficulty: question.difficulty || 'Moderate',
+      questionId: qId,
+      subject: subId,
+      chapter: chId,
+      topic: question.topic || existing?.topic || 'General Topic',
+      difficulty: question.difficulty || existing?.difficulty || 'Moderate',
       question: question.question,
-      options: question.options,
-      correctIndex: question.correctIndex,
-      explanation: question.explanation,
-      concept: question.concept || '',
+      options: Array.isArray(question.options) ? question.options : (existing?.options || []),
+      correctIndex: Number.isInteger(question.correctIndex) ? question.correctIndex : (existing?.correctIndex ?? 0),
+      explanation: question.explanation || existing?.explanation || '',
+      concept: question.concept || existing?.concept || '',
       lastSelectedIndex: selectedIndex,
       lastAttemptDate: dateKey,
-      lastAttemptAt: Date.now(),
+      lastAttemptAt: nowMs,
       wrongCount: (existing ? existing.wrongCount : 0) + 1,
       revised: false,
+      revisedAt: null,
       revisedSuccessCount: existing ? (existing.revisedSuccessCount || 0) : 0,
-      aiRemediation: existing ? existing.aiRemediation : null
+      aiRemediation: existing ? existing.aiRemediation : null,
+      sourceMode,
+      sourceTitle,
+      sourceAttemptId: meta.attemptId || existing?.sourceAttemptId || null,
+      vocabWordId: question.vocabWordId || existing?.vocabWordId || null,
+      vocabWord: question.vocabWord || existing?.vocabWord || null,
+      vocabQuizMode: question.vocabQuizMode || existing?.vocabQuizMode || null,
+      hindiMeaning: question.hindiMeaning || existing?.hindiMeaning || null,
+      englishMeaning: question.englishMeaning || existing?.englishMeaning || null,
+      typedAnswer: meta.typedAnswer || question.typedAnswer || existing?.typedAnswer || null,
+      revisionHistory: [...prevHist, historyEntry].slice(-20)
     };
     await idbPut('mistakes', entry);
+    if (meta.syncImmediate && navigator.onLine && global.ARApi?.getCsrfToken?.() && global.ARAuth?.isStudent?.()) {
+      global.ARApi.updateMistake({
+        questionId: entry.questionId,
+        upsertMistake: { ...entry, historyEntry }
+      }).catch(() => {});
+    }
     return entry;
   }
 
@@ -552,13 +619,61 @@
   async function updateMistake(questionId, updates) {
     const existing = await idbGet('mistakes', questionId);
     if (!existing) return null;
-    const next = { ...existing, ...updates };
+    const prevHist = Array.isArray(existing.revisionHistory) ? existing.revisionHistory : [];
+    const nowMs = Date.now();
+    const dKey = todayKey();
+    let historyEntry = updates.historyEntry || null;
+    if (!historyEntry && typeof updates.revised === 'boolean') {
+      historyEntry = {
+        action: updates.revised ? (updates.incrementSuccess ? 'retried_pass' : 'marked_revised') : 'reopened',
+        title: updates.sourceTitle || '',
+        at: nowMs,
+        dateKey: dKey
+      };
+    } else if (!historyEntry && updates.aiRemediation) {
+      historyEntry = { action: 'ai_remedy', at: nowMs, dateKey: dKey };
+    }
+    const nextHist = historyEntry ? [...prevHist, historyEntry].slice(-20) : prevHist;
+    const revisedAt = typeof updates.revised === 'boolean'
+      ? (updates.revised ? (updates.revisedAt || nowMs) : null)
+      : existing.revisedAt;
+    const next = {
+      ...existing,
+      ...updates,
+      revisedAt,
+      revisionHistory: nextHist,
+      updatedAt: nowMs
+    };
+    delete next.historyEntry;
     await idbPut('mistakes', next);
-    await enqueueSync('mistake_update', {
-      questionId,
-      revised: next.revised,
-      revisedSuccessCount: next.revisedSuccessCount
-    });
+
+    let syncedRemote = false;
+    if (navigator.onLine && global.ARApi?.getCsrfToken?.() && global.ARAuth?.isStudent?.()) {
+      try {
+        await global.ARApi.updateMistake({
+          questionId,
+          revised: next.revised,
+          revisedAt: next.revisedAt,
+          revisedSuccessCount: next.revisedSuccessCount,
+          incrementSuccess: Boolean(updates.incrementSuccess),
+          aiRemediation: updates.aiRemediation || undefined,
+          historyEntry: historyEntry || undefined
+        });
+        syncedRemote = true;
+      } catch (_err) {
+        syncedRemote = false;
+      }
+    }
+    if (!syncedRemote) {
+      await enqueueSync('mistake_update', {
+        questionId,
+        revised: next.revised,
+        revisedAt: next.revisedAt,
+        revisedSuccessCount: next.revisedSuccessCount,
+        aiRemediation: updates.aiRemediation || undefined,
+        historyEntry: historyEntry || undefined
+      });
+    }
     return next;
   }
 
@@ -670,7 +785,11 @@
     if (Array.isArray(rec.items)) {
       for (const item of rec.items) {
         if (item.selectedIndex !== null && item.selectedIndex !== undefined && !item.isCorrect && item.questionSnapshot) {
-          await upsertMistake(item.questionSnapshot, item.selectedIndex, dateKey);
+          await upsertMistake(item.questionSnapshot, item.selectedIndex, dateKey, {
+            sourceMode: rec.examType || 'mock_exam',
+            sourceTitle: rec.title || 'Mock Examination',
+            attemptId: rec.id
+          });
         }
       }
     }
@@ -862,7 +981,11 @@
     if (Array.isArray(rec.items)) {
       for (const item of rec.items) {
         if (item.selectedIndex !== null && item.selectedIndex !== undefined && !item.isCorrect && item.questionSnapshot) {
-          await upsertMistake(item.questionSnapshot, item.selectedIndex, dateKey);
+          await upsertMistake(item.questionSnapshot, item.selectedIndex, dateKey, {
+            sourceMode: rec.examType || 'chapter_test',
+            sourceTitle: rec.title || (isDailyChapter ? 'Daily 100-Q Exam' : 'Chapter Test'),
+            attemptId: rec.id
+          });
         }
       }
     }
@@ -1271,6 +1394,8 @@
     toggleBookmarkedQuestion,
     getStudyPlan,
     getParentAssignedTests,
+    saveVocabTestResult,
+    getVocabTestHistory,
     getGeminiLocks,
     getGeminiLock,
     updateGeminiLock,

@@ -3272,7 +3272,9 @@
       s.onReassessComplete(accuracy >= 70, {
         correctCount: correct.length,
         totalQuestions: s.questions.length,
-        accuracy
+        accuracy,
+        correctQuestionIds: correct.map((q) => q.id).filter(Boolean),
+        wrongQuestionIds: wrong.map((q) => q.id).filter(Boolean)
       });
     }
 

@@ -152,6 +152,58 @@ module.exports = withAuth(async function handler(req, res) {
             createdAt: now,
             updatedAt: now
           });
+          const offDateKey = todayKey(graded.submittedAt);
+          for (const item of graded.items) {
+            if (item.selectedIndex !== null && !item.isCorrect && item.questionSnapshot) {
+              const mKey = `mistake:${item.questionId}`;
+              const existingM = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: mKey });
+              const prevM = existingM && existingM.value;
+              const subId = item.subject || item.questionSnapshot.subject || item.questionSnapshot.subjectId || syntheticFrozen.subjectId || 'general';
+              const chId = item.chapter || item.questionSnapshot.chapter || item.questionSnapshot.chapterId || syntheticFrozen.chapterId || 'general';
+              const prevHist = Array.isArray(prevM?.revisionHistory) ? prevM.revisionHistory : [];
+              await db.collection('studentProgress').updateOne(
+                { userId: user.userId, recordKey: mKey },
+                {
+                  $set: {
+                    userId: user.userId,
+                    recordKey: mKey,
+                    recordType: 'mistake',
+                    chapterId: chId,
+                    subjectId: subId,
+                    value: {
+                      questionId: item.questionId,
+                      subject: subId,
+                      chapter: chId,
+                      topic: item.topic || 'Core Concept',
+                      difficulty: item.difficulty || 'Moderate',
+                      question: item.questionSnapshot.question,
+                      options: item.questionSnapshot.options,
+                      correctIndex: item.correctIndex,
+                      explanation: item.questionSnapshot.explanation || '',
+                      concept: item.questionSnapshot.concept || '',
+                      lastSelectedIndex: item.selectedIndex,
+                      lastAttemptDate: offDateKey,
+                      lastAttemptAt: graded.submittedAt.getTime(),
+                      wrongCount: (prevM ? prevM.wrongCount : 0) + 1,
+                      revised: false,
+                      revisedAt: null,
+                      revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0,
+                      aiRemediation: prevM ? prevM.aiRemediation : null,
+                      sourceMode: syntheticFrozen.examType || 'chapter_test',
+                      sourceTitle: syntheticFrozen.title || '',
+                      sourceAttemptId: syntheticFrozen.attemptId,
+                      revisionHistory: [
+                        ...prevHist,
+                        { action: 'missed', sourceMode: syntheticFrozen.examType || 'chapter_test', title: syntheticFrozen.title || '', selectedIndex: item.selectedIndex, at: graded.submittedAt.getTime(), dateKey: offDateKey }
+                      ].slice(-20)
+                    },
+                    updatedAt: now
+                  }
+                },
+                { upsert: true }
+              );
+            }
+          }
           if (p.usedParentDoc && syntheticFrozen.chapterId && (syntheticFrozen.examType === 'chapter_test' || syntheticFrozen.examType === 'daily_chapter')) {
             const chKey = `chapter:${syntheticFrozen.chapterId}`;
             const [chMetaDoc, existingChDoc] = await Promise.all([
@@ -245,6 +297,17 @@ module.exports = withAuth(async function handler(req, res) {
         const mKey = `mistake:${att.questionId}`;
         const existingM = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: mKey });
         const prevM = existingM && existingM.value;
+        const subId = att.subject || att.questionSnapshot.subject || att.questionSnapshot.subjectId || 'general';
+        const chId = att.chapter || att.questionSnapshot.chapter || att.questionSnapshot.chapterId || 'general';
+        const prevHist = Array.isArray(prevM?.revisionHistory) ? prevM.revisionHistory : [];
+        const histEvt = {
+          action: 'missed',
+          sourceMode: att.mode || 'practice',
+          title: att.questionSnapshot.sourceTitle || '',
+          selectedIndex: att.selectedIndex,
+          at: att.timestamp || Date.now(),
+          dateKey
+        };
         await db.collection('studentProgress').updateOne(
           { userId: user.userId, recordKey: mKey },
           {
@@ -252,12 +315,12 @@ module.exports = withAuth(async function handler(req, res) {
               userId: user.userId,
               recordKey: mKey,
               recordType: 'mistake',
-              chapterId: att.chapter,
-              subjectId: att.subject,
+              chapterId: chId,
+              subjectId: subId,
               value: {
                 questionId: att.questionId,
-                subject: att.subject,
-                chapter: att.chapter,
+                subject: subId,
+                chapter: chId,
                 topic: att.topic || 'Core Concept',
                 difficulty: att.questionSnapshot.difficulty || 'Moderate',
                 question: att.questionSnapshot.question,
@@ -270,7 +333,12 @@ module.exports = withAuth(async function handler(req, res) {
                 lastAttemptAt: att.timestamp || Date.now(),
                 wrongCount: (prevM ? prevM.wrongCount : 0) + 1,
                 revised: false,
-                revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0
+                revisedAt: null,
+                revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0,
+                aiRemediation: prevM ? prevM.aiRemediation : null,
+                sourceMode: att.mode || prevM?.sourceMode || 'practice',
+                sourceTitle: att.questionSnapshot.sourceTitle || prevM?.sourceTitle || '',
+                revisionHistory: [...prevHist, histEvt].slice(-20)
               },
               updatedAt: now
             }
@@ -313,12 +381,17 @@ module.exports = withAuth(async function handler(req, res) {
       const recKey = `mistake:${p.questionId}`;
       const existing = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: recKey });
       if (existing) {
+        const prevHist = Array.isArray(existing.value?.revisionHistory) ? existing.value.revisionHistory : [];
+        const nextHist = p.historyEntry ? [...prevHist, p.historyEntry].slice(-20) : prevHist;
         await db.collection('studentProgress').updateOne(
           { userId: user.userId, recordKey: recKey },
           {
             $set: {
               'value.revised': Boolean(p.revised),
+              'value.revisedAt': p.revised ? Number(p.revisedAt || Date.now()) : null,
               'value.revisedSuccessCount': Math.max(existing.value.revisedSuccessCount || 0, Number(p.revisedSuccessCount || 0)),
+              'value.revisionHistory': nextHist,
+              ...(p.aiRemediation ? { 'value.aiRemediation': p.aiRemediation } : {}),
               updatedAt: now
             }
           }

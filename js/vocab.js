@@ -546,6 +546,141 @@
     draw();
   }
 
+  async function recordVocabMistake({
+    wordObj,
+    quizMode = 'quick',
+    quizTitle = 'Quick Vocab Test',
+    questionText = '',
+    options = [],
+    correctIndex = 0,
+    selectedIndex = 0,
+    typedAnswer = null,
+    chapterId = null,
+    explanation = ''
+  }) {
+    if (!wordObj || !wordObj.wordId || !global.ARStorage?.upsertMistake) return;
+    const chId = chapterId || wordObj.chapterId || 'vocab-general';
+    const expText = explanation || [
+      wordObj.englishMeaning ? `English: ${wordObj.englishMeaning}` : '',
+      wordObj.hindiMeaning ? `Hindi: ${wordObj.hindiMeaning}` : '',
+      wordObj.hindiDefinition ? `(${wordObj.hindiDefinition})` : '',
+      wordObj.ncertLine || wordObj.ncertExample ? `Example: ${wordObj.ncertLine || wordObj.ncertExample}` : ''
+    ].filter(Boolean).join(' • ');
+    const snap = {
+      id: `voc_${quizMode}_${wordObj.wordId}`,
+      subject: 'vocab',
+      chapter: chId,
+      topic: quizTitle,
+      difficulty: quizMode === 'spelling' || quizMode === 'blank' ? 'Hard' : 'Moderate',
+      question: questionText,
+      options: options.slice(0, 4),
+      correctIndex,
+      explanation: expText,
+      concept: wordObj.word,
+      vocabWordId: wordObj.wordId,
+      vocabWord: wordObj.word,
+      vocabQuizMode: quizMode,
+      hindiMeaning: wordObj.hindiMeaning || '',
+      englishMeaning: wordObj.englishMeaning || ''
+    };
+    await global.ARStorage.upsertMistake(snap, selectedIndex, global.ARStorage.todayKey(), {
+      sourceMode: `vocab_${quizMode}`,
+      sourceTitle: quizTitle,
+      typedAnswer: typedAnswer || null,
+      detail: typedAnswer ? `Typed: "${typedAnswer}"` : '',
+      syncImmediate: true
+    });
+  }
+
+  function buildSpellingDistractors(correctWord, typedWord, wordsPool = []) {
+    const clean = String(correctWord || '').trim();
+    const typed = String(typedWord || '').trim();
+    const opts = [clean];
+    const addOpt = (cand) => {
+      const s = String(cand || '').trim();
+      if (!s || opts.some((o) => o.toLowerCase() === s.toLowerCase())) return;
+      opts.push(s);
+    };
+    if (typed) addOpt(typed);
+    if (clean.length >= 4) {
+      addOpt(clean.slice(0, 2) + clean.charAt(3) + clean.charAt(2) + clean.slice(4));
+      addOpt(clean.replace(/e/i, 'a'));
+      addOpt(clean.slice(0, -1) + (clean.endsWith('s') ? 'es' : 's'));
+    }
+    for (const w of wordsPool) {
+      if (opts.length >= 4) break;
+      if (w?.word && w.word.toLowerCase() !== clean.toLowerCase()) addOpt(w.word);
+    }
+    while (opts.length < 4) opts.push(`${clean}${opts.length}`);
+    const finalOpts = opts.slice(0, 4).sort(() => Math.random() - 0.5);
+    const correctIndex = finalOpts.findIndex((o) => o.toLowerCase() === clean.toLowerCase());
+    const selectedIndex = typed ? finalOpts.findIndex((o) => o.toLowerCase() === typed.toLowerCase()) : -1;
+    return {
+      options: finalOpts,
+      correctIndex: correctIndex >= 0 ? correctIndex : 0,
+      selectedIndex: selectedIndex >= 0 ? selectedIndex : (correctIndex === 0 ? 1 : 0)
+    };
+  }
+
+  async function finalizeVocabQuizSession({ quizMode, quizTitle, chapterId, total, correct, wrongItems }) {
+    const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+    let chTitle = '';
+    if (chapterId && global.ARStorage?.getSubjects) {
+      try {
+        const subs = await global.ARStorage.getSubjects();
+        for (const s of subs) {
+          const found = (s.chapters || []).find((c) => c.id === chapterId);
+          if (found) { chTitle = found.title; break; }
+        }
+      } catch (_e) {}
+    }
+    if (global.ARStorage?.saveVocabTestResult) {
+      await global.ARStorage.saveVocabTestResult({
+        quizMode,
+        quizTitle,
+        chapterId: chapterId || null,
+        chapterTitle: chTitle,
+        total,
+        correct,
+        wrongCount: wrongItems.length,
+        accuracy: pct,
+        wrongWords: wrongItems.map((w) => ({
+          wordId: w.wordId,
+          word: w.word,
+          hindiMeaning: w.hindiMeaning || ''
+        }))
+      });
+    }
+    return pct;
+  }
+
+  function renderVocabQuizCompletionHtml(esc, badgeLabel, score, total, pct, wrongItems) {
+    return `
+      <div style="text-align:center;padding:12px 0;">
+        <div class="badge ${pct >= 60 ? 'badge-success' : 'badge-warning'}">${esc(badgeLabel)}</div>
+        <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${total} (${pct}%)</h3>
+        <p class="small-note">
+          ${wrongItems.length > 0
+            ? `${wrongItems.length} galat word(s) <strong>Revision &amp; Mistakes (Vocab Category)</strong> aur <strong>History</strong> me save ho gaye hain.`
+            : '100% Shabash! Koi galti nahi hui.'}
+        </p>
+        ${wrongItems.length > 0 ? `
+          <div class="row-wrap" style="justify-content:center;gap:6px;margin:8px 0 12px;">
+            ${wrongItems.slice(0, 6).map((w) => `<span class="badge badge-danger">${esc(w.word)}</span>`).join('')}
+          </div>
+          <button type="button" class="btn btn-warning btn-sm" id="vq-open-mistakes-btn">Revise ${wrongItems.length} Wrong Word(s) &rarr;</button>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function bindVocabMistakeShortcut(bodyEl) {
+    bodyEl.querySelector('#vq-open-mistakes-btn')?.addEventListener('click', () => {
+      global.ARApp?.closeDialog?.();
+      global.ARApp?.navigate?.('mistakes', { sourceFilter: 'vocab' });
+    });
+  }
+
   function openVocabTestModal(words, chapterId = null, onComplete = null) {
     const esc = global.ARAnalytics.escapeHtml;
     const pool = [...words].sort(() => Math.random() - 0.5).slice(0, Math.min(10, words.length));
@@ -556,21 +691,29 @@
 
     let idx = 0;
     let score = 0;
+    const wrongItems = [];
+    let completed = false;
 
     function renderStep(bodyEl) {
       if (idx >= pool.length) {
         const pct = Math.round((score / pool.length) * 100);
-        bodyEl.innerHTML = `
-          <div style="text-align:center;padding:12px 0;">
-            <div class="badge badge-success">Vocabulary Test Complete</div>
-            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
-            <p class="small-note">Great job strengthening your English &amp; Hindi terminology!</p>
-          </div>
-        `;
-        if (chapterId && pct >= 60) {
-          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
-            if (onComplete) onComplete();
-          });
+        bodyEl.innerHTML = renderVocabQuizCompletionHtml(esc, 'Quick Vocab Test Complete', score, pool.length, pct, wrongItems);
+        bindVocabMistakeShortcut(bodyEl);
+        if (!completed) {
+          completed = true;
+          finalizeVocabQuizSession({
+            quizMode: 'quick',
+            quizTitle: 'Quick Vocab Test',
+            chapterId,
+            total: pool.length,
+            correct: score,
+            wrongItems
+          }).catch(() => {});
+          if (chapterId && pct >= 60) {
+            global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+              if (onComplete) onComplete();
+            });
+          }
         }
         return;
       }
@@ -578,15 +721,17 @@
       const w = pool[idx];
       const distractors = words.filter((x) => x.wordId !== w.wordId).sort(() => Math.random() - 0.5).slice(0, 3);
       const options = [w, ...distractors].sort(() => Math.random() - 0.5);
+      const optionLabels = options.map((opt) => `${opt.englishMeaning}${opt.hindiMeaning ? ` (${opt.hindiMeaning})` : ''}`);
+      const correctIdx = options.findIndex((o) => o.wordId === w.wordId);
 
       bodyEl.innerHTML = `
         <div class="small-note" style="margin-bottom:8px;">Question ${idx + 1} of ${pool.length}</div>
         <h3 style="margin:0 0 12px;color:var(--navy-900);">What is the meaning of "<strong>${esc(w.word)}</strong>"?</h3>
         <div class="options-list">
-          ${options.map((opt, i) => `
+          ${optionLabels.map((lbl, i) => `
             <button type="button" class="option-btn" data-vq-opt="${i}">
               <span class="option-key">${['A', 'B', 'C', 'D'][i]}</span>
-              <span class="option-label">${esc(opt.englishMeaning)} (${esc(opt.hindiMeaning)})</span>
+              <span class="option-label">${esc(lbl)}</span>
             </button>
           `).join('')}
         </div>
@@ -595,9 +740,24 @@
 
       bodyEl.querySelectorAll('[data-vq-opt]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const picked = options[Number(btn.getAttribute('data-vq-opt'))];
+          const pickedIdx = Number(btn.getAttribute('data-vq-opt'));
+          const picked = options[pickedIdx];
           const ok = picked.wordId === w.wordId;
-          if (ok) score++;
+          if (ok) {
+            score++;
+          } else {
+            wrongItems.push(w);
+            recordVocabMistake({
+              wordObj: w,
+              quizMode: 'quick',
+              quizTitle: 'Quick Vocab Test',
+              questionText: `What is the meaning of "${w.word}"?`,
+              options: optionLabels,
+              correctIndex: correctIdx,
+              selectedIndex: pickedIdx,
+              chapterId
+            }).catch(() => {});
+          }
           bodyEl.querySelectorAll('[data-vq-opt]').forEach((b, i) => {
             b.disabled = true;
             if (options[i].wordId === w.wordId) b.classList.add('is-correct');
@@ -605,7 +765,7 @@
           });
           bodyEl.querySelector('#vq-fb').innerHTML = ok
             ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
-            : `<span style="color:var(--danger-text);font-weight:700;">Meaning: ${esc(w.englishMeaning)} (${esc(w.hindiMeaning)})</span>`;
+            : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Meaning: ${esc(w.englishMeaning)} (${esc(w.hindiMeaning)})</span>`;
           setTimeout(() => {
             idx++;
             renderStep(bodyEl);
@@ -631,21 +791,29 @@
     const pool = [...eligible].sort(() => Math.random() - 0.5).slice(0, Math.min(10, eligible.length));
     let idx = 0;
     let score = 0;
+    const wrongItems = [];
+    let completed = false;
 
     function renderRound(bodyEl) {
       if (idx >= pool.length) {
         const pct = Math.round((score / pool.length) * 100);
-        bodyEl.innerHTML = `
-          <div style="text-align:center;padding:12px 0;">
-            <div class="badge badge-success">Synonym / Antonym Match Complete</div>
-            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
-            <p class="small-note">Awesome vocabulary mastery!</p>
-          </div>
-        `;
-        if (chapterId && pct >= 60) {
-          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
-            if (onComplete) onComplete();
-          });
+        bodyEl.innerHTML = renderVocabQuizCompletionHtml(esc, 'Synonym / Antonym Match Complete', score, pool.length, pct, wrongItems);
+        bindVocabMistakeShortcut(bodyEl);
+        if (!completed) {
+          completed = true;
+          finalizeVocabQuizSession({
+            quizMode: 'synonym',
+            quizTitle: 'Synonym / Antonym Match',
+            chapterId,
+            total: pool.length,
+            correct: score,
+            wrongItems
+          }).catch(() => {});
+          if (chapterId && pct >= 60) {
+            global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+              if (onComplete) onComplete();
+            });
+          }
         }
         return;
       }
@@ -664,6 +832,7 @@
       const uniqueDistractors = [...new Set(otherTerms)].sort(() => Math.random() - 0.5).slice(0, 3);
       while (uniqueDistractors.length < 3) uniqueDistractors.push(`Option ${uniqueDistractors.length + 1}`);
       const options = [correctTerm, ...uniqueDistractors].sort(() => Math.random() - 0.5);
+      const correctIdx = options.indexOf(correctTerm);
 
       bodyEl.innerHTML = `
         <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
@@ -686,9 +855,25 @@
 
       bodyEl.querySelectorAll('[data-sag-opt]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const picked = options[Number(btn.getAttribute('data-sag-opt'))];
+          const pickedIdx = Number(btn.getAttribute('data-sag-opt'));
+          const picked = options[pickedIdx];
           const ok = picked === correctTerm;
-          if (ok) score++;
+          if (ok) {
+            score++;
+          } else {
+            wrongItems.push(w);
+            recordVocabMistake({
+              wordObj: w,
+              quizMode: 'synonym',
+              quizTitle: 'Synonym / Antonym Match',
+              questionText: `Which word is ${askSyn ? 'a Synonym (similar meaning)' : 'an Antonym (opposite)'} of "${w.word}"?`,
+              options,
+              correctIndex: correctIdx >= 0 ? correctIdx : 0,
+              selectedIndex: pickedIdx,
+              chapterId,
+              explanation: `${askSyn ? 'Synonym' : 'Antonym'} of "${w.word}" is "${correctTerm}". Meaning: ${w.englishMeaning || ''} (${w.hindiMeaning || ''}).`
+            }).catch(() => {});
+          }
           bodyEl.querySelectorAll('[data-sag-opt]').forEach((b, i) => {
             b.disabled = true;
             if (options[i] === correctTerm) b.classList.add('is-correct');
@@ -696,7 +881,7 @@
           });
           bodyEl.querySelector('#sag-fb').innerHTML = ok
             ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
-            : `<span style="color:var(--danger-text);font-weight:700;">Answer: ${esc(correctTerm)}</span>`;
+            : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Answer: ${esc(correctTerm)}</span>`;
           setTimeout(() => {
             idx++;
             renderRound(bodyEl);
@@ -721,9 +906,11 @@
     const pool = [...words].sort(() => Math.random() - 0.5).slice(0, Math.min(10, words.length));
     let idx = 0;
     let score = 0;
+    const wrongItems = [];
+    let completed = false;
 
     function buildPrompt(w) {
-      const sentence = String(w.ncertExample || '').trim();
+      const sentence = String(w.ncertExample || w.ncertLine || '').trim();
       const target = String(w.word || '').trim();
       if (sentence && target) {
         const re = new RegExp(`\\b${escapeRegExp(target)}\\b`, 'i');
@@ -735,17 +922,23 @@
     function renderBlankStep(bodyEl) {
       if (idx >= pool.length) {
         const pct = Math.round((score / pool.length) * 100);
-        bodyEl.innerHTML = `
-          <div style="text-align:center;padding:12px 0;">
-            <div class="badge badge-success">Fill-in-the-Blank Complete</div>
-            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
-            <p class="small-note">NCERT sentence usage practice finished!</p>
-          </div>
-        `;
-        if (chapterId && pct >= 60) {
-          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
-            if (onComplete) onComplete();
-          });
+        bodyEl.innerHTML = renderVocabQuizCompletionHtml(esc, 'Fill-in-the-Blank Complete', score, pool.length, pct, wrongItems);
+        bindVocabMistakeShortcut(bodyEl);
+        if (!completed) {
+          completed = true;
+          finalizeVocabQuizSession({
+            quizMode: 'blank',
+            quizTitle: 'NCERT Fill-in-the-Blank',
+            chapterId,
+            total: pool.length,
+            correct: score,
+            wrongItems
+          }).catch(() => {});
+          if (chapterId && pct >= 60) {
+            global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+              if (onComplete) onComplete();
+            });
+          }
         }
         return;
       }
@@ -753,6 +946,9 @@
       const w = pool[idx];
       const distractors = words.filter((x) => x.wordId !== w.wordId).sort(() => Math.random() - 0.5).slice(0, 3);
       const options = [w, ...distractors].sort(() => Math.random() - 0.5);
+      const optionLabels = options.map((opt) => opt.word);
+      const correctIdx = options.findIndex((o) => o.wordId === w.wordId);
+      const promptText = buildPrompt(w);
 
       bodyEl.innerHTML = `
         <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
@@ -760,14 +956,14 @@
           <span class="badge badge-sky">NCERT Context</span>
         </div>
         <div class="card card-compact" style="margin-bottom:12px;background:var(--sky-50);">
-          <p style="margin:0;font-weight:700;color:var(--navy-900);font-size:1rem;">${esc(buildPrompt(w))}</p>
+          <p style="margin:0;font-weight:700;color:var(--navy-900);font-size:1rem;">${esc(promptText)}</p>
           <p class="small-note" style="margin:6px 0 0;">Hint: ${esc(w.hindiMeaning || w.englishMeaning || '')}</p>
         </div>
         <div class="options-list">
-          ${options.map((opt, i) => `
+          ${optionLabels.map((lbl, i) => `
             <button type="button" class="option-btn" data-vbk-opt="${i}">
               <span class="option-key">${['A', 'B', 'C', 'D'][i]}</span>
-              <span class="option-label">${esc(opt.word)}</span>
+              <span class="option-label">${esc(lbl)}</span>
             </button>
           `).join('')}
         </div>
@@ -776,9 +972,24 @@
 
       bodyEl.querySelectorAll('[data-vbk-opt]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const picked = options[Number(btn.getAttribute('data-vbk-opt'))];
+          const pickedIdx = Number(btn.getAttribute('data-vbk-opt'));
+          const picked = options[pickedIdx];
           const ok = picked.wordId === w.wordId;
-          if (ok) score++;
+          if (ok) {
+            score++;
+          } else {
+            wrongItems.push(w);
+            recordVocabMistake({
+              wordObj: w,
+              quizMode: 'blank',
+              quizTitle: 'NCERT Fill-in-the-Blank',
+              questionText: `Fill in the blank: ${promptText}`,
+              options: optionLabels,
+              correctIndex: correctIdx >= 0 ? correctIdx : 0,
+              selectedIndex: pickedIdx,
+              chapterId
+            }).catch(() => {});
+          }
           bodyEl.querySelectorAll('[data-vbk-opt]').forEach((b, i) => {
             b.disabled = true;
             if (options[i].wordId === w.wordId) b.classList.add('is-correct');
@@ -786,7 +997,7 @@
           });
           bodyEl.querySelector('#vbk-fb').innerHTML = ok
             ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
-            : `<span style="color:var(--danger-text);font-weight:700;">Correct word: ${esc(w.word)}</span>`;
+            : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Correct word: ${esc(w.word)}</span>`;
           setTimeout(() => {
             idx++;
             renderBlankStep(bodyEl);
@@ -807,6 +1018,8 @@
     const pool = [...words].sort(() => Math.random() - 0.5).slice(0, Math.min(8, words.length));
     let idx = 0;
     let score = 0;
+    const wrongItems = [];
+    let completed = false;
 
     function speakTarget(w) {
       global.ARSpeech?.speak(`Spell the word: ${w.word}`, 'en-IN');
@@ -815,17 +1028,23 @@
     function renderSpellStep(bodyEl) {
       if (idx >= pool.length) {
         const pct = Math.round((score / pool.length) * 100);
-        bodyEl.innerHTML = `
-          <div style="text-align:center;padding:12px 0;">
-            <div class="badge badge-success">Spelling Dictation Complete</div>
-            <h3 style="margin:10px 0 4px;color:var(--navy-900);">${score} / ${pool.length} (${pct}%)</h3>
-            <p class="small-note">Great listening and spelling practice!</p>
-          </div>
-        `;
-        if (chapterId && pct >= 60) {
-          global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
-            if (onComplete) onComplete();
-          });
+        bodyEl.innerHTML = renderVocabQuizCompletionHtml(esc, 'Spelling Dictation Complete', score, pool.length, pct, wrongItems);
+        bindVocabMistakeShortcut(bodyEl);
+        if (!completed) {
+          completed = true;
+          finalizeVocabQuizSession({
+            quizMode: 'spelling',
+            quizTitle: 'Spelling Dictation',
+            chapterId,
+            total: pool.length,
+            correct: score,
+            wrongItems
+          }).catch(() => {});
+          if (chapterId && pct >= 60) {
+            global.ARStorage.saveChapterState(chapterId, { vocabDone: true }).then(() => {
+              if (onComplete) onComplete();
+            });
+          }
         }
         return;
       }
@@ -866,10 +1085,26 @@
         checkBtn.disabled = true;
         inputEl.disabled = true;
         const ok = typed.toLowerCase() === targetWord.toLowerCase();
-        if (ok) score++;
+        if (ok) {
+          score++;
+        } else {
+          wrongItems.push(w);
+          const dist = buildSpellingDistractors(targetWord, typed, words);
+          recordVocabMistake({
+            wordObj: w,
+            quizMode: 'spelling',
+            quizTitle: 'Spelling Dictation',
+            questionText: `Choose correct spelling for "${w.hindiMeaning || w.englishMeaning || targetWord}" (you typed "${typed}"):`,
+            options: dist.options,
+            correctIndex: dist.correctIndex,
+            selectedIndex: dist.selectedIndex,
+            typedAnswer: typed,
+            chapterId
+          }).catch(() => {});
+        }
         bodyEl.querySelector('#vsp-fb').innerHTML = ok
           ? `<span style="color:var(--success-text);font-weight:700;">✓ Correct! (${esc(targetWord)})</span>`
-          : `<span style="color:var(--danger-text);font-weight:700;">Correct spelling: ${esc(targetWord)}</span>`;
+          : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Correct spelling: ${esc(targetWord)}</span>`;
         setTimeout(() => {
           idx++;
           renderSpellStep(bodyEl);

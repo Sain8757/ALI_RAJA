@@ -72,16 +72,27 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
     { upsert: true }
   );
 
-  // 2. Save incorrect questions to Mistake Notebook
+  // 2. Save incorrect questions to Mistake Notebook with source category & revision history
   for (const item of graded.items) {
     if (item.selectedIndex !== null && !item.isCorrect && item.questionSnapshot) {
       const mKey = `mistake:${item.questionId}`;
       const existingM = await db.collection('studentProgress').findOne({ userId, recordKey: mKey });
       const prevM = existingM && existingM.value;
+      const subId = item.subject || item.questionSnapshot.subject || item.questionSnapshot.subjectId || examRecord.subjectId || 'general';
+      const chId = item.chapter || item.questionSnapshot.chapter || item.questionSnapshot.chapterId || examRecord.chapterId || 'general';
+      const prevHist = Array.isArray(prevM?.revisionHistory) ? prevM.revisionHistory : [];
+      const histEvent = {
+        action: 'missed',
+        sourceMode: examRecord.examType || 'chapter_test',
+        title: examRecord.title || '',
+        selectedIndex: item.selectedIndex,
+        at: graded.submittedAt.getTime(),
+        dateKey
+      };
       const entry = {
         questionId: item.questionId,
-        subject: item.subject,
-        chapter: item.chapter,
+        subject: subId,
+        chapter: chId,
         topic: item.topic || 'Core Concept',
         difficulty: item.difficulty || 'Moderate',
         question: item.questionSnapshot.question,
@@ -94,8 +105,13 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
         lastAttemptAt: graded.submittedAt.getTime(),
         wrongCount: (prevM ? prevM.wrongCount : 0) + 1,
         revised: false,
+        revisedAt: null,
         revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0,
-        aiRemediation: prevM ? prevM.aiRemediation : null
+        aiRemediation: prevM ? prevM.aiRemediation : null,
+        sourceMode: examRecord.examType || prevM?.sourceMode || 'chapter_test',
+        sourceTitle: examRecord.title || prevM?.sourceTitle || '',
+        sourceAttemptId: examRecord.attemptId || prevM?.sourceAttemptId || null,
+        revisionHistory: [...prevHist, histEvent].slice(-20)
       };
       await db.collection('studentProgress').updateOne(
         { userId, recordKey: mKey },
@@ -104,8 +120,8 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
             userId,
             recordKey: mKey,
             recordType: 'mistake',
-            chapterId: item.chapter,
-            subjectId: item.subject,
+            chapterId: chId,
+            subjectId: subId,
             value: entry,
             updatedAt: now
           }

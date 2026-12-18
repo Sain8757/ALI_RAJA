@@ -338,7 +338,7 @@
       } else if (route === 'performance') {
         await global.ARResults.renderResultsOrPerformance(main, { ...params, mode: 'performance' });
       } else if (route === 'mistakes') {
-        await global.ARMistakes.renderMistakeNotebook(main);
+        await global.ARMistakes.renderMistakeNotebook(main, params);
       } else if (route === 'daily') {
         await global.ARDaily.renderDailyChallenge(main);
       } else if (route === 'vocab') {

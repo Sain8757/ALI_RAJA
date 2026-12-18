@@ -86,6 +86,7 @@
     saveChapterState: (payload) => request('/api/data?resource=chapterState', { method: 'POST', body: payload }),
     updateVocabularyFlag: (wordId, action) => request('/api/data?resource=vocabulary', { method: 'POST', body: { wordId, action } }),
     updateMistake: (payload) => request('/api/data?resource=mistake', { method: 'POST', body: payload }),
+    saveVocabTestHistory: (payload) => request('/api/data?resource=vocabTestHistory', { method: 'POST', body: payload }),
     saveQuestions: (questions) => request('/api/data?resource=question', { method: 'POST', body: { questions } }),
     aiRequest: (body) => request('/api/ai', { method: 'POST', body }),
     fetchTtsAudio: (payload) => request('/api/ai', { method: 'POST', body: { action: 'tts', ...payload } }),
