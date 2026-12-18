@@ -1,11 +1,13 @@
 /* =========================================================
    ALI RAJA | vc.js
-   Built-in In-App WebRTC Video Call (STUN + Optional TURN):
+   Built-in In-App WebRTC Video Call (STUN + TURN + HTTPS Fallback):
    - Parent can initiate 1-tap Video Call to Ali's iPad
    - Student auto-answers automatically when app is open/visible
    - Strict Supervision Lock for Student: Camera & Mic CANNOT
-     be muted or turned off during an active call (Flip Cam &
-     Mini PiP corner dock available so study continues)
+     be muted or turned off during an active call
+   - Smart Mobile 4G/5G Handling: Auto ICE-restart, clear TURN setup
+     guidance, + instant HTTPS Live Photo Check-In if Carrier NAT
+     blocks P2P before TURN is configured
    ========================================================= */
 
 (function (global) {
@@ -20,16 +22,19 @@
     active: false,
     role: null,
     callId: null,
-    status: 'idle', // idle | starting | ringing | connecting | active | needs_tap | ending
+    status: 'idle', // idle | starting | ringing | connecting | active | nat_blocked | needs_tap | ending
     pc: null,
     localStream: null,
     remoteStream: null,
     iceServers: FALLBACK_ICE,
-    pendingRemoteIce: [],
+    turnConfigured: false,
+    connectionModeLabel: '',
     localIceQueue: [],
     sentIceKeys: new Set(),
     addedRemoteIceKeys: new Set(),
     remoteDescSet: false,
+    lastOfferSdp: '',
+    lastAnswerSdp: '',
     facingMode: 'user',
     parentMicMuted: false,
     parentCamOff: false,
@@ -37,11 +42,18 @@
     pollTimerId: null,
     lockTimerId: null,
     durationTimerId: null,
+    stallTimerId: null,
+    autoSnapTimerId: null,
+    autoSnapActive: false,
+    iceRestartAttempted: false,
     answeredAtMs: null,
     handledCallIds: new Set(),
     hostEl: null,
     pendingOffer: null,
-    iceFlushTimer: null
+    iceFlushTimer: null,
+    lastSnapshotSentAt: 0,
+    latestFallbackSnapshot: null,
+    latestFallbackSnapshotAt: 0
   };
 
   function playChime(kind = 'ring') {
@@ -94,15 +106,25 @@
     if (!host) return;
     const remoteVid = host.querySelector('#vc-remote-video');
     const localVid = host.querySelector('#vc-local-video');
-    if (remoteVid && state.remoteStream && remoteVid.srcObject !== state.remoteStream) {
-      remoteVid.srcObject = state.remoteStream;
-      remoteVid.play?.().catch(() => {});
-    }
-    if (localVid && state.localStream && localVid.srcObject !== state.localStream) {
-      localVid.srcObject = state.localStream;
-      localVid.play?.().catch(() => {});
+    if (remoteVid) {
+      remoteVid.setAttribute('playsinline', '');
+      remoteVid.setAttribute('webkit-playsinline', '');
+      remoteVid.muted = false;
+      if (state.remoteStream && remoteVid.srcObject !== state.remoteStream) {
+        remoteVid.srcObject = state.remoteStream;
+      }
+      if (state.remoteStream && state.remoteStream.getTracks().length > 0) {
+        remoteVid.play?.().catch(() => {});
+      }
     }
     if (localVid) {
+      localVid.setAttribute('playsinline', '');
+      localVid.setAttribute('webkit-playsinline', '');
+      localVid.muted = true;
+      if (state.localStream && localVid.srcObject !== state.localStream) {
+        localVid.srcObject = state.localStream;
+      }
+      localVid.play?.().catch(() => {});
       localVid.classList.toggle('is-mirrored', state.facingMode === 'user');
     }
   }
@@ -126,12 +148,19 @@
       starting: 'Starting camera...',
       ringing: isParent ? 'Ringing Ali’s iPad...' : 'Incoming Parent Call...',
       connecting: 'Connecting Video...',
-      active: '● Live Connected',
+      active: state.connectionModeLabel ? `● Live (${state.connectionModeLabel})` : '● Live Connected',
+      nat_blocked: isParent ? '4G/5G NAT Blocked Direct Video' : 'Waiting for Network Relay...',
       needs_tap: 'Tap to Allow Camera & Join',
       ending: 'Ending call...'
     };
     const statusText = statusMap[state.status] || 'Video Call';
     const durText = state.answeredAtMs ? fmtDur(Date.now() - state.answeredAtMs) : '00:00';
+    const hasRemoteVideo = Boolean(
+      state.remoteStream &&
+      state.remoteStream.getVideoTracks().some((t) => t.readyState === 'live') &&
+      state.status === 'active'
+    );
+    const hasSnapshotFallback = isParent && Boolean(state.latestFallbackSnapshot) && state.status !== 'active';
 
     host.innerHTML = `
       <div class="vc-card ${state.minimized ? 'is-mini' : ''}">
@@ -149,13 +178,34 @@
         </div>
 
         <div class="vc-stage">
-          <video id="vc-remote-video" class="vc-remote-video" autoplay playsinline></video>
-          <div class="vc-remote-placeholder ${state.remoteStream && state.status === 'active' ? 'hidden' : ''}" id="vc-remote-wait">
+          <video id="vc-remote-video" class="vc-remote-video ${hasSnapshotFallback ? 'hidden' : ''}" autoplay playsinline webkit-playsinline></video>
+          ${hasSnapshotFallback ? `
+            <img id="vc-fallback-photo" src="${esc(state.latestFallbackSnapshot)}" alt="Ali Live Camera Check-In" class="vc-remote-video" style="object-fit:contain;background:#090f1d;">
+            <div style="position:absolute;left:10px;top:10px;background:rgba(15,23,42,0.82);padding:4px 9px;border-radius:999px;font-size:0.7rem;font-weight:700;border:1px solid rgba(56,189,248,0.4);">
+              &#128248; Live Photo (${state.latestFallbackSnapshotAt ? new Date(state.latestFallbackSnapshotAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''})
+            </div>
+          ` : ''}
+          <div class="vc-remote-placeholder ${(hasRemoteVideo || hasSnapshotFallback) ? 'hidden' : ''}" id="vc-remote-wait">
             <div class="vc-pulse-avatar">${isParent ? 'AR' : 'PA'}</div>
             <strong>${isParent ? 'Ali Raja (iPad)' : 'Parent Supervision Call'}</strong>
-            <span class="small-note" style="color:rgba(224,242,254,0.9);">${esc(statusText)}</span>
+            <span class="small-note" style="color:rgba(224,242,254,0.9);max-width:340px;">
+              ${state.status === 'nat_blocked' && isParent
+                ? (!state.turnConfigured
+                    ? 'Aapke Mobile Network (4G/5G) par direct P2P blocked hai. Free TURN Relay add karein ya neeche "Live Photo Check" use karein!'
+                    : 'Configured TURN Relay se connect nahi ho paaya — TURN credentials check karein ya Live Photo Check use karein.')
+                : esc(statusText)}
+            </span>
+            ${state.status === 'nat_blocked' && isParent ? `
+              <div class="row-wrap" style="justify-content:center;gap:8px;margin-top:8px;">
+                <button type="button" class="btn btn-sky btn-sm" id="vc-snap-once-btn">&#128248; Snap Live Photo</button>
+                <button type="button" class="btn ${state.autoSnapActive ? 'btn-success' : 'btn-secondary'} btn-sm" id="vc-snap-auto-btn">
+                  ${state.autoSnapActive ? '● Auto Check ON (3s)' : '&#128225; Auto Check (3s)'}
+                </button>
+                <button type="button" class="btn btn-warning btn-sm" id="vc-open-turn-setup">&#9881; Setup Free TURN</button>
+              </div>
+            ` : ''}
           </div>
-          <video id="vc-local-video" class="vc-local-pip ${state.parentCamOff ? 'is-cam-off' : ''}" autoplay playsinline muted></video>
+          <video id="vc-local-video" class="vc-local-pip ${state.parentCamOff ? 'is-cam-off' : ''}" autoplay playsinline webkit-playsinline muted></video>
           ${state.status === 'needs_tap' && isStudent ? `
             <div class="vc-tap-gate">
               <div class="vc-tap-box">
@@ -176,6 +226,8 @@
               ${state.parentCamOff ? '&#128247; Cam Off' : '&#128249; Cam On'}
             </button>
             <button type="button" class="btn btn-subtle btn-sm" id="vc-flip-cam">&#128260; Flip</button>
+            <button type="button" class="btn btn-sky btn-sm" id="vc-snap-bar-btn" title="Take Live Photo Check from Ali's camera">&#128248; Photo</button>
+            ${!state.turnConfigured ? `<button type="button" class="btn btn-warning btn-sm" id="vc-turn-bar-btn" title="Add Free TURN for Mobile Data">&#9881; Add TURN</button>` : ''}
             <button type="button" class="btn btn-danger btn-sm" id="vc-end-btn">&#128222; End Call</button>
           ` : `
             <button type="button" class="btn btn-sky btn-sm" id="vc-flip-cam">&#128260; Flip Cam</button>
@@ -216,10 +268,63 @@
       endCurrentCall('parent');
     });
 
+    host.querySelector('#vc-snap-once-btn')?.addEventListener('click', requestStudentSnapshotOnce);
+    host.querySelector('#vc-snap-bar-btn')?.addEventListener('click', requestStudentSnapshotOnce);
+    host.querySelector('#vc-snap-auto-btn')?.addEventListener('click', () => {
+      state.autoSnapActive = !state.autoSnapActive;
+      if (state.autoSnapTimerId) {
+        global.clearInterval(state.autoSnapTimerId);
+        state.autoSnapTimerId = null;
+      }
+      if (state.autoSnapActive) {
+        requestStudentSnapshotOnce();
+        state.autoSnapTimerId = global.setInterval(() => {
+          if (!state.active || !state.autoSnapActive) return;
+          requestStudentSnapshotOnce();
+        }, 3000);
+      }
+      renderVcOverlay();
+    });
+
+    const openTurnSetupHandler = () => {
+      state.minimized = true;
+      renderVcOverlay();
+      if (typeof global.ARParent?.openVcTurnSetup === 'function') {
+        global.ARParent.openVcTurnSetup();
+      }
+    };
+    host.querySelector('#vc-open-turn-setup')?.addEventListener('click', openTurnSetupHandler);
+    host.querySelector('#vc-turn-bar-btn')?.addEventListener('click', openTurnSetupHandler);
+
     host.querySelector('#vc-student-tap-join')?.addEventListener('click', async () => {
       if (!state.pendingOffer || !state.callId) return;
       await answerIncomingWithMedia(state.callId, state.pendingOffer);
     });
+  }
+
+  async function requestStudentSnapshotOnce() {
+    if (!state.active || state.role !== 'parent' || !state.callId) return;
+    try {
+      await global.ARApi.signalVcCall({ callId: state.callId, requestSnapshot: true });
+      global.ARApp?.showToast?.('Requesting live camera photo from Ali...', 'info');
+    } catch (_err) {}
+  }
+
+  function captureStudentSnapshotDataUrl() {
+    try {
+      const vid = state.hostEl?.querySelector('#vc-local-video');
+      if (!vid || !vid.videoWidth || !vid.videoHeight) return null;
+      const maxW = 480;
+      const scale = Math.min(1, maxW / vid.videoWidth);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(160, Math.round(vid.videoWidth * scale));
+      canvas.height = Math.max(120, Math.round(vid.videoHeight * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.58);
+    } catch (_err) {
+      return null;
+    }
   }
 
   async function acquireMediaStream(allowAudioOnlyFallback = false) {
@@ -272,7 +377,7 @@
   }
 
   function flushLocalIceSoon() {
-    if (state.iceFlushTimer || !state.callId) return;
+    if (state.iceFlushTimer || !state.callId || state.localIceQueue.length === 0) return;
     state.iceFlushTimer = global.setTimeout(async () => {
       state.iceFlushTimer = null;
       if (!state.active || !state.callId || state.localIceQueue.length === 0) return;
@@ -280,7 +385,7 @@
       try {
         await global.ARApi.signalVcCall({ callId: state.callId, iceCandidates: batch });
       } catch (_err) {}
-    }, 350);
+    }, 300);
   }
 
   async function applyRemoteIceList(list) {
@@ -296,6 +401,65 @@
     }
   }
 
+  async function detectConnectionRouteLabel(pc) {
+    try {
+      if (!pc || typeof pc.getStats !== 'function') return '';
+      const stats = await pc.getStats();
+      let selectedPair = null;
+      const localCands = new Map();
+      stats.forEach((rep) => {
+        if (rep.type === 'local-candidate') localCands.set(rep.id, rep);
+        if (rep.type === 'candidate-pair' && (rep.selected || rep.nominated) && rep.state === 'succeeded') {
+          selectedPair = rep;
+        }
+        if (rep.type === 'transport' && rep.selectedCandidatePairId) {
+          const p = stats.get(rep.selectedCandidatePairId);
+          if (p) selectedPair = p;
+        }
+      });
+      if (!selectedPair) return '';
+      const lc = localCands.get(selectedPair.localCandidateId);
+      const t = lc?.candidateType;
+      if (t === 'relay') return 'TURN Relay';
+      if (t === 'srflx' || t === 'prflx') return 'Direct P2P';
+      if (t === 'host') return 'Wi-Fi P2P';
+    } catch (_e) {}
+    return '';
+  }
+
+  async function handleIceFailureOrStall() {
+    if (!state.active || state.status === 'active') return;
+    if (state.role === 'parent' && !state.iceRestartAttempted && state.pc && state.callId) {
+      state.iceRestartAttempted = true;
+      try {
+        const offer = await state.pc.createOffer({ iceRestart: true });
+        await state.pc.setLocalDescription(offer);
+        state.lastOfferSdp = offer.sdp;
+        await global.ARApi.signalVcCall({
+          callId: state.callId,
+          offer: { type: offer.type, sdp: offer.sdp },
+          iceCandidates: state.localIceQueue.splice(0, 30)
+        });
+        return;
+      } catch (_err) {}
+    }
+    state.status = 'nat_blocked';
+    if (state.role === 'parent' && !state.latestFallbackSnapshot) {
+      requestStudentSnapshotOnce();
+    }
+    renderVcOverlay();
+  }
+
+  function armConnectionStallWatchdog() {
+    if (state.stallTimerId) global.clearTimeout(state.stallTimerId);
+    state.stallTimerId = global.setTimeout(() => {
+      if (!state.active) return;
+      if (state.status === 'connecting' || (state.role === 'parent' && state.remoteDescSet && state.status !== 'active')) {
+        handleIceFailureOrStall();
+      }
+    }, 11000);
+  }
+
   function createPeerConnection(iceServers) {
     const pc = new RTCPeerConnection({ iceServers: Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : FALLBACK_ICE });
     state.remoteStream = new MediaStream();
@@ -309,9 +473,12 @@
           }
         });
       } else if (event.track) {
-        state.remoteStream.addTrack(event.track);
+        if (!state.remoteStream.getTracks().some((x) => x.id === event.track.id)) {
+          state.remoteStream.addTrack(event.track);
+        }
       }
       bindMediaStreamsToDom();
+      if (state.status === 'active') renderVcOverlay();
     };
 
     pc.onicecandidate = (event) => {
@@ -330,15 +497,21 @@
       flushLocalIceSoon();
     };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
+    const onStateChange = async () => {
+      const cs = pc.connectionState;
+      const ics = pc.iceConnectionState;
+      if (cs === 'connected' || ics === 'connected' || ics === 'completed') {
+        if (state.stallTimerId) { global.clearTimeout(state.stallTimerId); state.stallTimerId = null; }
         state.status = 'active';
         if (!state.answeredAtMs) state.answeredAtMs = Date.now();
+        state.connectionModeLabel = await detectConnectionRouteLabel(pc);
         renderVcOverlay();
-      } else if (pc.connectionState === 'failed') {
-        global.ARApp?.showToast?.('VC network connection lost (TURN server Controls -> iPad Alerts me add karein agar alag network par issue aaye).', 'warning');
+      } else if (cs === 'failed' || ics === 'failed') {
+        handleIceFailureOrStall();
       }
     };
+    pc.onconnectionstatechange = onStateChange;
+    pc.oniceconnectionstatechange = onStateChange;
 
     if (state.localStream) {
       state.localStream.getTracks().forEach((track) => {
@@ -406,9 +579,14 @@
       if (!state.active || !state.callId || !navigator.onLine) return;
       ticks++;
       try {
-        // Send heartbeat periodically so server knows caller/callee is still alive
-        if (ticks % 4 === 0 && state.status !== 'needs_tap') {
-          await global.ARApi.signalVcCall({ callId: state.callId });
+        if (state.localIceQueue.length > 0 || ticks % 4 === 0) {
+          if (state.status !== 'needs_tap') {
+            const batch = state.localIceQueue.splice(0, 30);
+            await global.ARApi.signalVcCall({
+              callId: state.callId,
+              ...(batch.length > 0 ? { iceCandidates: batch } : {})
+            });
+          }
         }
         const res = await global.ARApi.getVcState();
         const call = res?.call;
@@ -416,16 +594,50 @@
           cleanupLocalVc({ toastMsg: state.role === 'student' ? 'Parent ended the video call.' : 'Video call ended.' });
           return;
         }
-        if (state.role === 'parent' && call.answer && !state.remoteDescSet && state.pc) {
-          state.remoteDescSet = true;
-          await state.pc.setRemoteDescription(new RTCSessionDescription(call.answer));
-          state.status = 'active';
-          state.answeredAtMs = call.answeredAt || Date.now();
-          playChime('join');
-          renderVcOverlay();
+        if (typeof res.turnConfigured === 'boolean') state.turnConfigured = res.turnConfigured;
+
+        if (state.role === 'parent') {
+          if (call.answer?.sdp && call.answer.sdp !== state.lastAnswerSdp && state.pc) {
+            state.lastAnswerSdp = call.answer.sdp;
+            state.remoteDescSet = true;
+            await state.pc.setRemoteDescription(new RTCSessionDescription(call.answer));
+            if (state.status !== 'active') {
+              state.status = 'connecting';
+              state.answeredAtMs = call.answeredAt || Date.now();
+              armConnectionStallWatchdog();
+              playChime('join');
+              renderVcOverlay();
+            }
+          }
+          if (call.latestSnapshot && call.latestSnapshotAt > state.latestFallbackSnapshotAt) {
+            state.latestFallbackSnapshot = call.latestSnapshot;
+            state.latestFallbackSnapshotAt = call.latestSnapshotAt;
+            if (state.status !== 'active') renderVcOverlay();
+          }
+          await applyRemoteIceList(call.calleeIce);
+        } else {
+          // Student handles ICE-restart offer updates automatically
+          if (call.offer?.sdp && call.offer.sdp !== state.lastOfferSdp && state.pc) {
+            state.lastOfferSdp = call.offer.sdp;
+            await state.pc.setRemoteDescription(new RTCSessionDescription(call.offer));
+            state.remoteDescSet = true;
+            const newAns = await state.pc.createAnswer();
+            await state.pc.setLocalDescription(newAns);
+            await global.ARApi.signalVcCall({
+              callId: state.callId,
+              answer: { type: newAns.type, sdp: newAns.sdp },
+              iceCandidates: state.localIceQueue.splice(0, 30)
+            });
+          }
+          if (call.snapshotRequestedAt && call.snapshotRequestedAt > state.lastSnapshotSentAt) {
+            state.lastSnapshotSentAt = call.snapshotRequestedAt;
+            const snap = captureStudentSnapshotDataUrl();
+            if (snap) {
+              global.ARApi.signalVcCall({ callId: state.callId, snapshotDataUrl: snap }).catch(() => {});
+            }
+          }
+          await applyRemoteIceList(call.callerIce);
         }
-        const remoteIce = state.role === 'parent' ? call.calleeIce : call.callerIce;
-        await applyRemoteIceList(remoteIce);
       } catch (_err) {}
     }, 1400);
   }
@@ -435,6 +647,8 @@
     if (state.lockTimerId) { global.clearInterval(state.lockTimerId); state.lockTimerId = null; }
     if (state.durationTimerId) { global.clearInterval(state.durationTimerId); state.durationTimerId = null; }
     if (state.iceFlushTimer) { global.clearTimeout(state.iceFlushTimer); state.iceFlushTimer = null; }
+    if (state.stallTimerId) { global.clearTimeout(state.stallTimerId); state.stallTimerId = null; }
+    if (state.autoSnapTimerId) { global.clearInterval(state.autoSnapTimerId); state.autoSnapTimerId = null; }
 
     if (state.pc) {
       try { state.pc.close(); } catch (_e) {}
@@ -454,7 +668,9 @@
     state.callId = null;
     state.status = 'idle';
     state.remoteDescSet = false;
-    state.pendingRemoteIce = [];
+    state.lastOfferSdp = '';
+    state.lastAnswerSdp = '';
+    state.connectionModeLabel = '';
     state.localIceQueue = [];
     state.sentIceKeys.clear();
     state.addedRemoteIceKeys.clear();
@@ -463,6 +679,11 @@
     state.parentMicMuted = false;
     state.parentCamOff = false;
     state.minimized = false;
+    state.autoSnapActive = false;
+    state.iceRestartAttempted = false;
+    state.latestFallbackSnapshot = null;
+    state.latestFallbackSnapshotAt = 0;
+    state.lastSnapshotSentAt = 0;
     renderVcOverlay();
     if (toastMsg) global.ARApp?.showToast?.(toastMsg, 'info');
   }
@@ -496,6 +717,8 @@
     state.minimized = false;
     state.parentMicMuted = false;
     state.parentCamOff = false;
+    state.iceRestartAttempted = false;
+    state.connectionModeLabel = '';
     renderVcOverlay();
 
     try {
@@ -504,12 +727,14 @@
         acquireMediaStream(true)
       ]);
       state.iceServers = Array.isArray(vcState?.iceServers) ? vcState.iceServers : FALLBACK_ICE;
+      state.turnConfigured = Boolean(vcState?.turnConfigured);
       state.localStream = stream;
       state.parentCamOff = stream.getVideoTracks().length === 0;
       state.pc = createPeerConnection(state.iceServers);
 
       const offer = await state.pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await state.pc.setLocalDescription(offer);
+      state.lastOfferSdp = offer.sdp;
 
       state.status = 'ringing';
       const startRes = await global.ARApi.startVcCall({
@@ -519,7 +744,10 @@
       state.callId = startRes.call.callId;
       state.handledCallIds.add(state.callId);
       if (Array.isArray(startRes.iceServers)) state.iceServers = startRes.iceServers;
+      if (typeof startRes.turnConfigured === 'boolean') state.turnConfigured = startRes.turnConfigured;
 
+      // Flush any ICE candidates generated while startVcCall was in flight
+      flushLocalIceSoon();
       renderVcOverlay();
       startActiveCallPoller();
       startDurationTimer();
@@ -541,35 +769,37 @@
       state.status = 'connecting';
       renderVcOverlay();
       const stream = await acquireMediaStream(false);
-      // Strictly ensure camera & mic are enabled
       stream.getTracks().forEach((t) => { t.enabled = true; });
       state.localStream = stream;
       state.pc = createPeerConnection(state.iceServers);
 
+      state.lastOfferSdp = callData.offer?.sdp || '';
       await state.pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
       state.remoteDescSet = true;
       await applyRemoteIceList(callData.callerIce);
 
       const answer = await state.pc.createAnswer();
       await state.pc.setLocalDescription(answer);
+      state.lastAnswerSdp = answer.sdp;
 
       await global.ARApi.signalVcCall({
         callId,
         answer: { type: answer.type, sdp: answer.sdp },
         iceCandidates: state.localIceQueue.splice(0, 30)
       });
+      flushLocalIceSoon();
 
-      state.status = 'active';
+      state.status = 'connecting';
       state.answeredAtMs = Date.now();
+      armConnectionStallWatchdog();
       playChime('join');
-      // If Ali is mid-exam, keep VC docked cleanly in corner PiP
       const curRoute = global.ARApp?.getCurrentRouteState?.()?.route;
       if (curRoute === 'exam') state.minimized = true;
       renderVcOverlay();
       startStudentMediaEnforcement();
       startActiveCallPoller();
       startDurationTimer();
-      global.ARApp?.showToast?.('Parent Video Call auto-connected (Cam & Mic ON) ✓', 'success');
+      global.ARApp?.showToast?.('Parent Video Call auto-answered (Cam & Mic ON) ✓', 'success');
     } catch (err) {
       if (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'NotReadableError') {
         state.status = 'needs_tap';
@@ -601,6 +831,7 @@
       state.role = 'student';
       state.callId = call.callId;
       state.iceServers = Array.isArray(res.iceServers) ? res.iceServers : FALLBACK_ICE;
+      state.turnConfigured = Boolean(res.turnConfigured);
       state.facingMode = 'user';
       state.minimized = global.ARApp?.getCurrentRouteState?.()?.route === 'exam';
       state.pendingOffer = call;
@@ -620,7 +851,6 @@
     return { ok: hasVideo && hasAudio, hasVideo, hasAudio };
   }
 
-  // Ensure if Parent closes browser tab abruptly, server ends the call
   window.addEventListener('pagehide', () => {
     if (state.active && state.role === 'parent' && state.callId) {
       try {

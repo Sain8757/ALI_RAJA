@@ -3918,11 +3918,17 @@
               <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
                 <div>
                   <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('video', 16)}</span> Video Call (STUN + Optional TURN Relay)</h2>
-                  <p class="small-note" style="margin:3px 0 0;">App open hone par Ali ka call auto-answer hota hai aur Student Camera + Mic locked ON rehte hain. Same Wi-Fi par STUN free kaam karta hai; alag 4G/5G networks ke liye neeche free TURN server add kar sakte hain.</p>
+                  <p class="small-note" style="margin:3px 0 0;">App open hone par Ali ka call auto-answer hota hai aur Student Camera + Mic locked ON rehte hain. Same Wi-Fi par STUN free kaam karta hai; Mobile 4G/5G ke liye free TURN Relay add karein.</p>
                 </div>
                 <div class="row-wrap" style="gap:6px;">
                   <span class="badge badge-success">Google STUN ✓</span>
                   <span class="badge badge-neutral" id="par-turn-badge">Checking TURN...</span>
+                </div>
+              </div>
+              <div class="notice-banner is-info" style="margin-bottom:12px;">
+                <div>
+                  <strong>Free 4G/5G TURN Setup (1 Min, Free 50GB/mo):</strong><br>
+                  <span class="small-note">1. <strong>metered.ca</strong> par free TURN account banayein &rarr; <strong>API Key / Credentials URL</strong> (<code>https://&lt;app&gt;.metered.live/api/v1/turn/credentials?apiKey=...</code>) ya ICE JSON array neeche paste karke <strong>Save TURN</strong> dabayein! (Manual TURN URL me Username/Credential bhi daal sakte hain.)</span>
                 </div>
               </div>
               <div class="row-wrap" style="gap:8px;margin-bottom:12px;">
@@ -3930,20 +3936,20 @@
               </div>
               <form id="par-turn-form" class="form-grid" style="margin-bottom:12px;">
                 <div class="form-field form-field-full">
-                  <label class="form-label" for="par-turn-url">Optional TURN Server URL(s) (e.g. free Metered.ca / Cloudflare TURN)</label>
-                  <input id="par-turn-url" type="text" class="input" placeholder="turn:global.relay.metered.ca:80, turns:global.relay.metered.ca:443?transport=tcp">
+                  <label class="form-label" for="par-turn-url">Metered API URL, ICE Servers JSON, ya TURN URL(s)</label>
+                  <input id="par-turn-url" type="text" class="input" placeholder="https://yourapp.metered.live/api/v1/turn/credentials?apiKey=... OR [{urls:...}] OR turn:...">
                 </div>
                 <div class="form-field">
-                  <label class="form-label" for="par-turn-user">TURN Username</label>
-                  <input id="par-turn-user" type="text" class="input" placeholder="Optional username">
+                  <label class="form-label" for="par-turn-user">TURN Username (Manual URL ke liye)</label>
+                  <input id="par-turn-user" type="text" class="input" placeholder="Blank if using Metered URL / JSON">
                 </div>
                 <div class="form-field">
                   <label class="form-label" for="par-turn-cred">TURN Credential / Password</label>
-                  <input id="par-turn-cred" type="password" class="input" placeholder="Leave blank to keep existing">
+                  <input id="par-turn-cred" type="password" class="input" placeholder="Blank if using Metered URL / JSON">
                 </div>
                 <div class="form-field form-field-full row-wrap" style="justify-content:space-between;gap:8px;">
                   <button type="button" class="btn btn-danger btn-sm" id="par-turn-clear" ${!navigator.onLine ? 'disabled' : ''}>Remove TURN (Use STUN Only)</button>
-                  <button type="submit" class="btn btn-primary btn-sm" id="par-turn-save" ${!navigator.onLine ? 'disabled' : ''}>Save TURN Config</button>
+                  <button type="submit" class="btn btn-primary btn-sm" id="par-turn-save" ${!navigator.onLine ? 'disabled' : ''}>Save &amp; Verify TURN</button>
                 </div>
               </form>
               <div id="par-vc-history-host" class="small-note">Loading call history...</div>
@@ -4761,5 +4767,18 @@
     startParentLiveSync(container);
   }
 
-  global.ARParent = { renderParentDashboard };
+  function openVcTurnSetup() {
+    global._parentActiveTab = 'settings';
+    global._parentSettingsSub = 'alerts';
+    const host = activeParentContainer || document.getElementById('main-content');
+    if (!host) return;
+    renderParentDashboard(host).then(() => {
+      setTimeout(() => {
+        document.getElementById('par-vc-settings-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('par-turn-url')?.focus();
+      }, 120);
+    });
+  }
+
+  global.ARParent = { renderParentDashboard, openVcTurnSetup };
 })(window);

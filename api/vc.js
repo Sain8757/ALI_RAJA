@@ -2,6 +2,7 @@
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { touchSyncPulse } = require('../lib/db');
+const { getOptionalEnv } = require('../lib/env');
 const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
 
 const DEFAULT_STUN_SERVERS = [
@@ -13,6 +14,7 @@ const DEFAULT_STUN_SERVERS = [
 
 const RING_TIMEOUT_MS = 75 * 1000;
 const HEARTBEAT_TIMEOUT_MS = 50 * 1000;
+const cachedMeteredIce = new Map();
 
 async function resolveStudent(db) {
   return db.collection('users').findOne(
@@ -21,16 +23,101 @@ async function resolveStudent(db) {
   );
 }
 
-function buildIceServers(turnCfg) {
-  const servers = [...DEFAULT_STUN_SERVERS];
-  if (turnCfg && Array.isArray(turnCfg.urls) && turnCfg.urls.length > 0) {
-    servers.push({
-      urls: turnCfg.urls,
-      ...(turnCfg.username ? { username: turnCfg.username } : {}),
-      ...(turnCfg.credential ? { credential: turnCfg.credential } : {})
-    });
+function sanitizeIceEntry(item) {
+  if (!item || typeof item !== 'object' || !item.urls) return null;
+  const rawList = Array.isArray(item.urls) ? item.urls : String(item.urls).split(/[\n,]+/);
+  const urls = rawList.map((u) => String(u || '').trim()).filter((u) => /^(stun|turn|turns):/i.test(u)).slice(0, 8);
+  if (urls.length === 0) return null;
+  return {
+    urls: urls.length === 1 ? urls[0] : urls,
+    ...(item.username ? { username: String(item.username).trim().slice(0, 180) } : {}),
+    ...(item.credential ? { credential: String(item.credential).trim().slice(0, 240) } : {})
+  };
+}
+
+async function fetchDynamicTurnIceServers(apiUrl) {
+  const cleanUrl = String(apiUrl || '').trim();
+  if (!/^https:\/\//i.test(cleanUrl)) return [];
+  const cached = cachedMeteredIce.get(cleanUrl);
+  if (cached && (Date.now() - cached.fetchedAt) < 10 * 60 * 1000) {
+    return cached.servers;
   }
-  return servers;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+  try {
+    const resp = await fetch(cleanUrl, { signal: ctrl ? ctrl.signal : undefined });
+    if (!resp.ok) throw new Error(`TURN API returned HTTP ${resp.status}`);
+    const data = await resp.json();
+    const arr = Array.isArray(data) ? data : (Array.isArray(data?.iceServers) ? data.iceServers : []);
+    const clean = arr.map(sanitizeIceEntry).filter(Boolean);
+    if (clean.length > 0) {
+      cachedMeteredIce.set(cleanUrl, { fetchedAt: Date.now(), servers: clean });
+    }
+    return clean;
+  } finally {
+    if (t) clearTimeout(t);
+  }
+}
+
+async function resolveConfiguredIceServers(turnCfg) {
+  const servers = [...DEFAULT_STUN_SERVERS];
+  let turnConfigured = false;
+  let turnError = null;
+
+  // 1. Saved Parent TURN config (Metered API URL, pasted ICE JSON array, or static TURN URL)
+  if (turnCfg) {
+    if (turnCfg.mode === 'metered_url' && turnCfg.apiUrl) {
+      try {
+        const dyn = await fetchDynamicTurnIceServers(turnCfg.apiUrl);
+        if (dyn.length > 0) {
+          servers.push(...dyn);
+          turnConfigured = dyn.some((s) => JSON.stringify(s.urls).toLowerCase().includes('turn'));
+        }
+      } catch (err) {
+        turnError = err.message || 'Metered TURN URL fetch failed';
+      }
+    } else if (turnCfg.mode === 'ice_json' && Array.isArray(turnCfg.iceServers)) {
+      const valid = turnCfg.iceServers.map(sanitizeIceEntry).filter(Boolean);
+      if (valid.length > 0) {
+        servers.push(...valid);
+        turnConfigured = true;
+      }
+    } else if (Array.isArray(turnCfg.urls) && turnCfg.urls.length > 0) {
+      servers.push({
+        urls: turnCfg.urls,
+        ...(turnCfg.username ? { username: turnCfg.username } : {}),
+        ...(turnCfg.credential ? { credential: turnCfg.credential } : {})
+      });
+      turnConfigured = true;
+    }
+  }
+
+  // 2. Fallback to Vercel environment TURN variables if configured by owner
+  if (!turnConfigured) {
+    const envApiUrl = getOptionalEnv('METERED_TURN_CREDENTIALS_URL');
+    const envTurnUrls = getOptionalEnv('TURN_URLS');
+    if (envApiUrl) {
+      try {
+        const dyn = await fetchDynamicTurnIceServers(envApiUrl);
+        if (dyn.length > 0) {
+          servers.push(...dyn);
+          turnConfigured = true;
+        }
+      } catch (_e) {}
+    } else if (envTurnUrls) {
+      const parsed = sanitizeIceEntry({
+        urls: envTurnUrls,
+        username: getOptionalEnv('TURN_USERNAME', ''),
+        credential: getOptionalEnv('TURN_CREDENTIAL', '')
+      });
+      if (parsed) {
+        servers.push(parsed);
+        turnConfigured = true;
+      }
+    }
+  }
+
+  return { iceServers: servers, turnConfigured, turnError };
 }
 
 function isCallStale(call, nowMs = Date.now()) {
@@ -154,16 +241,21 @@ module.exports = withAuth(async function handler(req, res) {
       await appendCallHistory(db, student.userId, call, 'timeout');
     }
     const turnCfg = turnDoc?.value || null;
+    const iceInfo = await resolveConfiguredIceServers(turnCfg);
     return sendJson(res, 200, {
       ok: true,
       serverTime: nowMs,
       call: call && call.status !== 'ended' ? call : (call || null),
-      iceServers: buildIceServers(turnCfg),
-      turnConfigured: Boolean(turnCfg && Array.isArray(turnCfg.urls) && turnCfg.urls.length > 0),
+      iceServers: iceInfo.iceServers,
+      turnConfigured: iceInfo.turnConfigured,
+      turnError: iceInfo.turnError || null,
       turnSummary: turnCfg ? {
-        urls: Array.isArray(turnCfg.urls) ? turnCfg.urls.join(', ') : '',
+        mode: turnCfg.mode || 'manual',
+        urls: turnCfg.mode === 'metered_url'
+          ? turnCfg.apiUrl
+          : (turnCfg.mode === 'ice_json' ? `${(turnCfg.iceServers || []).length} ICE server(s)` : (Array.isArray(turnCfg.urls) ? turnCfg.urls.join(', ') : '')),
         username: turnCfg.username || '',
-        hasCredential: Boolean(turnCfg.credential),
+        hasCredential: Boolean(turnCfg.credential || turnCfg.mode === 'metered_url' || turnCfg.mode === 'ice_json'),
         updatedAt: turnCfg.updatedAt || null
       } : null,
       history: Array.isArray(histDoc?.value?.items) ? histDoc.value.items : []
@@ -182,22 +274,47 @@ module.exports = withAuth(async function handler(req, res) {
     }
     if (body.clear) {
       await db.collection('studentProgress').deleteOne({ userId: student.userId, recordKey: 'vc:turnConfig' });
-      return sendJson(res, 200, { ok: true, turnConfigured: false, iceServers: buildIceServers(null) });
+      const freshIce = await resolveConfiguredIceServers(null);
+      return sendJson(res, 200, { ok: true, ...freshIce });
     }
-    const rawUrls = String(body.urls || '').trim();
-    const urls = rawUrls
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter((s) => /^(stun|turn|turns):/i.test(s))
-      .slice(0, 6);
-    if (urls.length === 0) {
-      return sendError(res, 400, 'Enter a valid TURN/STUN URL (e.g. turn:global.relay.metered.ca:80).', 'BAD_REQUEST');
-    }
+    const rawInput = String(body.urls || '').trim();
     const existingTurn = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'vc:turnConfig' });
-    const username = String(body.username || '').trim().slice(0, 160);
-    const newCred = String(body.credential || '').trim().slice(0, 200);
-    const credential = newCred || existingTurn?.value?.credential || '';
-    const turnCfg = { urls, username, credential, updatedAt: nowMs };
+    let turnCfg = null;
+
+    if (/^https:\/\//i.test(rawInput)) {
+      const testDyn = await fetchDynamicTurnIceServers(rawInput);
+      if (testDyn.length === 0) {
+        return sendError(res, 400, 'Could not load valid TURN servers from that HTTPS URL. Check your Metered API Key URL.', 'BAD_REQUEST');
+      }
+      turnCfg = { mode: 'metered_url', apiUrl: rawInput.slice(0, 400), updatedAt: nowMs };
+    } else if (rawInput.startsWith('[') || rawInput.startsWith('{')) {
+      let parsedJson;
+      try {
+        parsedJson = JSON.parse(rawInput);
+      } catch (_e) {
+        return sendError(res, 400, 'Invalid ICE Servers JSON format.', 'BAD_REQUEST');
+      }
+      const list = Array.isArray(parsedJson) ? parsedJson : (Array.isArray(parsedJson?.iceServers) ? parsedJson.iceServers : [parsedJson]);
+      const valid = list.map(sanitizeIceEntry).filter(Boolean);
+      if (valid.length === 0) {
+        return sendError(res, 400, 'No valid turn:/turns:/stun: entries found in JSON.', 'BAD_REQUEST');
+      }
+      turnCfg = { mode: 'ice_json', iceServers: valid, updatedAt: nowMs };
+    } else {
+      const urls = rawInput
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^(stun|turn|turns):/i.test(s))
+        .slice(0, 8);
+      if (urls.length === 0) {
+        return sendError(res, 400, 'Paste a Metered API URL (https://...), ICE JSON array, or turn: URL.', 'BAD_REQUEST');
+      }
+      const username = String(body.username || '').trim().slice(0, 160);
+      const newCred = String(body.credential || '').trim().slice(0, 200);
+      const credential = newCred || existingTurn?.value?.credential || '';
+      turnCfg = { mode: 'manual', urls, username, credential, updatedAt: nowMs };
+    }
+
     await db.collection('studentProgress').updateOne(
       { userId: student.userId, recordKey: 'vc:turnConfig' },
       {
@@ -211,14 +328,16 @@ module.exports = withAuth(async function handler(req, res) {
       },
       { upsert: true }
     );
+    const iceInfo = await resolveConfiguredIceServers(turnCfg);
     return sendJson(res, 200, {
       ok: true,
-      turnConfigured: true,
-      iceServers: buildIceServers(turnCfg),
+      turnConfigured: iceInfo.turnConfigured,
+      iceServers: iceInfo.iceServers,
       turnSummary: {
-        urls: urls.join(', '),
-        username,
-        hasCredential: Boolean(credential),
+        mode: turnCfg.mode,
+        urls: turnCfg.mode === 'metered_url' ? turnCfg.apiUrl : (turnCfg.mode === 'ice_json' ? `${turnCfg.iceServers.length} ICE server(s)` : turnCfg.urls.join(', ')),
+        username: turnCfg.username || '',
+        hasCredential: Boolean(turnCfg.credential || turnCfg.mode !== 'manual'),
         updatedAt: nowMs
       }
     });
@@ -235,6 +354,7 @@ module.exports = withAuth(async function handler(req, res) {
       return sendError(res, 400, 'WebRTC SDP offer is required.', 'BAD_REQUEST');
     }
     const turnDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'vc:turnConfig' });
+    const iceInfo = await resolveConfiguredIceServers(turnDoc?.value || null);
     const callId = `vc_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const callVal = {
       callId,
@@ -246,6 +366,9 @@ module.exports = withAuth(async function handler(req, res) {
       answer: null,
       callerIce: sanitizeIceList(body.iceCandidates, []),
       calleeIce: [],
+      snapshotRequestedAt: 0,
+      latestSnapshot: null,
+      latestSnapshotAt: 0,
       createdAt: nowMs,
       answeredAt: null,
       endedAt: null,
@@ -272,7 +395,8 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, {
       ok: true,
       call: callVal,
-      iceServers: buildIceServers(turnDoc?.value || null),
+      iceServers: iceInfo.iceServers,
+      turnConfigured: iceInfo.turnConfigured,
       pushSent
     });
   }
@@ -298,6 +422,9 @@ module.exports = withAuth(async function handler(req, res) {
       if (Array.isArray(body.iceCandidates)) {
         next.callerIce = sanitizeIceList(body.iceCandidates, call.callerIce);
       }
+      if (body.requestSnapshot) {
+        next.snapshotRequestedAt = nowMs;
+      }
     } else {
       next.calleeHeartbeatAt = nowMs;
       if (body.answer && typeof body.answer.sdp === 'string') {
@@ -309,6 +436,10 @@ module.exports = withAuth(async function handler(req, res) {
       }
       if (Array.isArray(body.iceCandidates)) {
         next.calleeIce = sanitizeIceList(body.iceCandidates, call.calleeIce);
+      }
+      if (typeof body.snapshotDataUrl === 'string' && /^data:image\/jpeg;base64,/i.test(body.snapshotDataUrl) && body.snapshotDataUrl.length < 180000) {
+        next.latestSnapshot = body.snapshotDataUrl;
+        next.latestSnapshotAt = nowMs;
       }
     }
 
