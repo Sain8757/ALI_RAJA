@@ -1227,16 +1227,40 @@
   async function mountPdfReader(hostEl, { bytes, blobUrl, title = 'PDF Reader', docKey = null, externalFullBtn = null } = {}) {
     const esc = global.ARAnalytics ? global.ARAnalytics.escapeHtml : (s) => String(s || '');
     const bmStorageKey = docKey ? String(docKey) : `title:${title}`;
-    const [allBmMapRaw, allLastMapRaw] = await Promise.all([
+    const annotStorageKey = `pdfAnnot:${bmStorageKey}`;
+    const [allBmMapRaw, allLastMapRaw, savedAnnotRaw] = await Promise.all([
       global.ARStorage.getKV('pdfPageBookmarks', {}),
-      global.ARStorage.getKV('pdfLastPage', {})
+      global.ARStorage.getKV('pdfLastPage', {}),
+      global.ARStorage.getKV(annotStorageKey, { pages: {}, notes: {} })
     ]);
     const allBmMap = allBmMapRaw || {};
     const allLastMap = allLastMapRaw || {};
+    const annotData = {
+      pages: (savedAnnotRaw && typeof savedAnnotRaw.pages === 'object' && !Array.isArray(savedAnnotRaw.pages)) ? { ...savedAnnotRaw.pages } : {},
+      notes: (savedAnnotRaw && typeof savedAnnotRaw.notes === 'object' && !Array.isArray(savedAnnotRaw.notes)) ? { ...savedAnnotRaw.notes } : {}
+    };
     let savedBookmarks = Array.isArray(allBmMap[bmStorageKey]) ? [...allBmMap[bmStorageKey]] : [];
     const savedResumePage = Math.max(1, Number(allLastMap[bmStorageKey] || 1));
     let eyeCareOn = false;
     try { eyeCareOn = global.localStorage?.getItem('ar_pdf_eyecare') === '1'; } catch (_e) {}
+
+    const PEN_COLORS = [
+      { id: '#1D4ED8', label: 'Blue' },
+      { id: '#DC2626', label: 'Red' },
+      { id: '#0F172A', label: 'Black' },
+      { id: '#15803D', label: 'Green' }
+    ];
+    const HL_COLORS = [
+      { id: '#FACC15', label: 'Yellow' },
+      { id: '#4ADE80', label: 'Green' },
+      { id: '#F472B6', label: 'Pink' },
+      { id: '#38BDF8', label: 'Sky' }
+    ];
+    let annotTool = 'read';
+    let lastDrawTool = 'pen';
+    let pencilAutoDraw = true;
+    let penColor = PEN_COLORS[0].id;
+    let hlColor = HL_COLORS[0].id;
 
     hostEl.innerHTML = `
       <div class="pdf-reader-shell ${eyeCareOn ? 'is-eye-care' : ''}" id="ar-pdf-reader-shell">
@@ -1260,6 +1284,24 @@
             ${blobUrl ? `<button type="button" class="btn btn-ghost btn-sm" style="color:#e2e8f0;border-color:rgba(255,255,255,0.28);" data-pdf-tab>New Tab</button>` : ''}
           </div>
         </div>
+        <div class="pdf-annot-bar" data-pdf-annot-bar>
+          <div class="pdf-annot-group">
+            <button type="button" class="btn btn-sky btn-sm" data-annot-tool="read" title="Scroll & tap words normally">👆 Read</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-tool="pen" title="Write notes with Apple Pencil, touch, or mouse">✏️ Pen</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-tool="highlighter" title="Highlight lines & formulas">🖍 Highlight</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-tool="eraser" title="Erase pen or highlighter strokes">🧽 Eraser</button>
+            <button type="button" class="btn btn-success btn-sm" data-annot-pencil-auto title="Apple Pencil draws automatically even in Read/Scroll mode">✏️ Pencil: ON</button>
+          </div>
+          <div class="pdf-annot-group" data-annot-swatches></div>
+          <div class="pdf-annot-group">
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-undo title="Undo last stroke on this page">↩ Undo</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-clear title="Clear drawings on this page">🗑 Clear</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-note title="Write sticky note for current page">📝 Page Note</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-list title="View all marked & noted pages">✍ Marked (0)</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-annot-export title="Save current annotated page as PNG">📸 Save PNG</button>
+          </div>
+        </div>
+        <div class="hidden" style="padding:10px 12px;background:#0f172a;border-bottom:1px solid rgba(255,255,255,0.16);color:#f8fafc;" data-pdf-inline-drawer></div>
         <div class="row-wrap" style="gap:6px;align-items:center;padding:6px 10px;background:#1e293b;border-bottom:1px solid rgba(255,255,255,0.12);" data-pdf-search-bar>
           <input type="search" class="input" data-pdf-search-input placeholder="Search inside PDF pages..." style="flex:1;min-width:140px;height:32px;font-size:0.84rem;background:#0f172a;color:#fff;border-color:rgba(255,255,255,0.22);">
           <button type="button" class="btn btn-secondary btn-sm" data-pdf-search-btn>Search</button>
@@ -1292,6 +1334,126 @@
     const bmBar = shell.querySelector('[data-pdf-bm-bar]');
     const fullBtn = shell.querySelector('[data-pdf-full]');
     const tabBtn = shell.querySelector('[data-pdf-tab]');
+    const annotSwatchesEl = shell.querySelector('[data-annot-swatches]');
+    const annotPencilAutoBtn = shell.querySelector('[data-annot-pencil-auto]');
+    const annotNoteBtn = shell.querySelector('[data-annot-note]');
+    const annotListBtn = shell.querySelector('[data-annot-list]');
+    const inlineDrawerEl = shell.querySelector('[data-pdf-inline-drawer]');
+
+    let annotSaveTimer = null;
+    function scheduleAnnotSave(immediate = false) {
+      if (annotSaveTimer) global.clearTimeout(annotSaveTimer);
+      const flushFn = async () => {
+        try {
+          await global.ARStorage.setKV(annotStorageKey, annotData);
+        } catch (_e) {}
+      };
+      if (immediate) flushFn();
+      else annotSaveTimer = global.setTimeout(flushFn, 320);
+    }
+
+    function getAnnotatedPageNumbers() {
+      const set = new Set();
+      for (const [pg, list] of Object.entries(annotData.pages || {})) {
+        if (Array.isArray(list) && list.length > 0) set.add(Number(pg));
+      }
+      for (const [pg, txt] of Object.entries(annotData.notes || {})) {
+        if (typeof txt === 'string' && txt.trim()) set.add(Number(pg));
+      }
+      return [...set].filter((n) => Number.isFinite(n) && n >= 1).sort((a, b) => a - b);
+    }
+
+    function redrawAnnotCanvas(pageNum, aCanvas) {
+      if (!aCanvas) return;
+      const ctx2 = aCanvas.getContext('2d');
+      if (!ctx2) return;
+      ctx2.clearRect(0, 0, aCanvas.width, aCanvas.height);
+      const list = Array.isArray(annotData.pages[String(pageNum)]) ? annotData.pages[String(pageNum)] : [];
+      for (const st of list) {
+        const pts = Array.isArray(st?.points) ? st.points : [];
+        if (pts.length === 0) continue;
+        ctx2.save();
+        ctx2.globalAlpha = st.tool === 'highlighter' ? 0.34 : 0.96;
+        ctx2.strokeStyle = st.color || (st.tool === 'highlighter' ? '#FACC15' : '#1D4ED8');
+        ctx2.fillStyle = ctx2.strokeStyle;
+        ctx2.lineWidth = Math.max(1.5, (Number(st.widthRatio) || (st.tool === 'highlighter' ? 0.026 : 0.0032)) * aCanvas.width);
+        ctx2.lineCap = 'round';
+        ctx2.lineJoin = 'round';
+        ctx2.beginPath();
+        const x0 = pts[0][0] * aCanvas.width;
+        const y0 = pts[0][1] * aCanvas.height;
+        ctx2.moveTo(x0, y0);
+        if (pts.length === 1) {
+          ctx2.lineTo(x0 + 0.5, y0 + 0.5);
+        } else {
+          for (let i = 1; i < pts.length; i++) {
+            ctx2.lineTo(pts[i][0] * aCanvas.width, pts[i][1] * aCanvas.height);
+          }
+        }
+        ctx2.stroke();
+        ctx2.restore();
+      }
+    }
+
+    function syncAnnotToolbarUi() {
+      shell.classList.toggle('is-annot-draw', annotTool !== 'read');
+      shell.querySelectorAll('[data-annot-tool]').forEach((btn) => {
+        const t = btn.getAttribute('data-annot-tool');
+        const active = t === annotTool;
+        btn.classList.toggle('btn-sky', active);
+        btn.classList.toggle('btn-secondary', !active);
+      });
+      if (annotPencilAutoBtn) {
+        annotPencilAutoBtn.textContent = pencilAutoDraw ? `✏️ Pencil: ${lastDrawTool === 'highlighter' ? 'HL' : 'Pen'}` : '✏️ Pencil: OFF';
+        annotPencilAutoBtn.classList.toggle('btn-success', pencilAutoDraw);
+        annotPencilAutoBtn.classList.toggle('btn-secondary', !pencilAutoDraw);
+      }
+      if (annotSwatchesEl) {
+        const showHl = annotTool === 'highlighter' || (annotTool === 'read' && lastDrawTool === 'highlighter');
+        const palette = showHl ? HL_COLORS : PEN_COLORS;
+        const activeHex = showHl ? hlColor : penColor;
+        annotSwatchesEl.innerHTML = palette.map((c) => `
+          <button type="button" class="pdf-annot-swatch ${c.id === activeHex ? 'is-active' : ''}" data-annot-color="${c.id}" style="background:${c.id};" title="${c.label}"></button>
+        `).join('');
+        annotSwatchesEl.querySelectorAll('[data-annot-color]').forEach((sw) => {
+          sw.addEventListener('click', () => {
+            const hex = sw.getAttribute('data-annot-color');
+            if (showHl) hlColor = hex;
+            else penColor = hex;
+            if (annotTool === 'read' || annotTool === 'eraser') {
+              annotTool = showHl ? 'highlighter' : 'pen';
+              lastDrawTool = annotTool;
+            }
+            syncAnnotToolbarUi();
+          });
+        });
+      }
+      const markedPages = getAnnotatedPageNumbers();
+      if (annotListBtn) annotListBtn.textContent = `✍ Marked (${markedPages.length})`;
+      if (annotNoteBtn) {
+        const hasCurNote = Boolean(String(annotData.notes?.[String(currentPage)] || '').trim());
+        annotNoteBtn.textContent = hasCurNote ? '📝 Note ★' : '📝 Page Note';
+        annotNoteBtn.classList.toggle('btn-warning', hasCurNote);
+        annotNoteBtn.classList.toggle('btn-secondary', !hasCurNote);
+      }
+    }
+
+    function syncSlotAnnotPill(slot, pageNum) {
+      if (!slot) return;
+      const oldPill = slot.querySelector('.pdf-page-annot-pill');
+      if (oldPill) oldPill.remove();
+      const strokesCount = Array.isArray(annotData.pages?.[String(pageNum)]) ? annotData.pages[String(pageNum)].length : 0;
+      const hasNote = Boolean(String(annotData.notes?.[String(pageNum)] || '').trim());
+      if (strokesCount > 0 || hasNote) {
+        const pill = document.createElement('div');
+        pill.className = 'pdf-page-annot-pill';
+        const parts = [];
+        if (strokesCount > 0) parts.push(`✍ ${strokesCount}`);
+        if (hasNote) parts.push('📝 Note');
+        pill.textContent = parts.join(' • ');
+        slot.appendChild(pill);
+      }
+    }
 
     let jumpToPageFn = null;
     function syncBookmarkUi() {
@@ -1424,6 +1586,7 @@
         if (prevBtn) prevBtn.disabled = currentPage <= 1;
         if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
         syncBookmarkUi();
+        syncAnnotToolbarUi();
         if (pageTextCache && pageTextCache.has(currentPage)) {
           shell.dataset.currentPageText = pageTextCache.get(currentPage);
           global.ARDictionary?.refreshFloatingPageWords?.();
@@ -1522,10 +1685,132 @@
             textLayer.appendChild(frag);
           } catch (_tErr) {}
 
+          const annotCanvas = document.createElement('canvas');
+          annotCanvas.width = Math.round(renderVp.width);
+          annotCanvas.height = Math.round(renderVp.height);
+          annotCanvas.style.width = `${cssWidth}px`;
+          annotCanvas.style.height = `${cssHeight}px`;
+          annotCanvas.className = 'pdf-annot-canvas';
+          annotCanvas.setAttribute('data-annot-page', String(pNum));
+
           slot.innerHTML = '';
           slot.appendChild(canvas);
           slot.appendChild(textLayer);
+          slot.appendChild(annotCanvas);
+          redrawAnnotCanvas(pNum, annotCanvas);
+          syncSlotAnnotPill(slot, pNum);
           slot.setAttribute('data-rendered-gen', String(genId));
+
+          if (slot.dataset.annotBound !== '1') {
+            slot.dataset.annotBound = '1';
+            let activeStroke = null;
+            let isErasing = false;
+            let activePointerId = null;
+
+            const normPt = (ev, targetCanvas) => {
+              const rect = targetCanvas.getBoundingClientRect();
+              return [
+                Math.max(0, Math.min(1, Number(((ev.clientX - rect.left) / (rect.width || 1)).toFixed(4)))),
+                Math.max(0, Math.min(1, Number(((ev.clientY - rect.top) / (rect.height || 1)).toFixed(4))))
+              ];
+            };
+
+            const eraseNear = (pt, pageStr, aCvs) => {
+              const list = annotData.pages[pageStr];
+              if (!Array.isArray(list) || list.length === 0) return false;
+              const aspect = (aCvs.height || 1) / (aCvs.width || 1);
+              const rSq = 0.032 * 0.032;
+              const kept = list.filter((st) => !(st.points || []).some((p) => {
+                const dx = p[0] - pt[0];
+                const dy = (p[1] - pt[1]) * aspect;
+                return (dx * dx + dy * dy) <= rSq;
+              }));
+              if (kept.length !== list.length) {
+                if (kept.length > 0) annotData.pages[pageStr] = kept;
+                else delete annotData.pages[pageStr];
+                redrawAnnotCanvas(pNum, aCvs);
+                return true;
+              }
+              return false;
+            };
+
+            slot.addEventListener('pointerdown', (ev) => {
+              const aCvs = slot.querySelector('.pdf-annot-canvas');
+              if (!aCvs) return;
+              const isPen = ev.pointerType === 'pen';
+              let effTool = null;
+              if (annotTool === 'pen' || annotTool === 'highlighter' || annotTool === 'eraser') {
+                effTool = annotTool;
+              } else if (annotTool === 'read' && isPen && pencilAutoDraw) {
+                effTool = lastDrawTool || 'pen';
+              }
+              if (!effTool) return;
+
+              ev.preventDefault();
+              updatePageBadge(pNum);
+              activePointerId = ev.pointerId;
+              if (slot.setPointerCapture) {
+                try { slot.setPointerCapture(ev.pointerId); } catch (_e) {}
+              }
+              const pt = normPt(ev, aCvs);
+              const pKey = String(pNum);
+              if (effTool === 'eraser') {
+                isErasing = true;
+                activeStroke = null;
+                if (eraseNear(pt, pKey, aCvs)) {
+                  syncSlotAnnotPill(slot, pNum);
+                  syncAnnotToolbarUi();
+                }
+                return;
+              }
+
+              isErasing = false;
+              if (!Array.isArray(annotData.pages[pKey])) annotData.pages[pKey] = [];
+              activeStroke = {
+                tool: effTool,
+                color: effTool === 'highlighter' ? hlColor : penColor,
+                widthRatio: effTool === 'highlighter' ? 0.026 : (isPen ? 0.0028 : 0.0036),
+                points: [pt]
+              };
+              annotData.pages[pKey].push(activeStroke);
+              redrawAnnotCanvas(pNum, aCvs);
+            });
+
+            slot.addEventListener('pointermove', (ev) => {
+              if (activePointerId !== ev.pointerId || (!activeStroke && !isErasing)) return;
+              const aCvs = slot.querySelector('.pdf-annot-canvas');
+              if (!aCvs) return;
+              ev.preventDefault();
+              const pt = normPt(ev, aCvs);
+              if (isErasing) {
+                if (eraseNear(pt, String(pNum), aCvs)) {
+                  syncSlotAnnotPill(slot, pNum);
+                  syncAnnotToolbarUi();
+                }
+                return;
+              }
+              const pts = activeStroke.points;
+              const last = pts[pts.length - 1];
+              if (last && Math.abs(last[0] - pt[0]) < 0.0012 && Math.abs(last[1] - pt[1]) < 0.0012) return;
+              pts.push(pt);
+              redrawAnnotCanvas(pNum, aCvs);
+            });
+
+            const finishStroke = (ev) => {
+              if (activePointerId !== null && ev.pointerId === activePointerId) {
+                if (activeStroke || isErasing) {
+                  syncSlotAnnotPill(slot, pNum);
+                  syncAnnotToolbarUi();
+                  scheduleAnnotSave(false);
+                }
+                activeStroke = null;
+                isErasing = false;
+                activePointerId = null;
+              }
+            };
+            slot.addEventListener('pointerup', finishStroke);
+            slot.addEventListener('pointercancel', finishStroke);
+          }
         } catch (_err) {
           slot.removeAttribute('data-rendering');
         }
@@ -1601,6 +1886,189 @@
         }
       };
       jumpToPageFn = jumpToPage;
+
+      shell.querySelectorAll('[data-annot-tool]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const next = btn.getAttribute('data-annot-tool') || 'read';
+          annotTool = next;
+          if (next === 'pen' || next === 'highlighter') lastDrawTool = next;
+          syncAnnotToolbarUi();
+          if (next !== 'read') {
+            showToast(
+              next === 'pen' ? 'Pen ON: Page par Apple Pencil ya finger se likhein'
+                : next === 'highlighter' ? 'Highlighter ON: Important lines highlight karein'
+                  : 'Eraser ON: Mitane ke liye stroke par swipe karein',
+              'info'
+            );
+          }
+        });
+      });
+
+      annotPencilAutoBtn?.addEventListener('click', () => {
+        pencilAutoDraw = !pencilAutoDraw;
+        syncAnnotToolbarUi();
+        showToast(
+          pencilAutoDraw ? 'Apple Pencil Auto-Draw ON (Read mode me bhi Pencil se likh sakte hain)' : 'Apple Pencil Auto-Draw OFF (Ab Pencil bhi page scroll karegi)',
+          'info'
+        );
+      });
+
+      shell.querySelector('[data-annot-undo]')?.addEventListener('click', () => {
+        const pKey = String(currentPage);
+        const list = annotData.pages[pKey];
+        if (!Array.isArray(list) || list.length === 0) {
+          showToast(`Page ${currentPage} par undo karne ke liye koi drawing nahi hai.`, 'info');
+          return;
+        }
+        list.pop();
+        if (list.length === 0) delete annotData.pages[pKey];
+        const slot = slots[currentPage - 1];
+        redrawAnnotCanvas(currentPage, slot?.querySelector('.pdf-annot-canvas'));
+        syncSlotAnnotPill(slot, currentPage);
+        syncAnnotToolbarUi();
+        scheduleAnnotSave(true);
+      });
+
+      shell.querySelector('[data-annot-clear]')?.addEventListener('click', () => {
+        const pKey = String(currentPage);
+        const list = annotData.pages[pKey];
+        if (!Array.isArray(list) || list.length === 0) {
+          showToast(`Page ${currentPage} par koi drawing nahi hai.`, 'info');
+          return;
+        }
+        if (typeof global.confirm === 'function' && !global.confirm(`Page ${currentPage} ki saari pen & highlight markings clear karein?`)) {
+          return;
+        }
+        delete annotData.pages[pKey];
+        const slot = slots[currentPage - 1];
+        redrawAnnotCanvas(currentPage, slot?.querySelector('.pdf-annot-canvas'));
+        syncSlotAnnotPill(slot, currentPage);
+        syncAnnotToolbarUi();
+        scheduleAnnotSave(true);
+        showToast(`Page ${currentPage} cleared.`, 'success');
+      });
+
+      annotNoteBtn?.addEventListener('click', () => {
+        if (!inlineDrawerEl) return;
+        const alreadyOpen = !inlineDrawerEl.classList.contains('hidden') && inlineDrawerEl.dataset.drawerMode === `note:${currentPage}`;
+        if (alreadyOpen) {
+          inlineDrawerEl.classList.add('hidden');
+          inlineDrawerEl.innerHTML = '';
+          return;
+        }
+        const pKey = String(currentPage);
+        const existing = String(annotData.notes?.[pKey] || '');
+        inlineDrawerEl.dataset.drawerMode = `note:${currentPage}`;
+        inlineDrawerEl.classList.remove('hidden');
+        inlineDrawerEl.innerHTML = `
+          <form class="stack" style="gap:8px;" data-pdf-note-form>
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+              <strong>📝 Page ${currentPage} Sticky Margin Note</strong>
+              <button type="button" class="btn btn-subtle btn-sm" data-drawer-close>&times; Close</button>
+            </div>
+            <textarea class="textarea" rows="2" maxlength="500" placeholder="Is page ka important formula, summary ya doubt yahan likhein..." style="background:#1e293b;color:#fff;border-color:rgba(255,255,255,0.25);">${esc(existing)}</textarea>
+            <div class="row-wrap" style="justify-content:flex-end;gap:8px;">
+              ${existing.trim() ? '<button type="button" class="btn btn-danger btn-sm" data-drawer-del-note>Delete Note</button>' : ''}
+              <button type="submit" class="btn btn-primary btn-sm">Save Note</button>
+            </div>
+          </form>
+        `;
+        inlineDrawerEl.querySelector('[data-drawer-close]')?.addEventListener('click', () => {
+          inlineDrawerEl.classList.add('hidden');
+          inlineDrawerEl.innerHTML = '';
+        });
+        inlineDrawerEl.querySelector('[data-drawer-del-note]')?.addEventListener('click', () => {
+          delete annotData.notes[pKey];
+          syncSlotAnnotPill(slots[currentPage - 1], currentPage);
+          syncAnnotToolbarUi();
+          scheduleAnnotSave(true);
+          inlineDrawerEl.classList.add('hidden');
+          inlineDrawerEl.innerHTML = '';
+          showToast(`Page ${currentPage} note removed.`, 'info');
+        });
+        inlineDrawerEl.querySelector('[data-pdf-note-form]')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const txt = inlineDrawerEl.querySelector('textarea')?.value.trim() || '';
+          if (txt) annotData.notes[pKey] = txt;
+          else delete annotData.notes[pKey];
+          syncSlotAnnotPill(slots[currentPage - 1], currentPage);
+          syncAnnotToolbarUi();
+          scheduleAnnotSave(true);
+          inlineDrawerEl.classList.add('hidden');
+          inlineDrawerEl.innerHTML = '';
+          showToast(`Page ${currentPage} note saved!`, 'success');
+        });
+      });
+
+      annotListBtn?.addEventListener('click', () => {
+        if (!inlineDrawerEl) return;
+        const alreadyOpen = !inlineDrawerEl.classList.contains('hidden') && inlineDrawerEl.dataset.drawerMode === 'list';
+        if (alreadyOpen) {
+          inlineDrawerEl.classList.add('hidden');
+          inlineDrawerEl.innerHTML = '';
+          return;
+        }
+        const marked = getAnnotatedPageNumbers();
+        inlineDrawerEl.dataset.drawerMode = 'list';
+        inlineDrawerEl.classList.remove('hidden');
+        inlineDrawerEl.innerHTML = `
+          <div class="stack" style="gap:8px;">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+              <strong>✍ Marked &amp; Annotated Pages (${marked.length})</strong>
+              <button type="button" class="btn btn-subtle btn-sm" data-drawer-close>&times; Close</button>
+            </div>
+            ${marked.length === 0 ? '<p class="small-note" style="margin:0;color:#cbd5e1;">Abhi kisi page par writing, highlight ya note nahi hai.</p>' : `
+              <div class="row-wrap" style="gap:8px;">
+                ${marked.map((pg) => {
+                  const sc = Array.isArray(annotData.pages?.[String(pg)]) ? annotData.pages[String(pg)].length : 0;
+                  const nt = String(annotData.notes?.[String(pg)] || '').trim();
+                  return `<button type="button" class="btn btn-sky btn-sm" data-jump-marked="${pg}">Page ${pg}${sc ? ` (✍ ${sc})` : ''}${nt ? ' 📝' : ''}</button>`;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+        inlineDrawerEl.querySelector('[data-drawer-close]')?.addEventListener('click', () => {
+          inlineDrawerEl.classList.add('hidden');
+          inlineDrawerEl.innerHTML = '';
+        });
+        inlineDrawerEl.querySelectorAll('[data-jump-marked]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const pg = Number(b.getAttribute('data-jump-marked') || 1);
+            inlineDrawerEl.classList.add('hidden');
+            inlineDrawerEl.innerHTML = '';
+            jumpToPage(pg);
+          });
+        });
+      });
+
+      shell.querySelector('[data-annot-export]')?.addEventListener('click', () => {
+        const slot = slots[currentPage - 1];
+        const baseCvs = slot?.querySelector('.pdf-page-canvas');
+        if (!baseCvs) {
+          showToast('Page abhi render ho raha hai, 1 second baad try karein.', 'warning');
+          return;
+        }
+        const aCvs = slot?.querySelector('.pdf-annot-canvas');
+        const out = document.createElement('canvas');
+        out.width = baseCvs.width;
+        out.height = baseCvs.height;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#FFFFFF';
+        octx.fillRect(0, 0, out.width, out.height);
+        octx.drawImage(baseCvs, 0, 0, out.width, out.height);
+        if (aCvs) octx.drawImage(aCvs, 0, 0, out.width, out.height);
+        const safeName = String(title || 'NCERT').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32);
+        const link = document.createElement('a');
+        link.href = out.toDataURL('image/png');
+        link.download = `${safeName}_Page_${currentPage}.png`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        showToast(`Page ${currentPage} PNG saved!`, 'success');
+      });
+
+      syncAnnotToolbarUi();
 
       prevBtn?.addEventListener('click', () => jumpToPage(currentPage - 1));
       nextBtn?.addEventListener('click', () => jumpToPage(currentPage + 1));

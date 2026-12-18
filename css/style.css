@@ -2845,6 +2845,76 @@ body.fdict-tap-active .pdf-text-layer span:hover {
   opacity: 0.78;
 }
 
+/* ---------------- Apple Pencil / PDF Annotator Layer ---------------- */
+.pdf-annot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #17253d;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.pdf-annot-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.pdf-annot-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.38);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.pdf-annot-swatch.is-active {
+  transform: scale(1.18);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #38bdf8;
+}
+
+.pdf-annot-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+.pdf-reader-shell.is-annot-draw .pdf-annot-canvas {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.pdf-reader-shell.is-annot-draw .pdf-text-layer {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-page-annot-pill {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 4;
+  background: rgba(15, 23, 42, 0.8);
+  color: #fde047;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
 /* ---------------- Apple Pencil / Touch Rough Scratchpad ---------------- */
 .roughpad-card {
   border: 1px solid var(--sky-200);

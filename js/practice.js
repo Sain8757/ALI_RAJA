@@ -675,23 +675,40 @@
     return chips.length > 0 ? `<div class="row-wrap" style="gap:6px;margin-top:6px;">${chips.join('')}</div>` : '';
   }
 
-  function getWrongSnapshotsFromAttempt(attempt) {
+  function getWrongDetailsFromAttempt(attempt, chMistakes = []) {
     const items = Array.isArray(attempt?.items) ? attempt.items : [];
+    const mistakeById = new Map();
+    for (const m of (chMistakes || [])) {
+      if (m?.questionId) mistakeById.set(m.questionId, m);
+      if (m?.id) mistakeById.set(m.id, m);
+    }
     const seen = new Set();
-    const wrongQs = [];
+    const entries = [];
     for (const it of items) {
       if (!it || it.isCorrect || !it.questionSnapshot) continue;
       const snap = it.questionSnapshot;
       if (!snap.question || !Array.isArray(snap.options) || snap.options.length < 2) continue;
-      const idKey = snap.id || snap.question;
-      if (seen.has(idKey)) continue;
-      seen.add(idKey);
-      wrongQs.push(snap);
+      const qid = snap.id || it.questionId || snap.question;
+      if (seen.has(qid)) continue;
+      seen.add(qid);
+      const mRec = mistakeById.get(snap.id) || mistakeById.get(it.questionId) || null;
+      const isRevised = Boolean(mRec?.revised);
+      entries.push({
+        question: snap,
+        selectedIndex: Number.isInteger(it.selectedIndex) ? it.selectedIndex : null,
+        mistakeRecord: mRec,
+        isRevised
+      });
     }
-    return wrongQs;
+    return {
+      entries,
+      wrongQs: entries.map((e) => e.question),
+      pendingWrongQs: entries.filter((e) => !e.isRevised).map((e) => e.question),
+      revisedWrongQs: entries.filter((e) => e.isRevised).map((e) => e.question)
+    };
   }
 
-  function renderChapterExamHistoryCards({ items, mode, emptyText, esc }) {
+  function renderChapterExamHistoryCards({ items, mode, emptyText, chMistakes = [], esc }) {
     if (!Array.isArray(items) || items.length === 0) {
       return emptyText ? `<p class="small-note" style="margin:0;">${esc(emptyText)}</p>` : '';
     }
@@ -701,7 +718,10 @@
           const eid = item.id || item.attemptId || '';
           const pct = Number(item.percentage || 0);
           const acc = Number(item.accuracy || 0);
-          const wrongQs = getWrongSnapshotsFromAttempt(item);
+          const wrongInfo = getWrongDetailsFromAttempt(item, chMistakes);
+          const totalWrong = wrongInfo.entries.length;
+          const pendingLen = wrongInfo.pendingWrongQs.length;
+          const revisedLen = wrongInfo.revisedWrongQs.length;
           const jmiSafe = acc >= 80 || pct >= 80;
           const timeText = global.ARTimer?.formatHumanDuration
             ? global.ARTimer.formatHumanDuration(item.timeUsedSec || 0)
@@ -716,11 +736,18 @@
                     <span class="badge ${jmiSafe ? 'badge-success' : 'badge-sky'}">${jmiSafe ? '★ JMI Safe Zone (80%+)' : `Accuracy ${acc}%`}</span>
                     <span class="badge badge-subtle">⏱ ${esc(timeText)}</span>
                     <span class="badge ${item.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${item.syncStatus === 'synced' ? 'Synced' : 'Local'}</span>
+                    ${totalWrong > 0 && pendingLen === 0 ? `<span class="badge badge-success">✓ All ${revisedLen} Revised</span>` : ''}
+                    ${pendingLen > 0 && revisedLen > 0 ? `<span class="badge badge-sky">✓ ${revisedLen} Revised • ${pendingLen} Pending</span>` : ''}
                   </div>
                   ${computeDifficultyBreakdownHtml(item, esc)}
                 </div>
                 <div class="row-wrap" style="gap:6px;">
-                  ${wrongQs.length > 0 ? `<button type="button" class="btn btn-warning btn-sm" data-hist-retry="${esc(eid)}" data-hist-mode="${esc(mode)}">Retry ${wrongQs.length} Wrong</button>` : ''}
+                  ${pendingLen > 0 ? `<button type="button" class="btn btn-warning btn-sm" data-hist-retry="${esc(eid)}" data-hist-mode="${esc(mode)}">Retry ${pendingLen} Wrong</button>` : ''}
+                  ${totalWrong > 0 ? `
+                    <button type="button" class="btn ${pendingLen === 0 ? 'btn-success' : 'btn-secondary'} btn-sm" data-hist-view-wrong="${esc(eid)}">
+                      ${pendingLen === 0 ? `✓ ${revisedLen} Revised (View)` : `📋 Wrong History (${totalWrong})`}
+                    </button>
+                  ` : ''}
                   <button type="button" class="btn btn-subtle btn-sm" data-hist-report="${esc(eid)}">Report</button>
                   <button type="button" class="btn btn-primary btn-sm" data-hist-retake="${esc(eid)}" data-hist-mode="${esc(mode)}">Retake</button>
                 </div>
@@ -732,7 +759,9 @@
     `;
   }
 
-  function bindChapterExamHistoryCardActions(panel, rootContainer, chapter, items, emptyTargetTab = 'test') {
+  function bindChapterExamHistoryCardActions(panel, rootContainer, chapter, items, emptyTargetTab = 'test', chMistakes = []) {
+    const esc = global.ARAnalytics.escapeHtml;
+
     panel.querySelectorAll('[data-hist-report]').forEach((btn) => {
       btn.addEventListener('click', () => {
         global.ARApp.navigate('results', { reportId: btn.getAttribute('data-hist-report') });
@@ -756,32 +785,117 @@
       });
     });
 
+    const launchWrongPractice = (qsToRun, labelSuffix) => {
+      if (!Array.isArray(qsToRun) || qsToRun.length === 0) return;
+      startChapterPractice(
+        rootContainer,
+        chapter.id,
+        'Mixed',
+        qsToRun,
+        `${chapter.title} — ${labelSuffix}`,
+        async (_passed, info) => {
+          const resolvedIds = Array.isArray(info?.correctQuestionIds) ? info.correctQuestionIds : [];
+          if (resolvedIds.length > 0 && global.ARStorage?.updateMistake) {
+            const solvedSet = new Set(resolvedIds);
+            for (const qid of resolvedIds) {
+              await global.ARStorage.updateMistake(qid, { revised: true }).catch(() => {});
+            }
+            if (activeChapterCtx && Array.isArray(activeChapterCtx.chMistakes)) {
+              activeChapterCtx.chMistakes = activeChapterCtx.chMistakes.map((m) => (
+                (solvedSet.has(m.questionId) || solvedSet.has(m.id)) ? { ...m, revised: true } : m
+              ));
+            }
+            global.ARApp.showToast(`${resolvedIds.length} solved Q(s) marked Revised ✓`, 'success');
+          }
+        },
+        { returnRoute: 'chapter', returnTab: emptyTargetTab }
+      );
+    };
+
     panel.querySelectorAll('[data-hist-retry]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const eid = btn.getAttribute('data-hist-retry');
         const target = items.find((it) => (it.id === eid || it.attemptId === eid));
         if (!target) return;
-        const wrongQs = getWrongSnapshotsFromAttempt(target);
-        if (wrongQs.length === 0) {
+        const wrongInfo = getWrongDetailsFromAttempt(target, chMistakes);
+        if (wrongInfo.pendingWrongQs.length === 0) {
+          global.ARApp.showToast('Is attempt ke saare wrong questions already Revised ho chuke hain!', 'success');
+          return;
+        }
+        launchWrongPractice(
+          wrongInfo.pendingWrongQs,
+          `Retry ${wrongInfo.pendingWrongQs.length} Pending (${emptyTargetTab === 'daily_mcq' ? 'Daily MCQ' : 'Chapter Test'})`
+        );
+      });
+    });
+
+    panel.querySelectorAll('[data-hist-view-wrong]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eid = btn.getAttribute('data-hist-view-wrong');
+        const target = items.find((it) => (it.id === eid || it.attemptId === eid));
+        if (!target) return;
+        const wrongInfo = getWrongDetailsFromAttempt(target, chMistakes);
+        const entries = wrongInfo.entries;
+        if (entries.length === 0) {
           global.ARApp.showToast('Is attempt me koi wrong snapshot nahi mila.', 'info');
           return;
         }
-        startChapterPractice(
-          rootContainer,
-          chapter.id,
-          'Mixed',
-          wrongQs,
-          `${chapter.title} — Retry ${wrongQs.length} Wrong (${emptyTargetTab === 'daily_mcq' ? 'Daily MCQ' : 'Chapter Test'})`,
-          async (_passed, info) => {
-            const resolvedIds = Array.isArray(info?.correctQuestionIds) ? info.correctQuestionIds : [];
-            if (resolvedIds.length > 0 && global.ARStorage?.updateMistake) {
-              for (const qid of resolvedIds) {
-                await global.ARStorage.updateMistake(qid, { revised: true }).catch(() => {});
-              }
-              global.ARApp.showToast(`${resolvedIds.length} solved wrong Q(s) marked revised!`, 'success');
-            }
-          }
+        const dlg = global.ARApp.openCustomDialog(
+          `Wrong & Revised History (${entries.length} Qs)`,
+          `
+            <div class="stack" style="gap:10px;">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                <span class="small-note" style="margin:0;">${new Date(target.submittedAt).toLocaleString()} • Score: <strong>${target.correctCount}/${target.totalQuestions} (${target.percentage}%)</strong></span>
+                <div class="row-wrap" style="gap:6px;">
+                  <span class="badge badge-success">✓ ${wrongInfo.revisedWrongQs.length} Revised</span>
+                  ${wrongInfo.pendingWrongQs.length > 0 ? `<span class="badge badge-warning">${wrongInfo.pendingWrongQs.length} Pending</span>` : ''}
+                </div>
+              </div>
+              <div class="stack" style="gap:8px;max-height:56vh;overflow-y:auto;">
+                ${entries.map((e, idx) => {
+                  const q = e.question;
+                  const chosenTxt = e.selectedIndex !== null ? `${LETTERS[e.selectedIndex] || '?'}. ${q.options?.[e.selectedIndex] || ''}` : 'Unattempted';
+                  const corrTxt = `${LETTERS[q.correctIndex] || 'A'}. ${q.options?.[q.correctIndex] || ''}`;
+                  const histEvents = Array.isArray(e.mistakeRecord?.history) ? e.mistakeRecord.history.slice(-3) : [];
+                  return `
+                    <div class="card card-compact" style="border-left:4px solid ${e.isRevised ? 'var(--success-border, #16a34a)' : 'var(--warning-border, #d97706)'};">
+                      <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:4px;">
+                        <span class="badge badge-navy">Q${idx + 1}${q.difficulty ? ` • ${esc(q.difficulty)}` : ''}</span>
+                        <span class="badge ${e.isRevised ? 'badge-success' : 'badge-warning'}">${e.isRevised ? '✓ Revised' : 'Pending Revision'}</span>
+                      </div>
+                      <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(q.question)}</div>
+                      <div class="small-note">Your pick: <strong style="color:var(--danger-text);">${esc(chosenTxt)}</strong> &bull; Correct: <strong style="color:var(--success-text);">${esc(corrTxt)}</strong></div>
+                      ${q.explanation ? `<div class="small-note" style="margin-top:4px;">${esc(q.explanation)}</div>` : ''}
+                      ${histEvents.length > 0 ? `
+                        <div class="row-wrap" style="gap:6px;margin-top:6px;">
+                          ${histEvents.map((ev) => {
+                            const lbl = ev.action === 'retried_pass' ? '✓ Retried & Solved' : (ev.action === 'marked_revised' ? '✓ Marked Revised' : 'Missed');
+                            const dt = ev.at ? new Date(ev.at).toLocaleDateString() : '';
+                            return `<span class="badge ${ev.action === 'missed' ? 'badge-danger' : 'badge-success'}" style="font-size:0.7rem;">${lbl}${dt ? ` (${dt})` : ''}</span>`;
+                          }).join('')}
+                        </div>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <div class="row-wrap" style="justify-content:flex-end;gap:8px;">
+                ${wrongInfo.pendingWrongQs.length > 0 ? `<button type="button" class="btn btn-warning btn-sm" id="hist-dlg-retry-pending">Retry ${wrongInfo.pendingWrongQs.length} Pending</button>` : ''}
+                <button type="button" class="btn btn-primary btn-sm" id="hist-dlg-practice-all">Practice All ${entries.length} Again</button>
+              </div>
+            </div>
+          `,
+          [{ label: 'Close', className: 'btn btn-secondary', close: true }],
+          { wide: true }
         );
+        dlg?.querySelector('#hist-dlg-retry-pending')?.addEventListener('click', () => {
+          global.ARApp.closeDialog();
+          launchWrongPractice(wrongInfo.pendingWrongQs, `Retry ${wrongInfo.pendingWrongQs.length} Pending`);
+        });
+        dlg?.querySelector('#hist-dlg-practice-all')?.addEventListener('click', () => {
+          global.ARApp.closeDialog();
+          launchWrongPractice(wrongInfo.wrongQs, `Re-Practice ${entries.length} Wrong History`);
+        });
       });
     });
   }
@@ -832,7 +946,7 @@
     } else if (activeTab === 'notes') {
       renderAiNotesTab(innerPanel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions(), settings, ctx);
     } else if (activeTab === 'daily_mcq') {
-      renderDailyMcqExamTab(innerPanel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
+      renderDailyMcqExamTab(innerPanel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState, ctx.chMistakes);
     } else if (activeTab === 'test') {
       renderChapterTestTab(innerPanel, container, section, chapter, ensureChQuestions(), chStat.testHistory, ctx.chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
     } else if (activeTab === 'revision') {
@@ -2140,7 +2254,7 @@
     };
   }
 
-  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}, strictBlocked = false, chState = {}) {
+  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}, strictBlocked = false, chState = {}, chMistakes = []) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const docInfo = getParentDocSummary(chapter, chQuestions, chState);
@@ -2300,7 +2414,7 @@
         ${dailyHistory.length > 0 ? `
           <div class="card">
             <h3 class="section-heading">Daily Chapter Exam History (${dailyHistory.length})</h3>
-            ${renderChapterExamHistoryCards({ items: dailyHistory.slice(0, 12), mode: 'daily_mcq', emptyText: '', esc })}
+            ${renderChapterExamHistoryCards({ items: dailyHistory.slice(0, 12), mode: 'daily_mcq', emptyText: '', chMistakes, esc })}
           </div>
         ` : ''}
       </div>
@@ -2310,7 +2424,7 @@
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
     });
 
-    bindChapterExamHistoryCardActions(panel, rootContainer, chapter, dailyHistory, 'daily_mcq');
+    bindChapterExamHistoryCardActions(panel, rootContainer, chapter, dailyHistory, 'daily_mcq', chMistakes);
 
     panel.querySelectorAll('[data-dc-doc-set]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -2601,7 +2715,7 @@
 
         <div class="card">
           <h2 class="section-heading">Chapter Test History${testHistory.length > 0 ? ` (${testHistory.length})` : ''}</h2>
-          ${renderChapterExamHistoryCards({ items: testHistory, mode: 'test', emptyText: 'No Chapter Test attempts recorded yet.', esc })}
+          ${renderChapterExamHistoryCards({ items: testHistory, mode: 'test', emptyText: 'No Chapter Test attempts recorded yet.', chMistakes, esc })}
         </div>
       </div>
     `;
@@ -2720,7 +2834,7 @@
       );
     });
 
-    bindChapterExamHistoryCardActions(panel, rootContainer, chapter, testHistory, 'test');
+    bindChapterExamHistoryCardActions(panel, rootContainer, chapter, testHistory, 'test', chMistakes);
 
     panel.querySelectorAll('[data-ct-size]').forEach((btn) => {
       btn.addEventListener('click', async () => {
