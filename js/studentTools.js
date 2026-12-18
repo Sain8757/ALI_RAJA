@@ -284,61 +284,79 @@
   }
 
   function makeDistinctOptions(correctVal, candidateFn) {
+    const correctNum = Number(correctVal);
+    const minAllowed = Number.isFinite(correctNum) && correctNum > 0 ? 1 : -9999;
     const set = new Set([String(correctVal)]);
     let guard = 0;
-    while (set.size < 4 && guard < 40) {
+    while (set.size < 4 && guard < 50) {
       guard++;
-      set.add(String(candidateFn()));
+      const cand = Number(candidateFn());
+      if (Number.isFinite(cand) && cand >= minAllowed) {
+        set.add(String(cand));
+      }
     }
-    while (set.size < 4) set.add(String(Number(correctVal) + set.size + 1));
+    let step = 1;
+    while (set.size < 4) {
+      const fallback = (Number.isFinite(correctNum) ? correctNum : 0) + step;
+      if (fallback >= minAllowed) set.add(String(fallback));
+      step++;
+    }
     const arr = [...set].sort(() => Math.random() - 0.5);
     return { options: arr, correctIndex: arr.indexOf(String(correctVal)) };
   }
 
+  function buildSprintQuestion(kind) {
+    if (kind === 'squares') {
+      const variant = randInt(0, 2);
+      if (variant === 0) {
+        const n = randInt(12, 30);
+        const ans = n * n;
+        const { options, correctIndex } = makeDistinctOptions(ans, () => Math.max(2, n + randInt(-3, 3)) ** 2);
+        return { prompt: `What is ${n}² ?`, options, correctIndex, exp: `${n} × ${n} = ${ans}` };
+      }
+      if (variant === 1) {
+        const n = randInt(5, 14);
+        const ans = n * n * n;
+        const { options, correctIndex } = makeDistinctOptions(ans, () => ans + randInt(-25, 35));
+        return { prompt: `Find the cube: ${n}³ = ?`, options, correctIndex, exp: `${n} × ${n} × ${n} = ${ans}` };
+      }
+      const n = randInt(13, 29);
+      const sq = n * n;
+      const { options, correctIndex } = makeDistinctOptions(n, () => n + randInt(-4, 4));
+      return { prompt: `Find √${sq} = ?`, options, correctIndex, exp: `${n}² = ${sq}` };
+    }
+    if (kind === 'percent') {
+      const pctList = [10, 12.5, 20, 25, 30, 40, 50, 75];
+      const pct = pctList[randInt(0, pctList.length - 1)];
+      const base = randInt(2, 12) * 40;
+      const ans = Math.round((pct * base) / 100);
+      const { options, correctIndex } = makeDistinctOptions(ans, () => ans + randInt(-20, 25));
+      return { prompt: `Calculate ${pct}% of ${base}`, options, correctIndex, exp: `(${pct}/100) × ${base} = ${ans}` };
+    }
+    if (kind === 'algebra') {
+      const x = randInt(2, 15);
+      const a = randInt(2, 7);
+      const b = randInt(3, 18);
+      const rhs = a * x + b;
+      const { options, correctIndex } = makeDistinctOptions(x, () => x + randInt(-4, 5));
+      return { prompt: `Solve quickly: ${a}x + ${b} = ${rhs}. Find x`, options, correctIndex, exp: `${a}x = ${rhs - b} ⇒ x = ${x}` };
+    }
+    // JMI Number Series & Mental Ability
+    const start = randInt(2, 12);
+    const step1 = randInt(3, 8);
+    const seq = [start];
+    for (let k = 1; k <= 4; k++) seq.push(seq[k - 1] + step1 + (k - 1) * 2);
+    const ans = seq[4] + step1 + 8;
+    const { options, correctIndex } = makeDistinctOptions(ans, () => ans + randInt(-6, 8));
+    return { prompt: `Next number in series: ${seq.join(', ')}, ?`, options, correctIndex, exp: `Differences increase by +2 each step (+${step1 + 8} next) ⇒ ${ans}` };
+  }
+
   function generateSprintDeck(mode) {
+    const subModes = ['squares', 'percent', 'algebra', 'series'];
     const qs = [];
     for (let i = 0; i < 10; i++) {
-      if (mode === 'squares') {
-        if (i % 3 === 0) {
-          const n = randInt(12, 30);
-          const ans = n * n;
-          const { options, correctIndex } = makeDistinctOptions(ans, () => (n + randInt(-3, 3)) ** 2);
-          qs.push({ prompt: `What is ${n}² ?`, options, correctIndex, exp: `${n} × ${n} = ${ans}` });
-        } else if (i % 3 === 1) {
-          const n = randInt(5, 14);
-          const ans = n * n * n;
-          const { options, correctIndex } = makeDistinctOptions(ans, () => ans + randInt(-25, 35));
-          qs.push({ prompt: `Find the cube: ${n}³ = ?`, options, correctIndex, exp: `${n} × ${n} × ${n} = ${ans}` });
-        } else {
-          const n = randInt(13, 29);
-          const sq = n * n;
-          const { options, correctIndex } = makeDistinctOptions(n, () => n + randInt(-4, 4));
-          qs.push({ prompt: `Find √${sq} = ?`, options, correctIndex, exp: `${n}² = ${sq}` });
-        }
-      } else if (mode === 'percent') {
-        const pctList = [10, 12.5, 20, 25, 30, 40, 50, 75];
-        const pct = pctList[randInt(0, pctList.length - 1)];
-        const base = randInt(2, 12) * 40;
-        const ans = Math.round((pct * base) / 100);
-        const { options, correctIndex } = makeDistinctOptions(ans, () => ans + randInt(-20, 25));
-        qs.push({ prompt: `Calculate ${pct}% of ${base}`, options, correctIndex, exp: `(${pct}/100) × ${base} = ${ans}` });
-      } else if (mode === 'algebra') {
-        const x = randInt(2, 15);
-        const a = randInt(2, 7);
-        const b = randInt(3, 18);
-        const rhs = a * x + b;
-        const { options, correctIndex } = makeDistinctOptions(x, () => x + randInt(-4, 5));
-        qs.push({ prompt: `Solve quickly: ${a}x + ${b} = ${rhs}. Find x`, options, correctIndex, exp: `${a}x = ${rhs - b} ⇒ x = ${x}` });
-      } else {
-        // JMI Number Series & Mental Ability
-        const start = randInt(2, 12);
-        const step1 = randInt(3, 8);
-        const seq = [start];
-        for (let k = 1; k <= 4; k++) seq.push(seq[k - 1] + step1 + (k - 1) * 2);
-        const ans = seq[4] + step1 + 8;
-        const { options, correctIndex } = makeDistinctOptions(ans, () => ans + randInt(-6, 8));
-        qs.push({ prompt: `Next number in series: ${seq.join(', ')}, ?`, options, correctIndex, exp: `Differences increase by +2 each step (+${step1 + 8} next) ⇒ ${ans}` });
-      }
+      const kind = mode === 'mixed' ? subModes[i % subModes.length] : mode;
+      qs.push(buildSprintQuestion(kind));
     }
     return qs;
   }
@@ -346,6 +364,7 @@
   async function renderSpeedSprint(container) {
     const esc = global.ARAnalytics.escapeHtml;
     const modes = [
+      { id: 'mixed', title: 'Mixed JMI Mental Maths', desc: 'All-in-one rapid fire mixing Roots, Percentages, Algebra & Series.' },
       { id: 'squares', title: 'Squares, Cubes & Roots', desc: '12²–30², 5³–14³ & square roots for instant recall.' },
       { id: 'percent', title: 'Percentages & Fraction Math', desc: 'Mental percentage & ratio shortcuts in under 15s.' },
       { id: 'algebra', title: 'Linear Equations Speed Drill', desc: 'Fast transposition equations matching Class 8 NCERT.' },
@@ -404,6 +423,7 @@
         score: 0,
         streak: 0,
         bestStreak: 0,
+        wrongItems: [],
         startedAtMs: Date.now(),
         qSecondsLeft: 30,
         locked: false,
@@ -424,20 +444,43 @@
       await global.ARStorage.addStudySeconds(elapsedSec);
 
       container.innerHTML = `
-        <div class="card card-navy" style="max-width:620px;margin:0 auto;text-align:center;">
-          <span class="badge badge-sky">Sprint Complete!</span>
-          <h1 style="margin:10px 0 6px;">Score: ${s.score} / ${s.deck.length}</h1>
-          <p style="color:var(--sky-100);margin:0 0 18px;">
-            Time: ${elapsedSec}s • Max Streak: ${s.bestStreak} • Personal Best: ${highScores[s.modeId] || s.score}/10
-          </p>
-          <div class="row-wrap" style="justify-content:center;gap:10px;">
-            <button type="button" class="btn btn-sky" id="sp-replay">Play Again</button>
-            <button type="button" class="btn btn-secondary" id="sp-menu">All Sprint Modes</button>
+        <div class="stack" style="max-width:680px;margin:0 auto;gap:16px;">
+          <div class="card card-navy" style="text-align:center;">
+            <span class="badge badge-sky">Sprint Complete!</span>
+            <h1 style="margin:10px 0 6px;">Score: ${s.score} / ${s.deck.length}</h1>
+            <p style="color:var(--sky-100);margin:0 0 18px;">
+              Time: ${elapsedSec}s • Max Streak: ${s.bestStreak} • Personal Best: ${highScores[s.modeId] || s.score}/10
+            </p>
+            <div class="row-wrap" style="justify-content:center;gap:10px;">
+              <button type="button" class="btn btn-sky" id="sp-replay">Play Again</button>
+              <button type="button" class="btn btn-secondary" id="sp-menu">All Sprint Modes</button>
+              <button type="button" class="btn btn-subtle" id="sp-hub">&larr; Practice Hub</button>
+            </div>
           </div>
+
+          ${s.wrongItems.length > 0 ? `
+            <div class="card">
+              <h2 class="section-heading" style="margin:0 0 10px;">Review Wrong / Timed-Out (${s.wrongItems.length})</h2>
+              <div class="stack" style="gap:8px;">
+                ${s.wrongItems.map((w) => `
+                  <div class="card card-compact">
+                    <div style="font-weight:700;color:var(--navy-900);margin-bottom:4px;">${esc(w.prompt)}</div>
+                    <div class="small-note">Your answer: <strong style="color:var(--danger-text);">${esc(w.chosenOpt)}</strong> &bull; Correct: <strong style="color:var(--success-text);">${esc(w.correctOpt)}</strong></div>
+                    <div class="small-note" style="margin-top:4px;">${esc(w.exp)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : `
+            <div class="card card-sky" style="text-align:center;">
+              <strong>10/10 Flawless Speed Run!</strong> Koi galti nahi hui.
+            </div>
+          `}
         </div>
       `;
       container.querySelector('#sp-replay')?.addEventListener('click', () => startMode(s.modeId));
       container.querySelector('#sp-menu')?.addEventListener('click', drawMenu);
+      container.querySelector('#sp-hub')?.addEventListener('click', () => global.ARApp.navigate('practice'));
     }
 
     function renderStep() {
@@ -529,6 +572,12 @@
             s.bestStreak = Math.max(s.bestStreak, s.streak);
           } else {
             s.streak = 0;
+            s.wrongItems.push({
+              prompt: q.prompt,
+              chosenOpt: q.options[s.chosenIdx] ?? '—',
+              correctOpt: q.options[q.correctIndex] ?? '—',
+              exp: q.exp || ''
+            });
           }
           renderStep();
         });
@@ -551,6 +600,12 @@
             s.locked = true;
             s.chosenIdx = null;
             s.streak = 0;
+            s.wrongItems.push({
+              prompt: q.prompt,
+              chosenOpt: 'Timed out (30s)',
+              correctOpt: q.options[q.correctIndex] ?? '—',
+              exp: q.exp || ''
+            });
             renderStep();
           }
         }, 1000);

@@ -426,9 +426,15 @@
             </div>
 
             <div class="row-wrap" style="margin-top:auto;padding-top:4px;gap:6px;">
-              <button type="button" class="btn btn-primary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="video">Open Chapter</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="daily_mcq">Daily MCQ</button>
-              <button type="button" class="btn btn-subtle btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="test">Test</button>
+              ${mode === 'practice' ? `
+                <button type="button" class="btn btn-primary btn-sm" data-prac-ch="${esc(ch.id)}">Practice 20 Qs</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="daily_mcq">Daily MCQ</button>
+                <button type="button" class="btn btn-subtle btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="test">Test</button>
+              ` : `
+                <button type="button" class="btn btn-primary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="video">Open Chapter</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="daily_mcq">Daily MCQ</button>
+                <button type="button" class="btn btn-subtle btn-sm" data-open-chapter="${esc(ch.id)}" data-open-tab="test">Test</button>
+              `}
             </div>
           </article>
         `;
@@ -448,21 +454,21 @@
     container.innerHTML = `
       <div class="page-header learn-hero">
         <div>
-          <span class="learn-kicker">YOUR LEARNING LIBRARY</span>
-          <h1 class="page-title">${showBookShelf ? 'Choose a subject' : (selectedSubject ? esc(selectedSubject.shortName || selectedSubject.name) : 'Chapter practice')}</h1>
-          <p class="page-subtitle">${showBookShelf ? 'Open a book to see its chapters and start learning.' : 'Choose a chapter to read, practise, or take a test.'}</p>
+          <span class="learn-kicker">${mode === 'practice' ? 'CHAPTER PRACTICE LIBRARY' : 'YOUR LEARNING LIBRARY'}</span>
+          <h1 class="page-title">${showBookShelf ? 'Choose a subject' : (selectedSubject ? esc(selectedSubject.shortName || selectedSubject.name) : (mode === 'practice' ? 'Chapter Practice' : 'Chapters'))}</h1>
+          <p class="page-subtitle">${showBookShelf ? 'Open a book to see its chapters and start learning.' : (mode === 'practice' ? 'Launch untimed 20-Q chapter drills, Daily MCQ, or Chapter Test.' : 'Choose a chapter to read, practise, or take a test.')}</p>
         </div>
         <div class="learn-hero-side">
-          <div class="learn-unit-count"><strong>${selectedSubject ? (selectedSubject.chapters || []).length : stats.totalChapters}</strong><span>chapters to explore</span></div>
+          <div class="learn-unit-count"><strong>${selectedSubject ? (selectedSubject.chapters || []).length : stats.totalChapters}</strong><span>${mode === 'practice' ? 'chapters to practice' : 'chapters to explore'}</span></div>
           ${selectedSubject ? `
             <button type="button" class="btn btn-secondary btn-sm" data-back-subjects>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
               All subjects
             </button>
           ` : `
-            <button type="button" class="btn btn-secondary btn-sm" data-back-dash>
+            <button type="button" class="btn btn-secondary btn-sm" data-back-${mode === 'practice' ? 'practice' : 'dash'}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
-            Home
+            ${mode === 'practice' ? 'Practice Hub' : 'Home'}
             </button>
           `}
         </div>
@@ -482,6 +488,7 @@
     `;
 
     container.querySelector('[data-back-dash]')?.addEventListener('click', () => global.ARApp.navigate('dashboard'));
+    container.querySelector('[data-back-practice]')?.addEventListener('click', () => global.ARApp.navigate('practice'));
     container.querySelector('[data-back-subjects]')?.addEventListener('click', () => global.ARApp.navigate('learn', { subjectFilter: 'all' }));
     container.querySelector('#chap-search-input').addEventListener('input', async (e) => {
       currentChapterSearch = e.target.value;
@@ -501,6 +508,35 @@
         const subjectFilter = btn.getAttribute('data-sub');
         if (mode === 'learn') global.ARApp.navigate('learn', { subjectFilter });
         else renderSubjectsAndChapters(container, { mode, subjectFilter });
+      });
+    });
+    container.querySelectorAll('[data-prac-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chId = btn.getAttribute('data-prac-ch');
+        if (!chId) return;
+        const chPool = getChapterFullPool(chId, '', questions);
+        const easyC = chPool.filter((q) => q.difficulty === 'Easy').length;
+        const modC = chPool.filter((q) => q.difficulty === 'Moderate').length;
+        const hardC = chPool.filter((q) => q.difficulty === 'Hard' || q.difficulty === 'Difficult').length;
+        const dlg = global.ARApp.openCustomDialog(
+          'Select Practice Difficulty',
+          `
+            <div class="stack" style="gap:8px;">
+              <button type="button" class="btn btn-primary" data-pick-diff="All">Mixed Practice (${chPool.length} Qs available)</button>
+              <button type="button" class="btn btn-secondary" data-pick-diff="Easy" ${easyC === 0 ? 'disabled' : ''}>Easy Level (${easyC} Qs)</button>
+              <button type="button" class="btn btn-secondary" data-pick-diff="Moderate" ${modC === 0 ? 'disabled' : ''}>Moderate Level (${modC} Qs)</button>
+              <button type="button" class="btn btn-secondary" data-pick-diff="Hard" ${hardC === 0 ? 'disabled' : ''}>Hard Level (${hardC} Qs)</button>
+            </div>
+          `,
+          [{ label: 'Cancel', className: 'btn btn-subtle', close: true }]
+        );
+        dlg.querySelectorAll('[data-pick-diff]').forEach((dBtn) => {
+          dBtn.addEventListener('click', () => {
+            const diff = dBtn.getAttribute('data-pick-diff') || 'All';
+            global.ARApp.closeDialog();
+            startChapterPractice(container, chId, diff, null, null, null, { returnRoute: 'practice' });
+          });
+        });
       });
     });
     container.querySelectorAll('[data-open-chapter]').forEach((btn) => {
@@ -2953,115 +2989,241 @@
   }
 
   async function renderPracticeHub(container) {
-    const [mistakes, vocab, bookmarkedIds, allQuestions] = await Promise.all([
+    const today = global.ARStorage.todayKey();
+    const [
+      subjects,
+      mistakes,
+      vocab,
+      bookmarkedIds,
+      allQuestions,
+      attempts,
+      studyLogs,
+      dailyToday,
+      sprintScores
+    ] = await Promise.all([
+      global.ARStorage.getSubjects(),
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllVocabulary(),
       global.ARStorage.getBookmarkedQuestionIds(),
-      global.ARStorage.getQuestions()
+      global.ARStorage.getQuestions(),
+      global.ARStorage.getAllAttempts ? global.ARStorage.getAllAttempts() : [],
+      global.ARStorage.getAllStudyLogs ? global.ARStorage.getAllStudyLogs() : [],
+      global.ARStorage.getDailyChallengeState ? global.ARStorage.getDailyChallengeState(today) : null,
+      global.ARStorage.getKV ? global.ARStorage.getKV('sprintHighScores', {}) : {}
     ]);
-    const pendingMistakes = mistakes.filter((m) => !m.revised).length;
+
+    const esc = global.ARAnalytics.escapeHtml;
+    const pendingMistakesList = mistakes.filter((m) => !m.revised);
+    const pendingMistakes = pendingMistakesList.length;
     const bookmarkedSet = new Set(bookmarkedIds);
+    const cleanQuestions = allQuestions.filter((q) => q && !q.disabledByParent && !q.isPyq && !String(q.chapterId || '').startsWith('pyq-'));
     const starredQuestions = allQuestions.filter((q) => bookmarkedSet.has(q.id));
+
+    const todayLog = (studyLogs || []).find((l) => l.dateKey === today);
+    const todayPracticed = Number(todayLog?.questionsPracticed || 0);
+    const dailyAnswered = dailyToday ? Object.keys(dailyToday.answers || {}).length : 0;
+    const dailyBadgeText = dailyToday?.completed
+      ? `Done (${dailyToday.accuracy}%) ✓`
+      : (dailyAnswered > 0 ? `${dailyAnswered}/20 Left` : 'Ready');
+    const sprintBestVals = Object.values(sprintScores || {}).map((v) => Number(v) || 0);
+    const maxSprintBest = sprintBestVals.length > 0 ? Math.max(...sprintBestVals) : 0;
+
+    // Build Weak Topics Auto-Drill pool (pending mistakes + lowest accuracy chapters)
+    const chPerf = {};
+    for (const a of (attempts || [])) {
+      const cid = a.chapter || a.chapterId;
+      if (!cid) continue;
+      if (!chPerf[cid]) chPerf[cid] = { total: 0, ok: 0 };
+      chPerf[cid].total += 1;
+      if (a.isCorrect) chPerf[cid].ok += 1;
+    }
+    const weakChIds = Object.entries(chPerf)
+      .filter(([, v]) => v.total >= 2 && (v.ok / v.total) < 0.75)
+      .sort((a, b) => (a[1].ok / a[1].total) - (b[1].ok / b[1].total))
+      .map(([cid]) => cid);
+    const weakChSet = new Set(weakChIds);
+    const weakTopicCount = new Set(pendingMistakesList.map((m) => m.topic || m.chapter).filter(Boolean)).size;
+
+    const buildWeakDrillPool = () => {
+      const seen = new Set();
+      const out = [];
+      const fromMistakes = pendingMistakesList
+        .map((m) => ({
+          id: m.questionId || m.id,
+          subject: m.subject,
+          chapter: m.chapter,
+          topic: m.topic || 'Revision',
+          difficulty: m.difficulty || 'Moderate',
+          question: m.question,
+          options: m.options || [],
+          correctIndex: Number(m.correctIndex || 0),
+          explanation: m.explanation || '',
+          concept: m.concept || ''
+        }))
+        .filter((q) => q.question && q.options.length >= 2 && q.subject !== 'vocab');
+      const fromWeakChapters = shuffleArray(cleanQuestions.filter((q) => weakChSet.has(q.chapter || q.chapterId)));
+      const fallbackPool = shuffleArray(cleanQuestions);
+      for (const q of [...shuffleArray(fromMistakes), ...fromWeakChapters, ...fallbackPool]) {
+        if (!q || !q.id || seen.has(q.id)) continue;
+        seen.add(q.id);
+        out.push(q);
+        if (out.length >= 15) break;
+      }
+      return out;
+    };
+
+    const subjectPools = new Map();
+    for (const s of (subjects || [])) subjectPools.set(s.id, []);
+    for (const q of cleanQuestions) {
+      const sid = q.subject || q.subjectId;
+      if (subjectPools.has(sid)) subjectPools.get(sid).push(q);
+    }
 
     container.innerHTML = `
       <div class="page-header">
         <div>
           <h1 class="page-title">Practice Hub</h1>
-          <p class="page-subtitle">Choose how you want to practice today.</p>
+          <p class="page-subtitle">Daily warmups, weak-spot drills, quick subject sprints, and offline study tools.</p>
         </div>
       </div>
 
-      <div class="grid-2" style="margin-bottom:20px;">
+      <div class="grid-4" style="margin-bottom:18px;">
+        <div class="stat-tile">
+          <div class="stat-label">Solved Today</div>
+          <div class="stat-val" style="color:var(--sky-700);">${todayPracticed}</div>
+          <div class="stat-hint">MCQs practiced</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Daily 20</div>
+          <div class="stat-val" style="color:${dailyToday?.completed ? 'var(--success-text)' : 'var(--navy-900)'};">${dailyToday?.completed ? `${dailyToday.accuracy}%` : `${dailyAnswered}/20`}</div>
+          <div class="stat-hint">${dailyToday?.completed ? 'Completed today ✓' : 'Mixed warmup'}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Pending Mistakes</div>
+          <div class="stat-val" style="color:${pendingMistakes > 0 ? 'var(--warning-text)' : 'var(--success-text)'};">${pendingMistakes}</div>
+          <div class="stat-hint">★ ${starredQuestions.length} Starred Qs</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Sprint Best</div>
+          <div class="stat-val" style="color:var(--navy-900);">${maxSprintBest}/10</div>
+          <div class="stat-hint">30s Speed Maths</div>
+        </div>
+      </div>
+
+      <h2 class="section-heading" style="margin-bottom:10px;">Core Practice Modes</h2>
+      <div class="grid-2" style="margin-bottom:22px;">
         <button type="button" class="action-card" id="ph-daily20">
           <div>
-            <span class="badge badge-sky">Warmup</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Daily 20 Mixed Challenge</h2>
-            <p class="action-card-desc">Quick 20-question mixed practice across your syllabus.</p>
+            <span class="badge ${dailyToday?.completed ? 'badge-success' : 'badge-sky'}">${esc(dailyBadgeText)}</span>
+            <h3 class="action-card-title" style="margin-top:10px;">Daily 20 Mixed Challenge</h3>
+            <p class="action-card-desc">Rozana 20 mixed MCQs across syllabus with Hint, Rough Pad &amp; Star.</p>
           </div>
           <div class="action-card-meta"><span>Keep streak alive</span><span>Play &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-weak-drill">
+          <div>
+            <span class="badge ${pendingMistakes > 0 || weakChIds.length > 0 ? 'badge-warning' : 'badge-success'}">
+              ${pendingMistakes > 0 ? `${pendingMistakes} Mistakes + ${weakChIds.length} Weak Ch` : 'Targeted Drill'}
+            </span>
+            <h3 class="action-card-title" style="margin-top:10px;">🎯 Weak Topics Auto-Drill (15 Qs)</h3>
+            <p class="action-card-desc">Aapke weak topics &amp; pending mistakes se automatic 15-MCQ focus drill.</p>
+          </div>
+          <div class="action-card-meta"><span>${weakTopicCount > 0 ? `${weakTopicCount} weak topic(s)` : 'Boost accuracy'}</span><span>Start Drill &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-subject-drill">
+          <div>
+            <span class="badge badge-navy">${cleanQuestions.length} Syllabus Qs</span>
+            <h3 class="action-card-title" style="margin-top:10px;">📚 Subject Quick 15Q Practice</h3>
+            <p class="action-card-desc">Maths, Science, English, History ya Civics chunein aur 15 MCQs turant solve karein.</p>
+          </div>
+          <div class="action-card-meta"><span>Any subject</span><span>Choose Subject &rarr;</span></div>
         </button>
 
         <button type="button" class="action-card" id="ph-mistakes">
           <div>
             <span class="badge badge-warning">${pendingMistakes} Pending</span>
-            <h2 class="action-card-title" style="margin-top:10px;">AI Mistake Notebook</h2>
-            <p class="action-card-desc">AI explanations &amp; 10 fresh reassessment questions per mistake.</p>
+            <h3 class="action-card-title" style="margin-top:10px;">AI Mistake Notebook</h3>
+            <p class="action-card-desc">Galat MCQs &amp; Vocab tests ka category-wise revision aur 10-Q reassessment.</p>
           </div>
           <div class="action-card-meta"><span>Master weak spots</span><span>Review &rarr;</span></div>
         </button>
 
-        <button type="button" class="action-card" id="ph-vocab">
-          <div>
-            <span class="badge badge-navy">${vocab.length} Words</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Vocabulary Builder</h2>
-            <p class="action-card-desc">English &amp; Easy Hindi meanings, 3 synonyms, 3 antonyms &amp; games.</p>
-          </div>
-          <div class="action-card-meta"><span>Offline glossary</span><span>Open &rarr;</span></div>
-        </button>
-
-        <button type="button" class="action-card" id="ph-dict">
-          <div>
-            <span class="badge badge-sky">English &harr; Hindi</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Smart Dictionary</h2>
-            <p class="action-card-desc">Search any word for Hindi + English definitions, 4 meanings, synonyms &amp; audio.</p>
-          </div>
-          <div class="action-card-meta"><span>Instant lookup</span><span>Search &rarr;</span></div>
-        </button>
-
-        <button type="button" class="action-card" id="ph-vault">
-          <div>
-            <span class="badge badge-navy">Offline Sheet</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Formulas &amp; Dates Vault</h2>
-            <p class="action-card-desc">Maths identities, Science laws, 1757–1947 History dates &amp; Grammar rules.</p>
-          </div>
-          <div class="action-card-meta"><span>Pin favorites</span><span>Open &rarr;</span></div>
-        </button>
-
         <button type="button" class="action-card" id="ph-sprint">
           <div>
-            <span class="badge badge-success">30s Rapid Fire</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Speed Maths &amp; IQ Sprint</h2>
-            <p class="action-card-desc">Squares, Cubes, Percentages, Linear Equations &amp; Number Series speed drills.</p>
+            <span class="badge badge-success">5 Modes • 30s/Q</span>
+            <h3 class="action-card-title" style="margin-top:10px;">⚡ Speed Maths &amp; IQ Sprint</h3>
+            <p class="action-card-desc">Mixed Mental Maths, Squares, Percent, Linear Equations &amp; Series with review.</p>
           </div>
-          <div class="action-card-meta"><span>Beats 70s/Q limit</span><span>Play &rarr;</span></div>
+          <div class="action-card-meta"><span>Best: ${maxSprintBest}/10</span><span>Play &rarr;</span></div>
         </button>
 
         <button type="button" class="action-card" id="ph-starred">
           <div>
             <span class="badge badge-warning">★ ${starredQuestions.length} Starred</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Starred / Important Questions</h2>
-            <p class="action-card-desc">Revise tricky MCQs you bookmarked with ★ across chapters.</p>
+            <h3 class="action-card-title" style="margin-top:10px;">Starred / Important Questions</h3>
+            <p class="action-card-desc">Practice ke dauran ★ kiye hue tricky MCQs ek jagah revise karein.</p>
           </div>
           <div class="action-card-meta"><span>Focused revision</span><span>${starredQuestions.length > 0 ? 'Practice →' : 'None yet'}</span></div>
         </button>
+      </div>
 
-        <button type="button" class="action-card" id="ph-buddy">
+      <h2 class="section-heading" style="margin-bottom:10px;">Chapter Drills &amp; Quick Study Tools</h2>
+      <div class="grid-2">
+        <button type="button" class="action-card" id="ph-browse-chapters">
           <div>
-            <span class="badge badge-sky">Gemini AI</span>
-            <h2 class="action-card-title" style="margin-top:10px;">AI Study Buddy</h2>
-            <p class="action-card-desc">Ask doubts, get Hindi explanations, examples, or quick quizzes.</p>
+            <span class="badge badge-navy">110 Chapters</span>
+            <h3 class="action-card-title" style="margin-top:10px;">Chapter-by-Chapter MCQ Practice</h3>
+            <p class="action-card-desc">Kisi bhi chapter par Easy, Moderate, Hard ya Mixed 20-Q drill start karein.</p>
           </div>
-          <div class="action-card-meta"><span>${navigator.onLine ? 'Online Ready' : 'Requires Internet'}</span><span>Ask &rarr;</span></div>
+          <div class="action-card-meta"><span>Untimed &amp; timed</span><span>Browse &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-vocab">
+          <div>
+            <span class="badge badge-navy">${vocab.length} Words</span>
+            <h3 class="action-card-title" style="margin-top:10px;">Vocabulary Builder</h3>
+            <p class="action-card-desc">English &amp; Easy Hindi meanings, 3 synonyms, 3 antonyms &amp; vocab quizzes.</p>
+          </div>
+          <div class="action-card-meta"><span>Offline glossary</span><span>Open &rarr;</span></div>
         </button>
 
         <button type="button" class="action-card" id="ph-flashcards">
           <div>
             <span class="badge badge-success">5-Min Voice Revision</span>
-            <h2 class="action-card-title" style="margin-top:10px;">Quick Flashcards Deck</h2>
-            <p class="action-card-desc">Swipeable voice cards from your pending mistakes, starred Qs &amp; vocab.</p>
+            <h3 class="action-card-title" style="margin-top:10px;">Quick Flashcards Deck</h3>
+            <p class="action-card-desc">Shuffled voice cards: pending mistakes, unmastered vocab &amp; starred Qs.</p>
           </div>
           <div class="action-card-meta"><span>Hindi + English Voice</span><span>Flip &rarr;</span></div>
         </button>
-      </div>
 
-      <div class="card">
-        <div class="row-wrap" style="justify-content:space-between;">
+        <button type="button" class="action-card" id="ph-vault">
           <div>
-            <h2 class="section-heading" style="margin:0;">Chapter-by-Chapter MCQ Practice</h2>
-            <p class="small-note" style="margin:4px 0 0;">Browse all 110 chapters for Daily 100Q MCQ exams or untimed practice.</p>
+            <span class="badge badge-navy">Offline Sheet</span>
+            <h3 class="action-card-title" style="margin-top:10px;">Formulas &amp; Dates Vault</h3>
+            <p class="action-card-desc">Maths identities, Science laws, 1600–1947 History dates &amp; Grammar rules.</p>
           </div>
-          <button type="button" class="btn btn-primary" id="ph-browse-chapters">Browse Chapters &rarr;</button>
-        </div>
+          <div class="action-card-meta"><span>Pin favorites</span><span>Open &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-dict">
+          <div>
+            <span class="badge badge-sky">English &harr; Hindi</span>
+            <h3 class="action-card-title" style="margin-top:10px;">Smart Dictionary</h3>
+            <p class="action-card-desc">Instant English–Hindi meanings, 4 definitions, examples &amp; pronunciation.</p>
+          </div>
+          <div class="action-card-meta"><span>Instant lookup</span><span>Search &rarr;</span></div>
+        </button>
+
+        <button type="button" class="action-card" id="ph-buddy">
+          <div>
+            <span class="badge badge-sky">Gemini AI</span>
+            <h3 class="action-card-title" style="margin-top:10px;">AI Study Buddy</h3>
+            <p class="action-card-desc">Doubts poochhein, easy Hindi explanation ya quick custom quiz lein.</p>
+          </div>
+          <div class="action-card-meta"><span>${navigator.onLine ? 'Online Ready' : 'Requires Internet'}</span><span>Ask &rarr;</span></div>
+        </button>
       </div>
     `;
 
@@ -3071,17 +3233,117 @@
     container.querySelector('#ph-dict')?.addEventListener('click', () => global.ARApp.navigate('dictionary'));
     container.querySelector('#ph-vault')?.addEventListener('click', () => global.ARApp.navigate('vault'));
     container.querySelector('#ph-sprint')?.addEventListener('click', () => global.ARApp.navigate('sprint'));
-    container.querySelector('#ph-starred').addEventListener('click', () => {
-      if (starredQuestions.length === 0) {
-        global.ARApp.showToast('Star any question during practice to revise it here!', 'info');
+    container.querySelector('#ph-buddy').addEventListener('click', () => global.ARStudyBuddy.openStudyBuddy({}));
+    container.querySelector('#ph-browse-chapters').addEventListener('click', () => renderSubjectsAndChapters(container, { mode: 'practice' }));
+
+    container.querySelector('#ph-weak-drill')?.addEventListener('click', () => {
+      const drillPool = buildWeakDrillPool();
+      if (drillPool.length === 0) {
+        global.ARApp.showToast('Practice questions abhi load nahi hue hain.', 'warning');
         return;
       }
-      startChapterPractice(container, 'custom', 'All', starredQuestions, 'Starred Important Questions');
+      startChapterPractice(
+        container,
+        'custom',
+        'Mixed',
+        drillPool,
+        `Weak Topics Auto-Drill (${drillPool.length} Qs)`,
+        async (_passed, info) => {
+          const solvedIds = Array.isArray(info?.correctQuestionIds) ? info.correctQuestionIds : [];
+          if (solvedIds.length > 0 && global.ARStorage?.updateMistake) {
+            const pendingIdSet = new Set(pendingMistakesList.map((m) => m.questionId || m.id).filter(Boolean));
+            let resolved = 0;
+            for (const qid of solvedIds) {
+              if (pendingIdSet.has(qid)) {
+                await global.ARStorage.updateMistake(qid, { revised: true }).catch(() => {});
+                resolved++;
+              }
+            }
+            if (resolved > 0) global.ARApp.showToast(`${resolved} weak mistake(s) marked revised ✓`, 'success');
+          }
+        },
+        { returnRoute: 'practice' }
+      );
     });
-    container.querySelector('#ph-buddy').addEventListener('click', () => global.ARStudyBuddy.openStudyBuddy({}));
+
+    container.querySelector('#ph-subject-drill')?.addEventListener('click', () => {
+      const dlg = global.ARApp.openCustomDialog(
+        'Subject Quick 15Q Practice',
+        `
+          <p class="small-note" style="margin:0 0 10px;">Kisi ek subject par tap karein — 15 fresh mixed questions start honge:</p>
+          <div class="stack" style="gap:8px;">
+            ${(subjects || []).map((s) => {
+              const pool = subjectPools.get(s.id) || [];
+              return `
+                <button type="button" class="btn btn-secondary" style="justify-content:space-between;" data-pick-sub-prac="${esc(s.id)}" ${pool.length === 0 ? 'disabled' : ''}>
+                  <span>${esc(s.name)}</span>
+                  <span class="badge badge-sky">${pool.length} Qs</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        `,
+        [{ label: 'Cancel', className: 'btn btn-subtle', close: true }]
+      );
+      dlg.querySelectorAll('[data-pick-sub-prac]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sid = btn.getAttribute('data-pick-sub-prac');
+          const sObj = (subjects || []).find((x) => x.id === sid);
+          const pool = shuffleArray(subjectPools.get(sid) || []).slice(0, 15);
+          global.ARApp.closeDialog();
+          if (pool.length > 0) {
+            startChapterPractice(container, 'custom', 'Mixed', pool, `${sObj?.shortName || sObj?.name || 'Subject'} — Quick ${pool.length}Q Practice`, null, { returnRoute: 'practice' });
+          }
+        });
+      });
+    });
+
+    container.querySelector('#ph-starred').addEventListener('click', () => {
+      if (starredQuestions.length === 0) {
+        global.ARApp.showToast('Practice ya Daily 20 ke dauran ☆ Star dabakar tricky questions yahan save karein!', 'info');
+        return;
+      }
+      if (starredQuestions.length <= 15) {
+        startChapterPractice(container, 'custom', 'All', starredQuestions, 'Starred Important Questions', null, { returnRoute: 'practice' });
+        return;
+      }
+      const dlg = global.ARApp.openCustomDialog(
+        `Starred Important Questions (${starredQuestions.length})`,
+        `
+          <div class="stack" style="gap:8px;">
+            <button type="button" class="btn btn-primary" data-star-filter="all">Practice All ${starredQuestions.length} Starred Qs</button>
+            <button type="button" class="btn btn-secondary" data-star-filter="latest20">Practice Latest 20 Starred Qs</button>
+            ${(subjects || []).map((s) => {
+              const subStarred = starredQuestions.filter((q) => (q.subject || q.subjectId) === s.id);
+              if (subStarred.length === 0) return '';
+              return `<button type="button" class="btn btn-subtle" data-star-filter="${esc(s.id)}">${esc(s.shortName || s.name)} (${subStarred.length} Qs)</button>`;
+            }).join('')}
+          </div>
+        `,
+        [{ label: 'Cancel', className: 'btn btn-subtle', close: true }]
+      );
+      dlg.querySelectorAll('[data-star-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const flt = btn.getAttribute('data-star-filter');
+          global.ARApp.closeDialog();
+          let chosen = starredQuestions;
+          let title = 'Starred Important Questions';
+          if (flt === 'latest20') {
+            chosen = starredQuestions.slice(-20).reverse();
+            title = 'Latest 20 Starred Questions';
+          } else if (flt !== 'all') {
+            const sObj = (subjects || []).find((x) => x.id === flt);
+            chosen = starredQuestions.filter((q) => (q.subject || q.subjectId) === flt);
+            title = `Starred — ${sObj?.shortName || sObj?.name || flt}`;
+          }
+          startChapterPractice(container, 'custom', 'All', chosen, title, null, { returnRoute: 'practice' });
+        });
+      });
+    });
+
     container.querySelector('#ph-flashcards')?.addEventListener('click', () => {
       const cards = [];
-      mistakes.filter((m) => !m.revised).slice(0, 8).forEach((m) => {
+      shuffleArray(pendingMistakesList).slice(0, 8).forEach((m) => {
         const ans = m.options?.[m.correctIndex] || '';
         cards.push({
           tag: 'Mistake Recall',
@@ -3089,14 +3351,16 @@
           back: `${ans}${m.explanation ? `\n${m.explanation}` : ''}`
         });
       });
-      vocab.slice(0, 10).forEach((w) => {
+      const unmasteredVocab = vocab.filter((w) => !(Array.isArray(w.masteredByUsers) && w.masteredByUsers.length > 0));
+      const vocabSource = unmasteredVocab.length >= 6 ? unmasteredVocab : vocab;
+      shuffleArray(vocabSource).slice(0, 10).forEach((w) => {
         cards.push({
           tag: 'Vocab Recall',
           front: w.word,
           back: `${w.hindiMeaning || ''}${w.englishMeaning ? ` — ${w.englishMeaning}` : ''}${w.hindiExample ? `\n${w.hindiExample}` : ''}`
         });
       });
-      starredQuestions.slice(0, 6).forEach((q) => {
+      shuffleArray(starredQuestions).slice(0, 6).forEach((q) => {
         const ans = q.options?.[q.correctIndex] || '';
         cards.push({
           tag: 'Starred Q',
@@ -3106,7 +3370,6 @@
       });
       openFlashcardsDeck('5-Min Rapid Revision Flashcards', cards);
     });
-    container.querySelector('#ph-browse-chapters').addEventListener('click', () => renderSubjectsAndChapters(container, { mode: 'practice' }));
   }
 
   async function renderTestsHub(container) {
@@ -3479,7 +3742,7 @@
   }
 
   // ---------------- Untimed MCQ Practice Mode ----------------
-  async function startChapterPractice(container, chapterId, difficulty = 'All', customQuestions = null, customTitle = null, onReassessComplete = null) {
+  async function startChapterPractice(container, chapterId, difficulty = 'All', customQuestions = null, customTitle = null, onReassessComplete = null, navOpts = {}) {
     const [{ section, chapter }, allQuestions, practiceRotation] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
@@ -3527,7 +3790,9 @@
       bookmarkedIds: new Set(bookmarkedIds),
       questionEnterMs: Date.now(),
       submitted: false,
-      onReassessComplete
+      onReassessComplete,
+      returnRoute: navOpts?.returnRoute || null,
+      returnTab: navOpts?.returnTab || null
     };
 
     renderPracticeQuestion(container);
@@ -3573,6 +3838,7 @@
             <div class="row-wrap" style="gap:6px;">
               ${difficultyBadge(q.difficulty)}
               <span class="badge badge-neutral">${esc(q.topic)}</span>
+              ${global.ARSpeech?.isSupported() ? '<button type="button" class="btn btn-sm btn-subtle" id="prac-listen-btn" title="Listen Question">&#128266;</button>' : ''}
               <button type="button" class="btn btn-sm btn-sky" id="prac-hint-btn">&#128161; Concept Hint</button>
               <button type="button" class="btn btn-sm btn-secondary" id="prac-roughpad-btn">&#9999;&#65039; Rough Pad</button>
               <button type="button" class="btn btn-sm ${s.bookmarkedIds?.has(q.id) ? 'btn-warning' : 'btn-subtle'}" id="prac-bookmark-btn">
@@ -3622,11 +3888,10 @@
       </div>
     `;
 
-    container.querySelector('#prac-exit-btn').addEventListener('click', () => {
-      const chId = s.chapterId;
-      activeSession = null;
-      if (chId && chId !== 'custom') global.ARApp.navigate('chapter', { chapterId: chId, tab: 'daily_mcq' });
-      else global.ARApp.navigate('mistakes');
+    container.querySelector('#prac-exit-btn').addEventListener('click', () => navigateBackFromPractice(container, s));
+
+    container.querySelector('#prac-listen-btn')?.addEventListener('click', () => {
+      global.ARSpeech?.speak(`${q.question}. Option A: ${q.options?.[0] || ''}. Option B: ${q.options?.[1] || ''}. Option C: ${q.options?.[2] || ''}. Option D: ${q.options?.[3] || ''}`, 'en-IN');
     });
 
     const finishFn = () => { s.submitted = true; renderPracticeQuestion(container); };
@@ -3692,6 +3957,21 @@
     });
   }
 
+  function navigateBackFromPractice(container, sess) {
+    const chId = sess?.chapterId;
+    const retRoute = sess?.returnRoute;
+    const retTab = sess?.returnTab || 'daily_mcq';
+    activeSession = null;
+    if (retRoute === 'practice') {
+      if (chId && chId !== 'custom') renderSubjectsAndChapters(container, { mode: 'practice' });
+      else global.ARApp.navigate('practice');
+    } else if (chId && chId !== 'custom') {
+      global.ARApp.navigate('chapter', { chapterId: chId, tab: retTab });
+    } else {
+      global.ARApp.navigate(retRoute || 'mistakes');
+    }
+  }
+
   function renderPracticeSummary(container) {
     const s = activeSession;
     const attempted = s.questions.filter((q) => s.checked[q.id]);
@@ -3726,14 +4006,12 @@
     `;
 
     container.querySelector('#prac-retry-wrong')?.addEventListener('click', () => {
-      startChapterPractice(container, s.chapterId, s.difficulty, wrong, `${s.title} — Retry`);
+      startChapterPractice(container, s.chapterId, s.difficulty, wrong, `${s.title} — Retry`, null, {
+        returnRoute: s.returnRoute,
+        returnTab: s.returnTab
+      });
     });
-    container.querySelector('#prac-back-chapters').addEventListener('click', () => {
-      const chId = s.chapterId;
-      activeSession = null;
-      if (chId && chId !== 'custom') global.ARApp.navigate('chapter', { chapterId: chId, tab: 'daily_mcq' });
-      else global.ARApp.navigate('mistakes');
-    });
+    container.querySelector('#prac-back-chapters').addEventListener('click', () => navigateBackFromPractice(container, s));
   }
 
   global.ARPractice = {

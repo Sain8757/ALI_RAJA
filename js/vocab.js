@@ -1203,7 +1203,16 @@
       container.querySelector('#vh-back').addEventListener('click', () => global.ARApp.navigate('practice'));
       container.querySelector('#vh-open-dict')?.addEventListener('click', () => global.ARApp.navigate('dictionary'));
       container.querySelector('#vh-daily-test')?.addEventListener('click', () => openVocabTestModal(words));
-      container.querySelector('#vh-search')?.addEventListener('input', (e) => { search = e.target.value; draw(); });
+      container.querySelector('#vh-search')?.addEventListener('input', (e) => {
+        const pos = e.target.selectionStart;
+        search = e.target.value;
+        draw();
+        const inp = container.querySelector('#vh-search');
+        if (inp) {
+          inp.focus({ preventScroll: true });
+          if (typeof pos === 'number') inp.setSelectionRange(pos, pos);
+        }
+      });
       container.querySelectorAll('[data-vh-tab]').forEach((b) => {
         b.addEventListener('click', () => { tab = b.getAttribute('data-vh-tab'); draw(); });
       });

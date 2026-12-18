@@ -19,8 +19,10 @@
   }
 
   function pickDailyQuestions(questions, subjects, dateKey, count = 20) {
-    if (questions.length <= count) return [...questions];
-    const sortedByHash = [...questions].sort((a, b) => {
+    const cleanPool = (questions || []).filter((q) => q && !q.disabledByParent && !q.isPyq && !String(q.chapterId || '').startsWith('pyq-'));
+    const activePool = cleanPool.length >= count ? cleanPool : (questions || []).filter((q) => q && !q.disabledByParent);
+    if (activePool.length <= count) return [...activePool];
+    const sortedByHash = [...activePool].sort((a, b) => {
       const ha = seededHash(`${dateKey}:${a.id}`);
       const hb = seededHash(`${dateKey}:${b.id}`);
       return ha - hb;
@@ -89,13 +91,16 @@
 
   async function renderDailyChallenge(container) {
     const today = global.ARStorage.todayKey();
-    const [subjects, questions, studyLogs, allDaily, savedToday] = await Promise.all([
+    const [subjects, questions, studyLogs, allDaily, savedToday, bookmarkedIds] = await Promise.all([
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
       global.ARStorage.getAllStudyLogs(),
       global.ARStorage.getAllDailyChallenges(),
-      global.ARStorage.getDailyChallengeState(today)
+      global.ARStorage.getDailyChallengeState(today),
+      global.ARStorage.getBookmarkedQuestionIds ? global.ARStorage.getBookmarkedQuestionIds() : []
     ]);
+    const bookmarkedSet = new Set(Array.isArray(bookmarkedIds) ? bookmarkedIds : []);
+    let questionEnterMs = Date.now();
 
     const subMap = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
     let state = savedToday;
@@ -157,7 +162,7 @@
               <h1 class="page-title">Daily 20 Challenge</h1>
               <p class="page-subtitle">Mixed section warmup for ${esc(today)}</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="daily-back-btn">&larr; Dashboard</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="daily-back-btn">&larr; Practice Hub</button>
           </div>
 
           ${weekStripHtml}
@@ -173,15 +178,17 @@
           </div>
 
           <div class="card" style="text-align:center;">
-            <div class="row-wrap" style="justify-content:center;">
+            <div class="row-wrap" style="justify-content:center;gap:10px;">
               <button type="button" class="btn btn-primary" id="daily-mistakes-btn">Review Mistakes</button>
               <button type="button" class="btn btn-secondary" id="daily-replay-btn">Practice Today's Set Again</button>
+              <button type="button" class="btn btn-subtle" id="daily-practice-btn">&larr; Practice Hub</button>
             </div>
           </div>
         </div>
       `;
 
-      container.querySelector('#daily-back-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
+      container.querySelector('#daily-back-btn').addEventListener('click', () => global.ARApp.goBack('practice'));
+      container.querySelector('#daily-practice-btn')?.addEventListener('click', () => global.ARApp.navigate('practice'));
       container.querySelector('#daily-mistakes-btn').addEventListener('click', () => global.ARApp.navigate('mistakes'));
       container.querySelector('#daily-replay-btn').addEventListener('click', async () => {
         state.answers = {};
@@ -199,6 +206,8 @@
     const isCorrect = isAnswered && selected === q.correctIndex;
     const answeredTotal = Object.keys(state.answers).length;
     const pct = Math.round((answeredTotal / challengeQuestions.length) * 100);
+    const isStarred = bookmarkedSet.has(q.id);
+    questionEnterMs = Date.now();
 
     container.innerHTML = `
       <div class="question-shell">
@@ -207,7 +216,7 @@
             <h1 class="page-title">Daily 20 Challenge</h1>
             <p class="page-subtitle">Take it at a relaxed pace — ${answeredTotal} of ${challengeQuestions.length} completed today.</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="daily-back-btn">&larr; Dashboard</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="daily-back-btn">&larr; Practice Hub</button>
         </div>
 
         ${weekStripHtml}
@@ -222,8 +231,17 @@
             <div class="row-wrap" style="gap:6px;">
               <span class="badge badge-sky">${esc(subMap[q.subject] || q.subject)}</span>
               <span class="badge badge-neutral">${esc(q.difficulty)}</span>
+              ${global.ARSpeech?.isSupported() ? '<button type="button" class="btn btn-sm btn-subtle" id="daily-listen-btn" title="Listen Question">&#128266;</button>' : ''}
+              <button type="button" class="btn btn-sm btn-sky" id="daily-hint-btn">&#128161; Hint</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="daily-roughpad-btn">&#9999;&#65039; Rough Pad</button>
+              <button type="button" class="btn btn-sm ${isStarred ? 'btn-warning' : 'btn-subtle'}" id="daily-star-btn">${isStarred ? '★ Starred' : '☆ Star'}</button>
             </div>
           </div>
+
+          <div id="daily-hint-box" class="notice-banner is-info hidden" style="margin-bottom:14px;">
+            <div><strong>Concept Hint:</strong> ${esc(q.concept || `Focus on the Class 8 NCERT concept in "${q.topic || subMap[q.subject] || 'this topic'}".`)}</div>
+          </div>
+          <div id="daily-roughpad-wrap" class="hidden" style="margin-bottom:14px;"></div>
 
           <div class="question-text">${esc(q.question)}</div>
 
@@ -260,7 +278,38 @@
       </div>
     `;
 
-    container.querySelector('#daily-back-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
+    container.querySelector('#daily-back-btn').addEventListener('click', () => global.ARApp.goBack('practice'));
+    container.querySelector('#daily-listen-btn')?.addEventListener('click', () => {
+      global.ARSpeech?.speak(`${q.question}. Option A: ${q.options?.[0] || ''}. Option B: ${q.options?.[1] || ''}. Option C: ${q.options?.[2] || ''}. Option D: ${q.options?.[3] || ''}`, 'en-IN');
+    });
+    container.querySelector('#daily-hint-btn')?.addEventListener('click', () => {
+      container.querySelector('#daily-hint-box')?.classList.toggle('hidden');
+    });
+    let dailyPadInstance = null;
+    container.querySelector('#daily-roughpad-btn')?.addEventListener('click', () => {
+      const wrap = container.querySelector('#daily-roughpad-wrap');
+      if (!wrap) return;
+      const willOpen = wrap.classList.contains('hidden');
+      wrap.classList.toggle('hidden', !willOpen);
+      if (willOpen && !dailyPadInstance && global.ARStudentTools) {
+        dailyPadInstance = global.ARStudentTools.createRoughPadWidget(wrap);
+      } else if (willOpen && dailyPadInstance) {
+        dailyPadInstance.resize();
+      }
+    });
+    container.querySelector('#daily-star-btn')?.addEventListener('click', async () => {
+      if (!global.ARStorage.toggleBookmarkedQuestion) return;
+      const starred = await global.ARStorage.toggleBookmarkedQuestion(q.id);
+      if (starred) bookmarkedSet.add(q.id);
+      else bookmarkedSet.delete(q.id);
+      const starBtn = container.querySelector('#daily-star-btn');
+      if (starBtn) {
+        starBtn.textContent = starred ? '★ Starred' : '☆ Star';
+        starBtn.className = `btn btn-sm ${starred ? 'btn-warning' : 'btn-subtle'}`;
+      }
+      global.ARApp.showToast(starred ? 'Question starred for quick revision!' : 'Removed star.', 'success');
+    });
+
     container.querySelector('#daily-prev-btn').addEventListener('click', async () => {
       if (state.index > 0) {
         state.index--;
@@ -296,6 +345,7 @@
       btn.addEventListener('click', async () => {
         if (state.answers[q.id] !== undefined) return;
         const chosen = Number(btn.getAttribute('data-daily-opt'));
+        const spentSec = Math.max(2, Math.min(300, Math.round((Date.now() - questionEnterMs) / 1000)));
         state.answers[q.id] = chosen;
         await global.ARStorage.recordAttempt({
           questionId: q.id,
@@ -306,7 +356,7 @@
           correctIndex: q.correctIndex,
           isCorrect: chosen === q.correctIndex,
           mode: 'daily',
-          timeSpentSec: 30,
+          timeSpentSec: spentSec,
           questionSnapshot: q
         });
         await global.ARStorage.saveDailyChallengeState(today, state);
