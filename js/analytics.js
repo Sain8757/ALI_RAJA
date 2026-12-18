@@ -145,14 +145,18 @@
       const ch = chapterMap[chId];
       const cState = chapterStates[chId] || {};
 
-      // 5 independent sections (20% each)
+      // 5 core sections (20% each) + Video & NCERT Book tracking across all 7 tabs
       const aiNotesDone = Boolean(cState.aiNotesDone || cState.notesRead);
       const dailyMcqDone = Boolean(cState.dailyMcqDone || ch.dailyChapterAttempts.length > 0);
       const chapterTestDone = Boolean(cState.chapterTestDone || ch.chapterTestAttempts.length > 0);
       const revisionDone = Boolean(cState.revisionDone || cState.revisionMarked);
       const vocabDone = Boolean(cState.vocabDone);
+      const videoDone = Boolean(cState.videoDone || (cState.watchedVideos && Object.values(cState.watchedVideos).some(Boolean)));
+      const ncertDone = Boolean(cState.ncertDone);
 
       const sectionsCompletedCount = [aiNotesDone, dailyMcqDone, chapterTestDone, revisionDone, vocabDone].filter(Boolean).length;
+      const allTabsCompletedCount = [videoDone, aiNotesDone, chapterTestDone, revisionDone, vocabDone, ncertDone, dailyMcqDone].filter(Boolean).length;
+      const allTabsProgressPct = Math.round((allTabsCompletedCount / 7) * 100);
       const completionPct = sectionsCompletedCount * 20;
       const isCompleted = sectionsCompletedCount === 5;
 
@@ -183,7 +187,11 @@
         chapterTestDone,
         revisionDone,
         vocabDone,
+        videoDone,
+        ncertDone,
         sectionsCompletedCount,
+        allTabsCompletedCount,
+        allTabsProgressPct,
         notesRead: aiNotesDone,
         conceptsReviewed: Boolean(cState.conceptsReviewed),
         revisionMarked: revisionDone,

@@ -522,8 +522,237 @@
     return { section: null, chapter: null, subjects };
   }
 
+  const CHAPTER_FLOW_TABS = [
+    { key: 'video', label: '1. Chapter Video', hint: 'Concept video dekhein aur Watch Complete mark karein' },
+    { key: 'notes', label: '2. AI Notes', hint: 'Short notes, Hindi summary & formulas revise karein' },
+    { key: 'test', label: '3. Chapter Test', hint: 'Topic mastery test se apna level check karein' },
+    { key: 'revision', label: '4. Revision & Mistakes', hint: 'Galat sawal & flashcards revise karein' },
+    { key: 'vocab', label: '5. Vocabulary', hint: 'Chapter ke English-Hindi keywords yaad karein' },
+    { key: 'ncert', label: '6. NCERT Book', hint: 'Textbook pages padhein (dictionary floating ready)' },
+    { key: 'daily_mcq', label: '7. Daily MCQ Exam', hint: 'Final exam-style timed MCQ challenge complete karein' }
+  ];
+
+  function recomputeStrictBlocked(ctx) {
+    if (!ctx) return false;
+    const st = ctx.chState || {};
+    const stat = ctx.chStat || {};
+    const hasWatchedAnyVideo = Boolean(
+      st.videoDone ||
+      st.videoDoneByParent ||
+      (st.watchedVideos && Object.values(st.watchedVideos).some(Boolean))
+    );
+    const notesDone = Boolean(stat.aiNotesDone || st.aiNotesDone || st.notesRead);
+    ctx.strictBlocked = Boolean(ctx.settings?.strictStudyOrder && !notesDone && !hasWatchedAnyVideo);
+    return ctx.strictBlocked;
+  }
+
+  function buildChapterStepFooterHtml(activeTab, strictBlocked, esc) {
+    const idx = CHAPTER_FLOW_TABS.findIndex((t) => t.key === activeTab);
+    if (idx < 0) return '';
+    const prevTab = idx > 0 ? CHAPTER_FLOW_TABS[idx - 1] : null;
+    const nextTab = idx < CHAPTER_FLOW_TABS.length - 1 ? CHAPTER_FLOW_TABS[idx + 1] : null;
+    const curTab = CHAPTER_FLOW_TABS[idx];
+    return `
+      <div class="card card-compact" style="margin-top:14px;border:1px solid var(--border-light);background:var(--bg-soft, var(--white));">
+        <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+          <div class="small-note" style="margin:0;">
+            <strong>Step ${idx + 1} of ${CHAPTER_FLOW_TABS.length}:</strong> ${esc(curTab.hint)}
+            ${(activeTab === 'video' || activeTab === 'notes')
+              ? (strictBlocked
+                ? ' <span class="badge badge-warning" style="margin-left:6px;">🔒 Test abhi locked — Video ya Notes complete karein</span>'
+                : ' <span class="badge badge-success" style="margin-left:6px;">🔓 Tests Unlocked!</span>')
+              : ''}
+          </div>
+          <div class="row-wrap" style="gap:8px;">
+            ${prevTab ? `<button type="button" class="btn btn-secondary btn-sm" data-step-go="${esc(prevTab.key)}">&larr; ${esc(prevTab.label)}</button>` : ''}
+            ${nextTab
+              ? `<button type="button" class="btn btn-primary btn-sm" data-step-go="${esc(nextTab.key)}">Next: ${esc(nextTab.label)} &rarr;</button>`
+              : `<button type="button" class="btn btn-success btn-sm" data-step-go="revision">Review Progress Summary &rarr;</button>`}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function refreshChapterHeaderIndicators(ctx) {
+    if (!ctx || !ctx.container) return;
+    const { container, chapter, chState, chStat } = ctx;
+    const stat = chStat || {};
+    const watchedMap = chState?.watchedVideos || {};
+    const videoDoneNow = Boolean(chState?.videoDone || chState?.videoDoneByParent || Object.values(watchedMap).some(Boolean));
+    const notesDoneNow = Boolean(stat.aiNotesDone || chState?.aiNotesDone || chState?.notesRead);
+    const ncertDoneNow = Boolean(chState?.ncertDone || chState?.ncertDoneByParent);
+    const coreDoneCount = [notesDoneNow, Boolean(stat.chapterTestDone), Boolean(stat.revisionDone), Boolean(stat.vocabDone), Boolean(stat.dailyMcqDone)].filter(Boolean).length;
+    const corePct = Math.round((coreDoneCount / 5) * 100);
+    const all7Count = [videoDoneNow, notesDoneNow, Boolean(stat.chapterTestDone), Boolean(stat.revisionDone), Boolean(stat.vocabDone), ncertDoneNow, Boolean(stat.dailyMcqDone)].filter(Boolean).length;
+    const all7Pct = Math.round((all7Count / 7) * 100);
+
+    const subEl = container.querySelector('#cp-header-subtitle');
+    if (subEl) {
+      subEl.innerHTML = `
+        Core: <strong>${coreDoneCount}/5 (${corePct}%)</strong> &bull;
+        All Steps: <strong>${all7Count}/7 (${all7Pct}%)</strong> &bull;
+        Accuracy: <strong>${stat.attemptsCount > 0 ? stat.accuracy + '%' : '—'}</strong> &bull;
+        ${global.ARAnalytics.escapeHtml(stat.revisionStatus || '')}
+      `;
+    }
+    const fillEl = container.querySelector('#cp-header-progress');
+    if (fillEl) fillEl.style.width = `${corePct}%`;
+
+    const vids = Array.isArray(chapter?.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3) : [];
+    const tabMap = {
+      video: `${videoDoneNow ? '✓ ' : ''}1. Chapter Video${vids.length > 0 ? ` (${vids.length})` : ''}`,
+      notes: `${notesDoneNow ? '✓ ' : ''}2. AI Notes`,
+      test: `${stat.chapterTestDone ? '✓ ' : ''}3. Chapter Test`,
+      revision: `${stat.revisionDone ? '✓ ' : ''}4. Revision & Mistakes`,
+      vocab: `${stat.vocabDone ? '✓ ' : ''}5. Vocabulary (${(ctx.glossaryWords || []).length})`,
+      ncert: `${ncertDoneNow ? '✓ ' : ''}6. NCERT Book${chapter?.ncertPdf && !ncertDoneNow ? ' 📄' : ''}`,
+      daily_mcq: `${stat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam`
+    };
+    container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
+      const k = btn.getAttribute('data-cp-tab');
+      if (tabMap[k]) btn.textContent = tabMap[k];
+    });
+  }
+
+  function computeDifficultyBreakdownHtml(attempt, esc) {
+    const items = Array.isArray(attempt?.items) ? attempt.items : [];
+    if (items.length === 0) return '';
+    const buckets = {
+      Easy: { ok: 0, total: 0 },
+      Moderate: { ok: 0, total: 0 },
+      Hard: { ok: 0, total: 0 }
+    };
+    for (const it of items) {
+      const raw = String(it?.questionSnapshot?.difficulty || 'Moderate');
+      const key = raw === 'Easy' ? 'Easy' : (raw === 'Hard' || raw === 'Difficult' ? 'Hard' : 'Moderate');
+      buckets[key].total += 1;
+      if (it?.isCorrect) buckets[key].ok += 1;
+    }
+    const chips = Object.entries(buckets)
+      .filter(([, v]) => v.total > 0)
+      .map(([k, v]) => {
+        const pct = Math.round((v.ok / v.total) * 100);
+        const cls = pct >= 80 ? 'badge-success' : pct >= 50 ? 'badge-sky' : 'badge-warning';
+        return `<span class="badge ${cls}">${esc(k)}: ${v.ok}/${v.total}</span>`;
+      });
+    return chips.length > 0 ? `<div class="row-wrap" style="gap:6px;margin-top:6px;">${chips.join('')}</div>` : '';
+  }
+
+  function getWrongSnapshotsFromAttempt(attempt) {
+    const items = Array.isArray(attempt?.items) ? attempt.items : [];
+    const seen = new Set();
+    const wrongQs = [];
+    for (const it of items) {
+      if (!it || it.isCorrect || !it.questionSnapshot) continue;
+      const snap = it.questionSnapshot;
+      if (!snap.question || !Array.isArray(snap.options) || snap.options.length < 2) continue;
+      const idKey = snap.id || snap.question;
+      if (seen.has(idKey)) continue;
+      seen.add(idKey);
+      wrongQs.push(snap);
+    }
+    return wrongQs;
+  }
+
+  function renderChapterExamHistoryCards({ items, mode, emptyText, esc }) {
+    if (!Array.isArray(items) || items.length === 0) {
+      return emptyText ? `<p class="small-note" style="margin:0;">${esc(emptyText)}</p>` : '';
+    }
+    return `
+      <div class="stack" style="gap:10px;">
+        ${items.map((item) => {
+          const eid = item.id || item.attemptId || '';
+          const pct = Number(item.percentage || 0);
+          const acc = Number(item.accuracy || 0);
+          const wrongQs = getWrongSnapshotsFromAttempt(item);
+          const jmiSafe = acc >= 80 || pct >= 80;
+          const timeText = global.ARTimer?.formatHumanDuration
+            ? global.ARTimer.formatHumanDuration(item.timeUsedSec || 0)
+            : `${Math.round(Number(item.timeUsedSec || 0))}s`;
+          return `
+            <div class="card card-compact" style="border:1px solid var(--border-light);">
+              <div class="row-wrap" style="justify-content:space-between;align-items:flex-start;gap:8px;">
+                <div>
+                  <div class="small-note" style="margin:0 0 4px;">${new Date(item.submittedAt).toLocaleString()}</div>
+                  <div class="row-wrap" style="gap:6px;align-items:center;">
+                    <strong style="color:var(--navy-900);font-size:0.98rem;">${item.correctCount}/${item.totalQuestions} (${pct}%)</strong>
+                    <span class="badge ${jmiSafe ? 'badge-success' : 'badge-sky'}">${jmiSafe ? '★ JMI Safe Zone (80%+)' : `Accuracy ${acc}%`}</span>
+                    <span class="badge badge-subtle">⏱ ${esc(timeText)}</span>
+                    <span class="badge ${item.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${item.syncStatus === 'synced' ? 'Synced' : 'Local'}</span>
+                  </div>
+                  ${computeDifficultyBreakdownHtml(item, esc)}
+                </div>
+                <div class="row-wrap" style="gap:6px;">
+                  ${wrongQs.length > 0 ? `<button type="button" class="btn btn-warning btn-sm" data-hist-retry="${esc(eid)}" data-hist-mode="${esc(mode)}">Retry ${wrongQs.length} Wrong</button>` : ''}
+                  <button type="button" class="btn btn-subtle btn-sm" data-hist-report="${esc(eid)}">Report</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-hist-retake="${esc(eid)}" data-hist-mode="${esc(mode)}">Retake</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function bindChapterExamHistoryCardActions(panel, rootContainer, chapter, items, emptyTargetTab = 'test') {
+    panel.querySelectorAll('[data-hist-report]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARApp.navigate('results', { reportId: btn.getAttribute('data-hist-report') });
+      });
+    });
+
+    panel.querySelectorAll('[data-hist-retake]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eid = btn.getAttribute('data-hist-retake');
+        const target = items.find((it) => (it.id === eid || it.attemptId === eid));
+        if (!target) return;
+        btn.disabled = true;
+        btn.textContent = 'Starting...';
+        try {
+          await global.ARExamination.launchRetakeExam(rootContainer, target);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not retake this exam.', 'danger');
+          btn.disabled = false;
+          btn.textContent = 'Retake';
+        }
+      });
+    });
+
+    panel.querySelectorAll('[data-hist-retry]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eid = btn.getAttribute('data-hist-retry');
+        const target = items.find((it) => (it.id === eid || it.attemptId === eid));
+        if (!target) return;
+        const wrongQs = getWrongSnapshotsFromAttempt(target);
+        if (wrongQs.length === 0) {
+          global.ARApp.showToast('Is attempt me koi wrong snapshot nahi mila.', 'info');
+          return;
+        }
+        startChapterPractice(
+          rootContainer,
+          chapter.id,
+          'Mixed',
+          wrongQs,
+          `${chapter.title} — Retry ${wrongQs.length} Wrong (${emptyTargetTab === 'daily_mcq' ? 'Daily MCQ' : 'Chapter Test'})`,
+          async (_passed, info) => {
+            const resolvedIds = Array.isArray(info?.correctQuestionIds) ? info.correctQuestionIds : [];
+            if (resolvedIds.length > 0 && global.ARStorage?.updateMistake) {
+              for (const qid of resolvedIds) {
+                await global.ARStorage.updateMistake(qid, { revised: true }).catch(() => {});
+              }
+              global.ARApp.showToast(`${resolvedIds.length} solved wrong Q(s) marked revised!`, 'success');
+            }
+          }
+        );
+      });
+    });
+  }
+
   function renderActiveChapterTabPanel(ctx, activeTab) {
     const { container, section, chapter, chStat, chState, aiNotesDoc, glossaryWords, dailyChapterExams, practiceRotation, chMistakes, settings } = ctx;
+    const esc = global.ARAnalytics.escapeHtml;
     const ensureChQuestions = () => {
       if (!ctx.chQuestions) {
         ctx.chQuestions = getChapterFullPool(chapter.id, section.id, ctx.curatedQuestions);
@@ -533,31 +762,72 @@
     const panel = container.querySelector('#cp-tab-panel');
     if (!panel) return;
     ctx.activeTab = activeTab;
+    recomputeStrictBlocked(ctx);
     revokeActivePdfUrl();
     stopActiveSectionTimer();
 
+    panel.innerHTML = `<div id="cp-tab-inner"></div><div id="cp-step-footer">${buildChapterStepFooterHtml(activeTab, ctx.strictBlocked, esc)}</div>`;
+    const innerPanel = panel.querySelector('#cp-tab-inner');
+    const footerEl = panel.querySelector('#cp-step-footer');
+
     container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-cp-tab') === activeTab);
+      const isAct = btn.getAttribute('data-cp-tab') === activeTab;
+      btn.classList.toggle('active', isAct);
+      if (isAct && typeof btn.scrollIntoView === 'function') {
+        try { btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); } catch (_e) {}
+      }
     });
     container.querySelectorAll('[data-jump-ch]').forEach((btn) => {
       const targetId = btn.getAttribute('data-jump-ch');
       btn.onclick = () => global.ARApp.navigate('chapter', { chapterId: targetId, tab: activeTab });
     });
 
+    footerEl?.querySelectorAll('[data-step-go]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextStep = btn.getAttribute('data-step-go');
+        if (nextStep) {
+          global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: nextStep });
+        }
+      });
+    });
+
     if (activeTab === 'video') {
-      renderChapterVideoTab(panel, container, section, chapter, chState);
+      renderChapterVideoTab(innerPanel, container, section, chapter, chState, ctx, ensureChQuestions());
     } else if (activeTab === 'notes') {
-      renderAiNotesTab(panel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions(), settings);
+      renderAiNotesTab(innerPanel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions(), settings, ctx);
     } else if (activeTab === 'daily_mcq') {
-      renderDailyMcqExamTab(panel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
+      renderDailyMcqExamTab(innerPanel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
     } else if (activeTab === 'test') {
-      renderChapterTestTab(panel, container, section, chapter, ensureChQuestions(), chStat.testHistory, chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
+      renderChapterTestTab(innerPanel, container, section, chapter, ensureChQuestions(), chStat.testHistory, ctx.chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
     } else if (activeTab === 'revision') {
-      renderRevisionTab(panel, container, chapter, chStat, chState, chMistakes, aiNotesDoc, glossaryWords, section);
+      renderRevisionTab(innerPanel, container, chapter, chStat, chState, ctx.chMistakes, aiNotesDoc, glossaryWords, section);
     } else if (activeTab === 'ncert') {
-      renderNcertBookTab(panel, container, section, chapter, chState, settings);
+      renderNcertBookTab(innerPanel, container, section, chapter, chState, settings);
     } else {
-      global.ARVocab.renderChapterVocabTab(panel, container, chapter, chState, () => renderChapterPage(container, chapter.id, 'vocab', { skipRemoteSync: true, forceFullRender: true }));
+      global.ARVocab.renderChapterVocabTab(innerPanel, container, chapter, chState, () => renderChapterPage(container, chapter.id, 'vocab', { skipRemoteSync: true, forceFullRender: true }));
+    }
+
+    if (activeTab === 'revision' || activeTab === 'test' || activeTab === 'daily_mcq') {
+      Promise.all([
+        global.ARStorage.getAllMistakes(),
+        global.ARStorage.getAllChapterStates()
+      ]).then(([freshMistakes, freshStates]) => {
+        if (!activeChapterCtx || activeChapterCtx !== ctx || ctx.activeTab !== activeTab) return;
+        const freshChState = freshStates[chapter.id] || ctx.chState || {};
+        const vocabIdSet = new Set((ctx.glossaryWords || []).map((w) => w.wordId).filter(Boolean));
+        const nextMistakes = freshMistakes.filter((m) => (
+          m.chapter === chapter.id || (m.vocabWordId && vocabIdSet.has(m.vocabWordId))
+        ));
+        const prevSig = `${(ctx.chMistakes || []).length}:${(ctx.chMistakes || []).filter((m) => m.revised).length}`;
+        const nextSig = `${nextMistakes.length}:${nextMistakes.filter((m) => m.revised).length}`;
+        const stateSig = JSON.stringify(freshChState) !== JSON.stringify(ctx.chState);
+        if (prevSig !== nextSig || stateSig) {
+          ctx.chMistakes = nextMistakes;
+          ctx.chState = { ...ctx.chState, ...freshChState };
+          refreshChapterHeaderIndicators(ctx);
+          renderActiveChapterTabPanel(ctx, activeTab);
+        }
+      }).catch(() => {});
     }
   }
 
@@ -715,10 +985,14 @@
 
     const chStat = stats.chapterStats[chapterId];
     const curatedQuestions = questions.filter((q) => (q.chapter || q.chapterId) === chapterId);
-    const chMistakes = mistakes.filter((m) => m.chapter === chapterId);
+    const vocabIdSet = new Set((glossaryWords || []).map((w) => w.wordId).filter(Boolean));
+    const chMistakes = mistakes.filter((m) => m.chapter === chapterId || (m.vocabWordId && vocabIdSet.has(m.vocabWordId)));
     const chState = updatedStates[chapterId] || {};
     const esc = global.ARAnalytics.escapeHtml;
     const videos = Array.isArray(chapter.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3) : [];
+    const videoDoneNow = Boolean(chState.videoDone || chState.videoDoneByParent || (chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean)));
+    const all7Count = Number(chStat.allTabsCompletedCount ?? (chStat.sectionsCompletedCount + (videoDoneNow ? 1 : 0) + (chState.ncertDone ? 1 : 0)));
+    const all7Pct = Number(chStat.allTabsProgressPct ?? Math.round((all7Count / 7) * 100));
 
     const sectionChapters = section.chapters || [];
     const curPos = sectionChapters.findIndex((c) => c.id === chapterId);
@@ -735,8 +1009,9 @@
             ${importanceBadge(chapter.examImportance)}
           </div>
           <h1 class="page-title">${esc(chapter.title)}</h1>
-          <p class="page-subtitle">
-            Sections Completed: <strong>${chStat.sectionsCompletedCount}/5 (${chStat.progressPct}%)</strong> •
+          <p class="page-subtitle" id="cp-header-subtitle">
+            Core: <strong>${chStat.sectionsCompletedCount}/5 (${chStat.progressPct}%)</strong> •
+            All Steps: <strong>${all7Count}/7 (${all7Pct}%)</strong> •
             Accuracy: <strong>${chStat.attemptsCount > 0 ? chStat.accuracy + '%' : '—'}</strong> •
             ${esc(chStat.revisionStatus)}
           </p>
@@ -748,7 +1023,7 @@
       </div>
 
       <div class="progress-track" style="margin-bottom:16px;">
-        <div class="progress-fill" style="width:${chStat.progressPct}%;"></div>
+        <div class="progress-fill" id="cp-header-progress" style="width:${chStat.progressPct}%;"></div>
       </div>
 
       ${chapter.parentNote ? `
@@ -761,7 +1036,7 @@
 
       <div class="chapter-tabs" role="tablist" aria-label="Chapter Sections">
         <button type="button" class="chapter-tab-btn ${activeTab === 'video' ? 'active' : ''}" data-cp-tab="video">
-          1. Chapter Video ${videos.length > 0 ? `(${videos.length})` : ''}
+          ${videoDoneNow ? '✓ ' : ''}1. Chapter Video ${videos.length > 0 ? `(${videos.length})` : ''}
         </button>
         <button type="button" class="chapter-tab-btn ${activeTab === 'notes' ? 'active' : ''}" data-cp-tab="notes">
           ${chStat.aiNotesDone ? '✓ ' : ''}2. AI Notes
@@ -804,7 +1079,11 @@
       }));
     });
 
-    const hasWatchedAnyVideo = Boolean(chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
+    const hasWatchedAnyVideo = Boolean(
+      chState?.videoDone ||
+      chState?.videoDoneByParent ||
+      (chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean))
+    );
     const strictBlocked = Boolean(settings?.strictStudyOrder && !chStat.aiNotesDone && !hasWatchedAnyVideo);
 
     activeChapterCtx = {
@@ -840,7 +1119,7 @@
     }
   }
 
-  function renderChapterVideoTab(panel, rootContainer, section, chapter, chState = {}) {
+  function renderChapterVideoTab(panel, rootContainer, section, chapter, chState = {}, ctx = null, chQuestions = []) {
     const esc = global.ARAnalytics.escapeHtml;
     const videos = Array.isArray(chapter.youtubeVideos)
       ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 3)
@@ -866,6 +1145,40 @@
     let selectedIdx = 0;
     const watchedMap = { ...(chState.watchedVideos || {}) };
     const videoNotesMap = { ...(chState.videoNotes || {}) };
+    const videoReqSec = Math.max(0, Number(ctx?.settings?.videoMinSeconds ?? 180));
+
+    panel.innerHTML = `
+      <div class="stack">
+        <div id="cv-timer-host"></div>
+        <div id="cv-player-body"></div>
+      </div>
+    `;
+
+    const bodyEl = panel.querySelector('#cv-player-body');
+    const videoTimerCtrl = attachSectionStudyTimer({
+      panel,
+      chapterId: chapter.id,
+      timeField: 'videoTimeSec',
+      doneField: 'videoDone',
+      parentOverrideField: 'videoDoneByParent',
+      chState,
+      requiredSeconds: videoReqSec,
+      toggleBtnSelector: '#cv-mark-watched',
+      hostSelector: '#cv-timer-host',
+      label: 'Chapter Video',
+      subHint: videoReqSec > 0
+        ? `Video dhyaan se dekhein — ${Math.round(videoReqSec / 60)} min active watch ke baad Mark Watched ✓ unlock hoga (tab switch/90s idle par pause).`
+        : '',
+      doneLabel: '✓ Watched',
+      idleLabel: 'Mark Watched ✓'
+    });
+
+    function fmtMmSs(totalSec) {
+      const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+      const mm = String(Math.floor(s / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      return `${mm}:${ss}`;
+    }
 
     function drawPlayer(autoplay = false) {
       const current = videos[selectedIdx] || videos[0];
@@ -873,8 +1186,9 @@
       const isWatched = Boolean(watchedMap[current.videoId]);
       const curNotes = Array.isArray(videoNotesMap[current.videoId]) ? videoNotesMap[current.videoId] : [];
       const watchedTotal = videos.filter((v) => watchedMap[v.videoId]).length;
+      const unlockedNow = videoTimerCtrl.isUnlocked() || isWatched;
 
-      panel.innerHTML = `
+      bodyEl.innerHTML = `
         <div class="stack">
           ${!navigator.onLine ? `
             <div class="notice-banner is-warning">
@@ -914,11 +1228,12 @@
                     </div>
                   </div>
                   <div class="row-wrap" style="gap:6px;">
-                    <button type="button" class="btn ${isWatched ? 'btn-success' : 'btn-primary'} btn-sm" id="cv-mark-watched">
+                    <button type="button" class="btn ${isWatched ? 'btn-success' : 'btn-primary'} btn-sm" id="cv-mark-watched" ${!unlockedNow ? 'disabled' : ''}>
                       ${isWatched ? '✓ Watched' : 'Mark Watched ✓'}
                     </button>
                     ${videos.length > 1 ? `<button type="button" class="btn btn-secondary btn-sm" id="cv-next-vid">Next Video &rarr;</button>` : ''}
-                    <button type="button" class="btn btn-sky btn-sm" id="cv-ask-ai" ${!navigator.onLine ? 'disabled' : ''}>Ask AI Doubt</button>
+                    ${chQuestions.length > 0 ? `<button type="button" class="btn btn-sky btn-sm" id="cv-recall-btn" title="Quick 3-Question recall check">🧠 Quick Recall (3 Qs)</button>` : ''}
+                    <button type="button" class="btn btn-subtle btn-sm" id="cv-ask-ai" ${!navigator.onLine ? 'disabled' : ''}>Ask AI Doubt</button>
                   </div>
                 </div>
               </div>
@@ -926,7 +1241,10 @@
               <div class="card card-compact card-sky">
                 <strong style="color:var(--navy-900);display:block;margin-bottom:6px;">Timestamp Video Notes</strong>
                 <form id="cv-note-form" class="row-wrap" style="gap:8px;margin-bottom:${curNotes.length > 0 ? '10px' : '0'};">
-                  <input id="cv-note-time" type="text" class="input" style="max-width:105px;" maxlength="15" placeholder="12:30">
+                  <div class="row-wrap" style="gap:4px;align-items:center;">
+                    <input id="cv-note-time" type="text" class="input" style="max-width:92px;" maxlength="15" placeholder="${fmtMmSs(videoTimerCtrl.getTotalSec())}">
+                    <button type="button" class="btn btn-subtle btn-sm" id="cv-fill-time" title="Fill current timer timestamp">⏱</button>
+                  </div>
                   <input id="cv-note-text" type="text" class="input" style="flex:1;min-width:180px;" maxlength="280" placeholder="Write key formula or point from this timestamp..." required>
                   <button type="submit" class="btn btn-primary btn-sm">Save Note</button>
                 </form>
@@ -970,7 +1288,7 @@
         </div>
       `;
 
-      panel.querySelectorAll('[data-yt-idx]').forEach((btn) => {
+      bodyEl.querySelectorAll('[data-yt-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextIdx = Number(btn.getAttribute('data-yt-idx'));
           if (nextIdx !== selectedIdx) {
@@ -980,30 +1298,72 @@
         });
       });
 
-      panel.querySelector('#cv-mark-watched')?.addEventListener('click', async () => {
+      bodyEl.querySelector('#cv-mark-watched')?.addEventListener('click', async () => {
+        if (!watchedMap[current.videoId] && !videoTimerCtrl.isUnlocked()) return;
+        videoTimerCtrl.flush();
         watchedMap[current.videoId] = !watchedMap[current.videoId];
+        const anyWatched = Object.values(watchedMap).some(Boolean);
         chState.watchedVideos = watchedMap;
-        await global.ARStorage.saveChapterState(chapter.id, { watchedVideos: watchedMap });
-        global.ARApp.showToast(watchedMap[current.videoId] ? 'Video marked as watched ✓' : 'Unmarked watched.', 'success');
+        chState.videoDone = anyWatched;
+        chState.videoTimeSec = videoTimerCtrl.getTotalSec();
+        await global.ARStorage.saveChapterState(chapter.id, {
+          watchedVideos: watchedMap,
+          videoDone: anyWatched,
+          videoTimeSec: chState.videoTimeSec
+        });
+        if (ctx) {
+          recomputeStrictBlocked(ctx);
+          refreshChapterHeaderIndicators(ctx);
+          const footerEl = rootContainer.querySelector('#cp-step-footer');
+          if (footerEl) {
+            footerEl.innerHTML = buildChapterStepFooterHtml('video', ctx.strictBlocked, esc);
+            footerEl.querySelectorAll('[data-step-go]').forEach((b) => {
+              b.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: b.getAttribute('data-step-go') }));
+            });
+          }
+        }
+        global.ARApp.showToast(watchedMap[current.videoId] ? 'Video marked as watched ✓ Tests Unlocked!' : 'Unmarked watched.', 'success');
         drawPlayer(false);
       });
 
-      panel.querySelector('#cv-next-vid')?.addEventListener('click', () => {
+      bodyEl.querySelector('#cv-next-vid')?.addEventListener('click', () => {
         selectedIdx = (selectedIdx + 1) % videos.length;
         drawPlayer(true);
       });
 
-      panel.querySelector('#cv-ask-ai')?.addEventListener('click', () => {
+      bodyEl.querySelector('#cv-recall-btn')?.addEventListener('click', () => {
+        const easyFirst = chQuestions.filter((q) => q.difficulty === 'Easy');
+        const modFirst = chQuestions.filter((q) => q.difficulty !== 'Easy');
+        const recallPool = shuffleArray([...shuffleArray(easyFirst), ...shuffleArray(modFirst)]).slice(0, 3);
+        if (recallPool.length === 0) return;
+        startChapterPractice(
+          rootContainer,
+          chapter.id,
+          'Mixed',
+          recallPool,
+          `${chapter.title} — Quick Video Recall (${recallPool.length} Qs)`
+        );
+      });
+
+      bodyEl.querySelector('#cv-ask-ai')?.addEventListener('click', () => {
         global.ARStudyBuddy?.openStudyBuddy({
           chapter,
           initialPrompt: `Explain the key concepts of "${current.title || chapter.title}" in simple Hindi with 1 example.`
         });
       });
 
-      panel.querySelector('#cv-note-form')?.addEventListener('submit', async (e) => {
+      bodyEl.querySelector('#cv-fill-time')?.addEventListener('click', () => {
+        const inp = bodyEl.querySelector('#cv-note-time');
+        if (inp) {
+          inp.value = fmtMmSs(videoTimerCtrl.getTotalSec());
+          bodyEl.querySelector('#cv-note-text')?.focus();
+        }
+      });
+
+      bodyEl.querySelector('#cv-note-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const tVal = panel.querySelector('#cv-note-time')?.value.trim() || '';
-        const nVal = panel.querySelector('#cv-note-text')?.value.trim() || '';
+        const tVal = bodyEl.querySelector('#cv-note-time')?.value.trim() || fmtMmSs(videoTimerCtrl.getTotalSec());
+        const nVal = bodyEl.querySelector('#cv-note-text')?.value.trim() || '';
         if (!nVal) return;
         const nextList = [...(videoNotesMap[current.videoId] || []), { time: tVal, note: nVal, createdAt: Date.now() }];
         videoNotesMap[current.videoId] = nextList.slice(-30);
@@ -1013,7 +1373,7 @@
         drawPlayer(false);
       });
 
-      panel.querySelectorAll('[data-cv-del-note]').forEach((btn) => {
+      bodyEl.querySelectorAll('[data-cv-del-note]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const idx = Number(btn.getAttribute('data-cv-del-note'));
           const nextList = (videoNotesMap[current.videoId] || []).filter((_, i) => i !== idx);
@@ -1197,12 +1557,22 @@
     loadPdf(false);
   }
 
-  function renderAiNotesTab(panel, rootContainer, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions, settings = {}) {
+  function renderAiNotesTab(panel, rootContainer, section, chapter, chState, aiNotesDoc, glossaryWords, chQuestions, settings = {}, ctx = null) {
     const esc = global.ARAnalytics.escapeHtml;
     const linkify = (txt) => (global.ARVocab ? global.ARVocab.linkifyText(txt, glossaryWords) : esc(txt));
     const c = aiNotesDoc && aiNotesDoc.content ? aiNotesDoc.content : null;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const notesReqSec = Math.max(0, Number(settings?.notesMinMinutes ?? 35)) * 60;
+    const revisedSet = new Set(Array.isArray(chState?.revisedFormulaKeys) ? chState.revisedFormulaKeys : []);
+    const defsList = c && Array.isArray(c.importantDefinitions) ? c.importantDefinitions : [];
+    const frmsList = c && Array.isArray(c.formulas) ? c.formulas : [];
+    const totalRevItems = defsList.length + frmsList.length;
+    const countRevisedItems = () => {
+      let n = 0;
+      defsList.forEach((_, idx) => { if (revisedSet.has(`def_${idx}`)) n++; });
+      frmsList.forEach((_, idx) => { if (revisedSet.has(`frm_${idx}`)) n++; });
+      return n;
+    };
 
     panel.innerHTML = `
       <div class="stack">
@@ -1230,6 +1600,9 @@
               </button>
               <button type="button" class="btn btn-secondary btn-sm" id="cp-print-notes" title="Print Cheat Sheet">
                 🖨 Cheat Sheet
+              </button>
+              <button type="button" class="btn btn-subtle btn-sm" id="cp-listen-all" title="Play Full English + Hindi Chapter Audio">
+                🔊 Play Full Audio
               </button>
               <button type="button" class="btn btn-subtle btn-sm" id="cp-listen-en" title="Listen English notes">
                 🔊 Listen English
@@ -1297,31 +1670,51 @@
 
           ${(c.importantDefinitions || []).length > 0 ? `
             <div class="card">
-              <h3 style="margin:0 0 8px;color:var(--navy-900);">Important Definitions</h3>
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <h3 style="margin:0;color:var(--navy-900);">Important Definitions</h3>
+                <span class="badge badge-sky cp-rev-count-badge">Mastered: ${countRevisedItems()}/${totalRevItems}</span>
+              </div>
               <div class="stack" style="gap:8px;">
-                ${c.importantDefinitions.map((d) => `
-                  <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-                    <div><strong>${esc(d.term)}:</strong> ${linkify(d.definition)}</div>
-                    <button type="button" class="btn btn-subtle btn-sm" data-ask-concept="${esc(`Explain "${d.term}" (${d.definition}) simply in Hindi with 1 Class 8 example.`)}" ${!navigator.onLine ? 'disabled' : ''}>Ask AI</button>
-                  </div>
-                `).join('')}
+                ${c.importantDefinitions.map((d, idx) => {
+                  const key = `def_${idx}`;
+                  const checked = revisedSet.has(key);
+                  return `
+                    <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;${checked ? 'border-color:var(--success-border, #22c55e);' : ''}">
+                      <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;flex:1;">
+                        <input type="checkbox" class="cp-rev-check" data-rev-key="${key}" ${checked ? 'checked' : ''} style="margin-top:4px;width:16px;height:16px;">
+                        <span><strong>${esc(d.term)}:</strong> ${linkify(d.definition)}</span>
+                      </label>
+                      <button type="button" class="btn btn-subtle btn-sm" data-ask-concept="${esc(`Explain "${d.term}" (${d.definition}) simply in Hindi with 1 Class 8 example.`)}" ${!navigator.onLine ? 'disabled' : ''}>Ask AI</button>
+                    </div>
+                  `;
+                }).join('')}
               </div>
             </div>
           ` : ''}
 
           ${(c.formulas || []).length > 0 ? `
             <div class="card">
-              <h3 style="margin:0 0 8px;color:var(--navy-900);">Formulas &amp; Rules</h3>
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <h3 style="margin:0;color:var(--navy-900);">Formulas &amp; Rules</h3>
+                ${(c.importantDefinitions || []).length === 0 ? `<span class="badge badge-sky cp-rev-count-badge">Mastered: ${countRevisedItems()}/${totalRevItems}</span>` : ''}
+              </div>
               <div class="stack" style="gap:8px;">
-                ${c.formulas.map((f) => `
-                  <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-                    <div>
-                      <strong>${esc(f.name)}:</strong> <code>${esc(f.formula)}</code>
-                      <div class="small-note" style="margin-top:4px;">${esc(f.explanation)}</div>
+                ${c.formulas.map((f, idx) => {
+                  const key = `frm_${idx}`;
+                  const checked = revisedSet.has(key);
+                  return `
+                    <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;${checked ? 'border-color:var(--success-border, #22c55e);' : ''}">
+                      <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;flex:1;">
+                        <input type="checkbox" class="cp-rev-check" data-rev-key="${key}" ${checked ? 'checked' : ''} style="margin-top:4px;width:16px;height:16px;">
+                        <span>
+                          <strong>${esc(f.name)}:</strong> <code>${esc(f.formula)}</code>
+                          <div class="small-note" style="margin-top:4px;">${esc(f.explanation)}</div>
+                        </span>
+                      </label>
+                      <button type="button" class="btn btn-subtle btn-sm" data-ask-concept="${esc(`Explain formula "${f.name}: ${f.formula}" in easy Hindi with 1 solved Class 8 example.`)}" ${!navigator.onLine ? 'disabled' : ''}>Ask AI</button>
                     </div>
-                    <button type="button" class="btn btn-subtle btn-sm" data-ask-concept="${esc(`Explain formula "${f.name}: ${f.formula}" in easy Hindi with 1 solved Class 8 example.`)}" ${!navigator.onLine ? 'disabled' : ''}>Ask AI</button>
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>
             </div>
           ` : ''}
@@ -1388,6 +1781,51 @@
     `;
 
     if (global.ARVocab) global.ARVocab.bindGlossaryTaps(panel, glossaryWords);
+
+    panel.querySelectorAll('.cp-rev-check').forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        const k = chk.getAttribute('data-rev-key');
+        if (!k) return;
+        if (chk.checked) revisedSet.add(k);
+        else revisedSet.delete(k);
+        const cardEl = chk.closest('.card');
+        if (cardEl) cardEl.style.borderColor = chk.checked ? 'var(--success-border, #22c55e)' : '';
+        const nextArr = Array.from(revisedSet);
+        chState.revisedFormulaKeys = nextArr;
+        if (ctx?.chState) ctx.chState.revisedFormulaKeys = nextArr;
+        panel.querySelectorAll('.cp-rev-count-badge').forEach((b) => {
+          b.textContent = `Mastered: ${countRevisedItems()}/${totalRevItems}`;
+        });
+        await global.ARStorage.saveChapterState(chapter.id, { revisedFormulaKeys: nextArr });
+      });
+    });
+
+    let playingAllNotes = false;
+    panel.querySelector('#cp-listen-all')?.addEventListener('click', () => {
+      const btn = panel.querySelector('#cp-listen-all');
+      if (playingAllNotes) {
+        playingAllNotes = false;
+        global.ARSpeech?.stop?.();
+        if (btn) btn.textContent = '🔊 Play Full Audio';
+        return;
+      }
+      const enFull = [
+        chapter.title,
+        c ? c.shortNotes : (chapter.notes || chapter.introduction || ''),
+        ...(c && Array.isArray(c.bulletPoints) ? c.bulletPoints.slice(0, 6) : (chapter.importantConcepts || []).slice(0, 6)),
+        ...defsList.slice(0, 4).map((d) => `${d.term}: ${d.definition}`),
+        ...frmsList.slice(0, 4).map((f) => `${f.name}: ${f.formula}`),
+        ...(c && Array.isArray(c.lastMinuteRevision) ? c.lastMinuteRevision.slice(0, 4) : [])
+      ].filter(Boolean).join('. ');
+      const hiFull = (c && Array.isArray(c.easyHindiExplanation) ? c.easyHindiExplanation.slice(0, 6) : []).join('. ');
+      playingAllNotes = true;
+      if (btn) btn.textContent = '⏹ Stop Audio';
+      if (global.ARSpeech?.speakBilingual) {
+        global.ARSpeech.speakBilingual(enFull, hiFull);
+      } else {
+        global.ARSpeech?.speak([enFull, hiFull].filter(Boolean).join('. '), hiFull ? 'hi-IN' : 'en-IN');
+      }
+    });
 
     panel.querySelector('#cp-listen-en')?.addEventListener('click', () => {
       const parts = [
@@ -1825,29 +2263,8 @@
 
         ${dailyHistory.length > 0 ? `
           <div class="card">
-            <h3 class="section-heading">Daily Chapter Exam History</h3>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th><th>Actions</th></tr></thead>
-                <tbody>
-                  ${dailyHistory.slice(0, 12).map((d) => `
-                    <tr>
-                      <td>${new Date(d.submittedAt).toLocaleString()}</td>
-                      <td><strong>${d.correctCount}/${d.totalQuestions} (${d.percentage}%)</strong></td>
-                      <td>${d.accuracy}%</td>
-                      <td>${global.ARTimer.formatHumanDuration(d.timeUsedSec || 0)}</td>
-                      <td><span class="badge ${d.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${d.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
-                      <td>
-                        <div class="row-wrap" style="gap:6px;">
-                          <button type="button" class="btn btn-subtle btn-sm" data-dc-report="${esc(d.id || d.attemptId)}">Report</button>
-                          <button type="button" class="btn btn-primary btn-sm" data-dc-retake="${esc(d.id || d.attemptId)}">Retake</button>
-                        </div>
-                      </td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
+            <h3 class="section-heading">Daily Chapter Exam History (${dailyHistory.length})</h3>
+            ${renderChapterExamHistoryCards({ items: dailyHistory.slice(0, 12), mode: 'daily_mcq', emptyText: '', esc })}
           </div>
         ` : ''}
       </div>
@@ -1857,28 +2274,7 @@
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
     });
 
-    panel.querySelectorAll('[data-dc-report]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        global.ARApp.navigate('results', { reportId: btn.getAttribute('data-dc-report') });
-      });
-    });
-
-    panel.querySelectorAll('[data-dc-retake]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const eid = btn.getAttribute('data-dc-retake');
-        const target = dailyHistory.find((d) => (d.id === eid || d.attemptId === eid));
-        if (!target) return;
-        btn.disabled = true;
-        btn.textContent = 'Starting...';
-        try {
-          await global.ARExamination.launchRetakeExam(rootContainer, target);
-        } catch (err) {
-          global.ARApp.showToast(err.message || 'Could not retake this exam.', 'danger');
-          btn.disabled = false;
-          btn.textContent = 'Retake';
-        }
-      });
-    });
+    bindChapterExamHistoryCardActions(panel, rootContainer, chapter, dailyHistory, 'daily_mcq');
 
     panel.querySelectorAll('[data-dc-doc-set]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -2168,31 +2564,8 @@
         </div>
 
         <div class="card">
-          <h2 class="section-heading">Chapter Test History</h2>
-          ${testHistory.length > 0 ? `
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead><tr><th>Date</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Sync</th><th>Actions</th></tr></thead>
-                <tbody>
-                  ${testHistory.map((t) => `
-                    <tr>
-                      <td>${new Date(t.submittedAt).toLocaleString()}</td>
-                      <td><strong>${t.correctCount}/${t.totalQuestions} (${t.percentage}%)</strong></td>
-                      <td>${t.accuracy}%</td>
-                      <td>${global.ARTimer.formatHumanDuration(t.timeUsedSec)}</td>
-                      <td><span class="badge ${t.syncStatus === 'synced' ? 'badge-success' : 'badge-warning'}">${t.syncStatus === 'synced' ? 'Synced' : 'Local'}</span></td>
-                      <td>
-                        <div class="row-wrap" style="gap:6px;">
-                          <button type="button" class="btn btn-subtle btn-sm" data-ct-report="${esc(t.id || t.attemptId)}">Report</button>
-                          <button type="button" class="btn btn-primary btn-sm" data-ct-retake="${esc(t.id || t.attemptId)}">Retake</button>
-                        </div>
-                      </td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          ` : '<p class="small-note" style="margin:0;">No Chapter Test attempts recorded yet.</p>'}
+          <h2 class="section-heading">Chapter Test History${testHistory.length > 0 ? ` (${testHistory.length})` : ''}</h2>
+          ${renderChapterExamHistoryCards({ items: testHistory, mode: 'test', emptyText: 'No Chapter Test attempts recorded yet.', esc })}
         </div>
       </div>
     `;
@@ -2311,28 +2684,7 @@
       );
     });
 
-    panel.querySelectorAll('[data-ct-report]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        global.ARApp.navigate('results', { reportId: btn.getAttribute('data-ct-report') });
-      });
-    });
-
-    panel.querySelectorAll('[data-ct-retake]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const eid = btn.getAttribute('data-ct-retake');
-        const target = testHistory.find((t) => (t.id === eid || t.attemptId === eid));
-        if (!target) return;
-        btn.disabled = true;
-        btn.textContent = 'Starting...';
-        try {
-          await global.ARExamination.launchRetakeExam(rootContainer, target);
-        } catch (err) {
-          global.ARApp.showToast(err.message || 'Could not retake this test.', 'danger');
-          btn.disabled = false;
-          btn.textContent = 'Retake';
-        }
-      });
-    });
+    bindChapterExamHistoryCardActions(panel, rootContainer, chapter, testHistory, 'test');
 
     panel.querySelectorAll('[data-ct-size]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -2372,19 +2724,56 @@
 
   function renderRevisionTab(panel, rootContainer, chapter, chStat, chState, chMistakes, aiNotesDoc = null, glossaryWords = [], section = null) {
     const esc = global.ARAnalytics.escapeHtml;
+    const isVocabMistake = (m) => m?.subject === 'vocab' || String(m?.sourceMode || '').startsWith('vocab_');
     const pendingMistakes = chMistakes.filter((m) => !m.revised);
+    const conceptPending = pendingMistakes.filter((m) => !isVocabMistake(m));
+    const vocabPending = pendingMistakes.filter((m) => isVocabMistake(m));
+    const videoDoneNow = Boolean(
+      chState?.videoDone ||
+      chState?.videoDoneByParent ||
+      (chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean))
+    );
+    const ncertDoneNow = Boolean(chState?.ncertDone || chState?.ncertDoneByParent);
     const revCount = Number(chState?.revisionCount || (chStat.revisionDone ? 1 : 0));
     const lastRev = Number(chState?.lastRevisedAt || 0);
     const nextRev = Number(chState?.nextRevisionAt || 0);
     const isDueNow = nextRev > 0 && Date.now() >= nextRev;
     const revCycleLabel = revCount >= 3 ? 'Cycle 3+ (7-Day)' : revCount === 2 ? 'Cycle 2 (3-Day)' : revCount === 1 ? 'Cycle 1 (1-Day)' : 'Not Started (1-3-7d)';
 
+    const renderMistakeCardHtml = (m) => {
+      const mid = m.questionId || m.id || '';
+      const speakPayload = [
+        m.question || '',
+        m.options?.[m.correctIndex] ? `Correct answer: ${m.options[m.correctIndex]}.` : '',
+        m.explanation || ''
+      ].filter(Boolean).join(' ');
+      return `
+        <div class="card card-compact" data-rev-card="${esc(mid)}">
+          <div class="row-wrap" style="justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div style="flex:1;min-width:200px;">
+              <div class="row-wrap" style="gap:6px;margin-bottom:4px;">
+                ${isVocabMistake(m) ? '<span class="badge badge-sky">Vocab Test</span>' : ''}
+                ${m.topic ? `<span class="badge badge-subtle">${esc(m.topic)}</span>` : ''}
+              </div>
+              <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(m.question)}</div>
+              <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex] || 'A'}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
+              ${m.explanation ? `<div class="small-note" style="margin-top:4px;">${esc(m.explanation)}</div>` : ''}
+            </div>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="btn btn-subtle btn-sm" data-rev-speak="${esc(speakPayload)}" title="Listen explanation">🔊 Listen</button>
+              <button type="button" class="btn btn-success btn-sm" data-rev-mark="${esc(mid)}">Mark Revised ✓</button>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
     panel.innerHTML = `
       <div class="stack">
         <div class="card card-sky">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
             <div>
-              <h2 class="section-heading" style="margin:0;">5-Section Chapter Completion</h2>
+              <h2 class="section-heading" style="margin:0;">Full 7-Step Chapter Progress</h2>
               <div class="row-wrap" style="gap:6px;margin-top:6px;">
                 <span class="badge ${isDueNow ? 'badge-warning' : 'badge-navy'}">Spaced Revision: ${esc(revCycleLabel)}</span>
                 ${lastRev > 0 ? `<span class="small-note">Last: ${new Date(lastRev).toLocaleDateString()}</span>` : ''}
@@ -2399,11 +2788,13 @@
               </button>
             </div>
           </div>
-          <div class="grid-3" style="gap:10px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;">
+            <div class="stat-tile"><div class="stat-label">1. Video</div><div class="stat-val">${videoDoneNow ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">2. AI Notes</div><div class="stat-val">${chStat.aiNotesDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">3. Chapter Test</div><div class="stat-val">${chStat.chapterTestDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">4. Revision</div><div class="stat-val">${chStat.revisionDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">5. Vocabulary</div><div class="stat-val">${chStat.vocabDone ? '✓' : '—'}</div></div>
+            <div class="stat-tile"><div class="stat-label">6. NCERT Book</div><div class="stat-val">${ncertDoneNow ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">7. Daily MCQ</div><div class="stat-val">${chStat.dailyMcqDone ? '✓' : '—'}</div></div>
             <div class="stat-tile"><div class="stat-label">Accuracy</div><div class="stat-val">${chStat.attemptsCount > 0 ? chStat.accuracy + '%' : '—'}</div></div>
           </div>
@@ -2411,26 +2802,60 @@
 
         <div class="card">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
-            <h2 class="section-heading" style="margin:0;">Chapter Mistakes (${pendingMistakes.length} Pending)</h2>
+            <h2 class="section-heading" style="margin:0;">Chapter Concept Mistakes (${conceptPending.length} Pending)</h2>
             <div class="row-wrap" style="gap:8px;">
-              ${pendingMistakes.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="cp-retry-ch-mistakes">Retry ${pendingMistakes.length} Wrong Qs</button>` : ''}
+              ${conceptPending.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="cp-retry-ch-mistakes">Retry ${conceptPending.length} Wrong Qs</button>` : ''}
               <button type="button" class="btn btn-secondary btn-sm" id="cp-open-mistakes">Full Mistake Notebook</button>
             </div>
           </div>
-          ${pendingMistakes.length > 0 ? `
+          ${conceptPending.length > 0 ? `
             <div class="stack" style="gap:10px;">
-              ${pendingMistakes.map((m) => `
-                <div class="card card-compact">
-                  <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(m.question)}</div>
-                  <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex]}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
-                  <div class="small-note" style="margin-top:4px;">${esc(m.explanation)}</div>
-                </div>
-              `).join('')}
+              ${conceptPending.map(renderMistakeCardHtml).join('')}
             </div>
-          ` : '<p class="small-note" style="margin:0;">No pending mistakes in this chapter!</p>'}
+          ` : '<p class="small-note" style="margin:0;">No pending concept mistakes in this chapter!</p>'}
         </div>
+
+        ${vocabPending.length > 0 ? `
+          <div class="card card-sky">
+            <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+              <h2 class="section-heading" style="margin:0;">Vocabulary Test Mistakes (${vocabPending.length} Pending)</h2>
+              <button type="button" class="btn btn-secondary btn-sm" id="cp-open-vocab-tab">Practice Vocabulary &rarr;</button>
+            </div>
+            <div class="stack" style="gap:10px;">
+              ${vocabPending.map(renderMistakeCardHtml).join('')}
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
+
+    panel.querySelectorAll('[data-rev-speak]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.ARSpeech?.speak(btn.getAttribute('data-rev-speak') || '', 'en-IN');
+      });
+    });
+
+    panel.querySelectorAll('[data-rev-mark]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const mid = btn.getAttribute('data-rev-mark');
+        if (!mid) return;
+        btn.disabled = true;
+        await global.ARStorage.updateMistake(mid, { revised: true });
+        if (activeChapterCtx && Array.isArray(activeChapterCtx.chMistakes)) {
+          activeChapterCtx.chMistakes = activeChapterCtx.chMistakes.map((m) => (
+            (m.questionId === mid || m.id === mid) ? { ...m, revised: true } : m
+          ));
+          renderRevisionTab(panel, rootContainer, chapter, chStat, chState, activeChapterCtx.chMistakes, aiNotesDoc, glossaryWords, section);
+        } else {
+          btn.closest('[data-rev-card]')?.remove();
+        }
+        global.ARApp.showToast('Mistake marked revised ✓', 'success');
+      });
+    });
+
+    panel.querySelector('#cp-open-vocab-tab')?.addEventListener('click', () => {
+      global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: 'vocab' });
+    });
 
     panel.querySelector('#cp-toggle-rev').addEventListener('click', async () => {
       const next = !chStat.revisionDone;
@@ -2452,7 +2877,7 @@
     });
 
     panel.querySelector('#cp-retry-ch-mistakes')?.addEventListener('click', () => {
-      const retryQs = pendingMistakes.map((m) => ({
+      const retryQs = conceptPending.map((m) => ({
         id: m.questionId || m.id,
         subject: m.subject,
         chapter: m.chapter || chapter.id,
@@ -2471,12 +2896,18 @@
         'Mixed',
         retryQs,
         `${chapter.title} — Wrong Qs Retry`,
-        async (passed) => {
-          if (passed) {
-            for (const m of pendingMistakes) {
-              await global.ARStorage.updateMistake(m.questionId || m.id, { revised: true });
+        async (passed, info) => {
+          const solvedIds = passed
+            ? conceptPending.map((m) => m.questionId || m.id).filter(Boolean)
+            : (Array.isArray(info?.correctQuestionIds) ? info.correctQuestionIds : []);
+          if (solvedIds.length > 0) {
+            for (const mid of solvedIds) {
+              await global.ARStorage.updateMistake(mid, { revised: true });
             }
-            global.ARApp.showToast('70%+ scored! Chapter mistakes marked revised.', 'success');
+            global.ARApp.showToast(
+              passed ? '70%+ scored! Concept mistakes marked revised.' : `${solvedIds.length} solved Q(s) marked revised.`,
+              'success'
+            );
           }
         }
       );
