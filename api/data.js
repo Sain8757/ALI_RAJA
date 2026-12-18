@@ -24,7 +24,7 @@ async function handleGetBootstrap(db, studentUserId) {
     db.collection('chapters').find({}).sort({ order: 1 }).toArray(),
     db.collection('questions').find({ disabledByParent: { $ne: true } }).toArray(),
     db.collection('studentProgress').find({ userId: studentUserId }).toArray(),
-    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(80).toArray(),
+    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(400).toArray(),
     db.collection('vocabulary').find({}).toArray(),
     db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }),
     db.collection('achievements').find({ userId: studentUserId }).sort({ unlockedAt: -1 }).toArray(),
@@ -272,48 +272,31 @@ module.exports = withAuth(async function handler(req, res) {
     const chapterId = String(body.chapterId || '').trim();
     if (!chapterId) return sendError(res, 400, 'chapterId is required', 'BAD_REQUEST');
 
-    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1, subjectId: 1 } });
     if (!chapter) return sendError(res, 404, 'Chapter not found', 'NOT_FOUND');
 
-    const existing = await db.collection('studentProgress').findOne({
-      userId: studentUserId,
-      recordKey: `chapter:${chapterId}`
-    });
-    const prev = (existing && existing.value) || {
-      aiNotesDone: false,
-      dailyMcqDone: false,
-      chapterTestDone: false,
-      revisionDone: false,
-      vocabDone: false,
-      notesRead: false,
-      conceptsReviewed: false,
-      revisionMarked: false,
-      customNotes: '',
-      lastVisitedAt: null
-    };
     const patch = sanitizeSectionFlags(body);
-    const merged = {
-      ...prev,
-      ...patch,
-      lastVisitedAt: body.lastVisitedAt || Date.now(),
-      updatedAt: Date.now()
+    const nowMs = Date.now();
+    const setOps = {
+      userId: studentUserId,
+      recordKey: `chapter:${chapterId}`,
+      recordType: 'chapter_state',
+      chapterId,
+      subjectId: chapter.subjectId,
+      'value.lastVisitedAt': Number(body.lastVisitedAt) || nowMs,
+      'value.updatedAt': nowMs,
+      updatedAt: now
     };
+    for (const [k, v] of Object.entries(patch)) {
+      setOps[`value.${k}`] = v;
+    }
 
-    await db.collection('studentProgress').updateOne(
+    const updatedDoc = await db.collection('studentProgress').findOneAndUpdate(
       { userId: studentUserId, recordKey: `chapter:${chapterId}` },
-      {
-        $set: {
-          userId: studentUserId,
-          recordKey: `chapter:${chapterId}`,
-          recordType: 'chapter_state',
-          chapterId,
-          subjectId: chapter.subjectId,
-          value: merged,
-          updatedAt: now
-        }
-      },
-      { upsert: true }
+      { $set: setOps, $setOnInsert: { createdAt: now } },
+      { upsert: true, returnDocument: 'after' }
     );
+    const merged = (updatedDoc && updatedDoc.value) || { ...patch, lastVisitedAt: setOps['value.lastVisitedAt'], updatedAt: nowMs };
 
     await touchSyncPulse(db, studentUserId, 'student', 'chapterState');
     return sendJson(res, 200, { ok: true, state: merged });

@@ -354,21 +354,22 @@ module.exports = withAuth(async function handler(req, res) {
       const p = evt.payload || {};
       if (!p.chapterId) continue;
       const recKey = `chapter:${p.chapterId}`;
-      const existing = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: recKey });
-      const prev = (existing && existing.value) || {};
       const patch = sanitizeSectionFlags(p);
+      const nowMs = Date.now();
+      const setOps = {
+        userId: user.userId,
+        recordKey: recKey,
+        recordType: 'chapter_state',
+        chapterId: p.chapterId,
+        'value.updatedAt': Number(p.updatedAt) || nowMs,
+        updatedAt: now
+      };
+      for (const [k, v] of Object.entries(patch)) {
+        setOps[`value.${k}`] = v;
+      }
       await db.collection('studentProgress').updateOne(
         { userId: user.userId, recordKey: recKey },
-        {
-          $set: {
-            userId: user.userId,
-            recordKey: recKey,
-            recordType: 'chapter_state',
-            chapterId: p.chapterId,
-            value: { ...prev, ...patch, updatedAt: Date.now() },
-            updatedAt: now
-          }
-        },
+        { $set: setOps, $setOnInsert: { createdAt: now } },
         { upsert: true }
       );
       syncedIds.push(evt.id);

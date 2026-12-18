@@ -459,9 +459,13 @@
     }).catch(() => {});
 
     let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
+      if (refreshing || currentRouteState?.route === 'exam') return;
       refreshing = true;
+      try {
+        flushAppTelemetry(true);
+        await global.ARStorage?.flushAllPending?.();
+      } catch (_err) {}
       window.location.reload();
     });
 
@@ -496,7 +500,11 @@
       showToast('Hard Refresh ke liye internet connection zaroori hai.', 'warning');
       return;
     }
-    showToast('App cache clear ho raha hai, latest version load ho raha hai...', 'info');
+    showToast('Progress cloud me save ho raha hai & app update ho rahi hai...', 'info');
+    try {
+      flushAppTelemetry(true);
+      await global.ARStorage?.flushAllPending?.();
+    } catch (_syncErr) {}
     try {
       if (typeof caches !== 'undefined') {
         const keys = await caches.keys();
@@ -539,6 +547,10 @@
     if (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) return false;
     if (route === 'practice' && !document.getElementById('prac-hub-root') && document.querySelector('#main-content .option-btn')) {
       // Mid-question practice session — avoid interrupting active MCQ solve
+      return false;
+    }
+    if (route === 'chapter' && (document.querySelector('#cv-player-body iframe') || document.getElementById('ar-pdf-reader-shell'))) {
+      // Watching video or reading/annotating NCERT PDF — defer DOM refresh
       return false;
     }
     return true;
@@ -713,11 +725,6 @@
       return;
     }
 
-    if (navigator.onLine) {
-      await global.ARStorage.flushSyncQueue();
-      await global.ARStorage.hydrateFromServer();
-    }
-
     const urlParams = new URLSearchParams(window.location.search || '');
     const deepChapterId = urlParams.get('openChapter');
     const deepTab = urlParams.get('tab') || 'notes';
@@ -730,6 +737,28 @@
       try {
         history.replaceState(history.state, '', `${location.pathname}${location.hash || ''}`);
       } catch (_err) {}
+    }
+
+    const cachedSubs = await global.ARStorage.getSubjects();
+    const canInstantLaunch = authRes.user.role === 'student' && Array.isArray(cachedSubs) && cachedSubs.length >= 10 && !hasRefreshParam;
+    let backgroundSyncPromise = null;
+    if (navigator.onLine) {
+      if (!canInstantLaunch) {
+        await (global.ARStorage.flushAllPending ? global.ARStorage.flushAllPending() : global.ARStorage.flushSyncQueue());
+        await global.ARStorage.hydrateFromServer();
+      } else {
+        backgroundSyncPromise = (async () => {
+          try {
+            await (global.ARStorage.flushAllPending ? global.ARStorage.flushAllPending() : global.ARStorage.flushSyncQueue());
+            const ok = await global.ARStorage.hydrateFromServer();
+            if (ok && canSafelyAutoRefreshStudentView()) {
+              await navigate(currentRouteState.route || 'dashboard', currentRouteState.params || {}, { isLiveSyncRefresh: true });
+            } else if (ok) {
+              pendingStudentLiveRefresh = true;
+            }
+          } catch (_e) {}
+        })();
+      }
     }
     if (hasRefreshParam) {
       showToast('App updated to latest version ✓', 'success');

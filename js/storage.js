@@ -38,6 +38,27 @@
   let dbPromise = null;
   let memoryFallback = {};
   let usingFallback = false;
+  const pendingRemoteSaves = new Set();
+  let instantSyncTimer = null;
+  const CH_STATE_LS_BACKUP_KEY = 'ar_chapter_states_backup_v1';
+  const LARGE_KV_KEYS = new Set(['questions', 'subjects', 'pyqPapers', 'chapterTests', 'dailyChapterExams', 'chapterPracticeRotation', 'chapterQuestionRotation']);
+
+  function trackRemoteSave(promise) {
+    if (!promise || typeof promise.then !== 'function') return promise;
+    pendingRemoteSaves.add(promise);
+    Promise.resolve(promise).finally(() => pendingRemoteSaves.delete(promise));
+    return promise;
+  }
+
+  function scheduleInstantSync(delayMs = 450) {
+    if (!navigator.onLine || !global.ARApi?.getCsrfToken?.()) return;
+    if (global.ARAuth && !global.ARAuth.isStudent()) return;
+    if (instantSyncTimer) global.clearTimeout(instantSyncTimer);
+    instantSyncTimer = global.setTimeout(() => {
+      instantSyncTimer = null;
+      flushSyncQueue().catch(() => {});
+    }, delayMs);
+  }
 
   function keyPropFor(storeName) {
     if (storeName === 'kv') return 'key';
@@ -51,6 +72,7 @@
   function lsReadStore(storeName) {
     const mem = memoryFallback[storeName];
     if (mem && Object.keys(mem).length > 0) return mem;
+    if (!usingFallback) return memoryFallback[storeName] || {};
     try {
       const raw = global.localStorage.getItem(LS_FALLBACK_PREFIX + storeName);
       if (raw) {
@@ -64,22 +86,31 @@
 
   function lsWriteStore(storeName, map) {
     memoryFallback[storeName] = map;
+    if (!usingFallback) return;
     try {
-      global.localStorage.setItem(LS_FALLBACK_PREFIX + storeName, JSON.stringify(map));
+      let toSave = map;
+      if (storeName === 'kv' && map && typeof map === 'object') {
+        toSave = {};
+        for (const [k, v] of Object.entries(map)) {
+          if (!LARGE_KV_KEYS.has(k) && !String(k).startsWith('pdfAnnot:')) {
+            toSave[k] = v;
+          }
+        }
+      }
+      global.localStorage.setItem(LS_FALLBACK_PREFIX + storeName, JSON.stringify(toSave));
     } catch (_err) {}
   }
 
   function mirrorWrite(storeName, value) {
-    const map = lsReadStore(storeName);
     const kp = keyPropFor(storeName);
-    map[value[kp]] = value;
-    lsWriteStore(storeName, map);
+    if (!memoryFallback[storeName]) memoryFallback[storeName] = {};
+    memoryFallback[storeName][value[kp]] = value;
+    if (usingFallback) lsWriteStore(storeName, memoryFallback[storeName]);
   }
 
   function mirrorDelete(storeName, key) {
-    const map = lsReadStore(storeName);
-    delete map[key];
-    lsWriteStore(storeName, map);
+    if (memoryFallback[storeName]) delete memoryFallback[storeName][key];
+    if (usingFallback) lsWriteStore(storeName, memoryFallback[storeName] || {});
   }
 
   function activateFallback() {
@@ -174,6 +205,38 @@
     });
   }
 
+  async function idbPutMany(storeName, items, { clearFirst = false } = {}) {
+    const list = Array.isArray(items) ? items : [];
+    if (clearFirst) {
+      lsWriteStore(storeName, {});
+    }
+    if (!memoryFallback[storeName]) memoryFallback[storeName] = {};
+    const kp = keyPropFor(storeName);
+    for (const item of list) {
+      if (item && item[kp] !== undefined) memoryFallback[storeName][item[kp]] = item;
+    }
+    if (usingFallback) lsWriteStore(storeName, memoryFallback[storeName]);
+    const db = await openDB();
+    if (!db || usingFallback) return list;
+    if (list.length === 0 && !clearFirst) return list;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        if (clearFirst) store.clear();
+        for (const item of list) {
+          if (item && item[kp] !== undefined) store.put(item);
+        }
+        tx.oncomplete = () => resolve(list);
+        tx.onerror = () => { activateFallback(); resolve(list); };
+        tx.onabort = () => { activateFallback(); resolve(list); };
+      } catch (_err) {
+        activateFallback();
+        resolve(list);
+      }
+    });
+  }
+
   async function idbGetAll(storeName) {
     const db = await openDB();
     if (!db || usingFallback) return Object.values(lsReadStore(storeName));
@@ -237,7 +300,7 @@
     const next = [rec, ...existing.filter((x) => x && x.id !== rec.id)].slice(0, 50);
     await setKV('vocabTestHistory', next);
     if (navigator.onLine && global.ARApi?.saveVocabTestHistory && global.ARAuth?.isStudent?.()) {
-      global.ARApi.saveVocabTestHistory(rec).catch(() => {});
+      trackRemoteSave(global.ARApi.saveVocabTestHistory(rec).catch(() => {}));
     }
     return rec;
   }
@@ -376,6 +439,7 @@
   async function hydrateFromServer() {
     if (!navigator.onLine || !global.ARApi || !global.ARApi.getCsrfToken()) return false;
     try {
+      await Promise.allSettled(Array.from(pendingRemoteSaves));
       const data = await global.ARApi.fetchBootstrapData();
       if (!data || !data.ok) return false;
 
@@ -391,75 +455,93 @@
       }
       if (data.chapterStates) {
         const localStates = await getAllChapterStates();
-        await setKV('chapterStates', { ...localStates, ...data.chapterStates });
+        const queueItems = await idbGetAll('syncQueue');
+        const pendingChSet = new Set(
+          (queueItems || [])
+            .filter((q) => !q.synced && q.type === 'chapter_state' && q.payload?.chapterId)
+            .map((q) => q.payload.chapterId)
+        );
+        const mergedStates = {};
+        const allIds = new Set([...Object.keys(localStates), ...Object.keys(data.chapterStates)]);
+        for (const chId of allIds) {
+          const loc = localStates[chId] || null;
+          const rem = data.chapterStates[chId] || null;
+          if (!loc) {
+            mergedStates[chId] = rem;
+          } else if (!rem) {
+            mergedStates[chId] = loc;
+          } else if (pendingChSet.has(chId) || Number(loc.updatedAt || 0) > Number(rem.updatedAt || 0)) {
+            mergedStates[chId] = { ...rem, ...loc };
+          } else {
+            mergedStates[chId] = { ...loc, ...rem };
+          }
+        }
+        await setKV('chapterStates', mergedStates);
+        try { global.localStorage?.setItem(CH_STATE_LS_BACKUP_KEY, JSON.stringify(mergedStates)); } catch (_e) {}
       }
       if (data.geminiLocks && typeof data.geminiLocks === 'object') {
         const localLocks = (await getKV('geminiLocks', {})) || {};
         await setKV('geminiLocks', { ...localLocks, ...data.geminiLocks });
       }
       if (Array.isArray(data.mistakes)) {
-        for (const m of data.mistakes) {
-          if (m && m.questionId) await idbPut('mistakes', m);
-        }
+        const validMistakes = data.mistakes.filter((m) => m && m.questionId);
+        await idbPutMany('mistakes', validMistakes);
       }
       if (Array.isArray(data.practiceAttempts)) {
-        for (const pa of data.practiceAttempts) {
-          if (pa && pa.id) await idbPut('attempts', pa);
-        }
+        const validAttempts = data.practiceAttempts.filter((pa) => pa && pa.id);
+        await idbPutMany('attempts', validAttempts);
       }
       if (Array.isArray(data.studyLogs)) {
-        for (const log of data.studyLogs) {
-          if (log && log.dateKey) await idbPut('studyLog', log);
-        }
+        const validLogs = data.studyLogs.filter((log) => log && log.dateKey);
+        await idbPutMany('studyLog', validLogs);
       }
       if (Array.isArray(data.examAttempts)) {
         const mocks = [];
-        const ctests = [];
-        const dailyMcqs = [];
+        const ctestsMap = new Map();
+        const dailyMap = new Map();
         const seenIds = new Set();
+
+        const localCtests = (await getKV('chapterTests', [])) || [];
+        for (const x of localCtests) {
+          if (x && x.id) ctestsMap.set(x.id, x);
+        }
+        const localDaily = (await getKV('dailyChapterExams', [])) || [];
+        for (const x of localDaily) {
+          if (x && x.id) dailyMap.set(x.id, x);
+        }
+
         for (const att of data.examAttempts) {
           const id = att.attemptId || att.id;
-          if (id) seenIds.add(id);
+          if (!id) continue;
+          seenIds.add(id);
           const normalized = { ...att, id, syncStatus: 'synced' };
           if (att.examType === 'mock_exam') {
             mocks.push(normalized);
-            await idbPut('mockExams', normalized);
           } else if (att.examType === 'daily_chapter') {
-            dailyMcqs.push(normalized);
+            dailyMap.set(id, normalized);
           } else {
-            ctests.push(normalized);
+            ctestsMap.set(id, normalized);
           }
         }
-        const localCtests = (await getKV('chapterTests', [])) || [];
-        const pendingCtests = localCtests.filter((x) => x.syncStatus !== 'synced' && !seenIds.has(x.id));
-        if (ctests.length > 0 || pendingCtests.length > 0) {
-          await setKV('chapterTests', [...ctests, ...pendingCtests]);
-        }
-        const localDaily = (await getKV('dailyChapterExams', [])) || [];
-        const pendingDaily = localDaily.filter((x) => x.syncStatus !== 'synced' && !seenIds.has(x.id));
-        if (dailyMcqs.length > 0 || pendingDaily.length > 0) {
-          await setKV('dailyChapterExams', [...dailyMcqs, ...pendingDaily]);
-        }
+        if (mocks.length > 0) await idbPutMany('mockExams', mocks);
+        if (ctestsMap.size > 0) await setKV('chapterTests', Array.from(ctestsMap.values()));
+        if (dailyMap.size > 0) await setKV('dailyChapterExams', Array.from(dailyMap.values()));
       }
       if (Array.isArray(data.aiNotes)) {
-        await idbClear('aiNotes');
-        for (const note of data.aiNotes) {
-          if (note && note.chapterId) {
-            await idbPut('aiNotes', { ...note, downloadedOffline: true });
-          }
-        }
+        const validNotes = data.aiNotes
+          .filter((note) => note && note.chapterId)
+          .map((note) => ({ ...note, downloadedOffline: true }));
+        await idbPutMany('aiNotes', validNotes, { clearFirst: true });
       }
       if (Array.isArray(data.vocabulary)) {
         const localWords = await idbGetAll('vocabulary');
         const localDictWords = (localWords || []).filter((w) => w && String(w.wordId || '').startsWith('dict_'));
         const serverWordIds = new Set(data.vocabulary.map((w) => w && w.wordId).filter(Boolean));
-        await idbClear('vocabulary');
-        for (const lw of localDictWords) {
-          if (!serverWordIds.has(lw.wordId)) await idbPut('vocabulary', lw);
-        }
-        for (const word of data.vocabulary) {
-          if (word && word.wordId) await idbPut('vocabulary', word);
-        }
+        const mergedVocab = [
+          ...localDictWords.filter((lw) => !serverWordIds.has(lw.wordId)),
+          ...data.vocabulary.filter((w) => w && w.wordId)
+        ];
+        await idbPutMany('vocabulary', mergedVocab, { clearFirst: true });
       }
       if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
       if (Array.isArray(data.parentAssignedTests)) await setKV('parentAssignedTests', data.parentAssignedTests);
@@ -847,6 +929,7 @@
       synced: false
     };
     await idbPut('syncQueue', entry);
+    scheduleInstantSync(450);
     return entry;
   }
 
@@ -862,20 +945,39 @@
       const res = await global.ARApi.syncEvents(pending);
       const doneSet = new Set([...(res.syncedIds || []), ...(res.skippedDuplicateIds || [])]);
       let count = 0;
+      const syncedQueueItems = [];
+      const syncedAttemptIds = new Set();
       for (const item of pending) {
         if (doneSet.has(item.id)) {
           item.synced = true;
           item.syncedAt = Date.now();
-          await idbPut('syncQueue', item);
+          syncedQueueItems.push(item);
           count++;
-
           if (item.type === 'exam_attempt' && item.payload && item.payload.attemptId) {
-            const mock = await idbGet('mockExams', item.payload.attemptId);
-            if (mock) {
-              mock.syncStatus = 'synced';
-              await idbPut('mockExams', mock);
-            }
+            syncedAttemptIds.add(item.payload.attemptId);
           }
+        }
+      }
+      if (syncedQueueItems.length > 0) await idbPutMany('syncQueue', syncedQueueItems);
+      if (syncedAttemptIds.size > 0) {
+        for (const aid of syncedAttemptIds) {
+          const mock = await idbGet('mockExams', aid);
+          if (mock) {
+            mock.syncStatus = 'synced';
+            await idbPut('mockExams', mock);
+          }
+        }
+        for (const kvKey of ['chapterTests', 'dailyChapterExams']) {
+          const list = (await getKV(kvKey, [])) || [];
+          let changed = false;
+          const nextList = list.map((x) => {
+            if (x && syncedAttemptIds.has(x.id) && x.syncStatus !== 'synced') {
+              changed = true;
+              return { ...x, syncStatus: 'synced' };
+            }
+            return x;
+          });
+          if (changed) await setKV(kvKey, nextList);
         }
       }
       await setKV('lastSyncedAt', Date.now());
@@ -883,6 +985,21 @@
     } catch (_err) {
       return 0;
     }
+  }
+
+  async function flushAllPending() {
+    if (instantSyncTimer) {
+      global.clearTimeout(instantSyncTimer);
+      instantSyncTimer = null;
+    }
+    if (pendingRemoteSaves.size > 0) {
+      await Promise.allSettled(Array.from(pendingRemoteSaves));
+    }
+    const count = await flushSyncQueue();
+    if (pendingRemoteSaves.size > 0) {
+      await Promise.allSettled(Array.from(pendingRemoteSaves));
+    }
+    return count;
   }
 
   async function getSyncStatus() {
@@ -893,7 +1010,26 @@
   }
 
   async function getAllChapterStates() {
-    return (await getKV('chapterStates', {})) || {};
+    const idbStates = (await getKV('chapterStates', {})) || {};
+    try {
+      const rawLs = global.localStorage?.getItem(CH_STATE_LS_BACKUP_KEY);
+      if (rawLs) {
+        const lsStates = JSON.parse(rawLs);
+        if (lsStates && typeof lsStates === 'object') {
+          let changed = false;
+          const merged = { ...idbStates };
+          for (const [cid, lsVal] of Object.entries(lsStates)) {
+            const cur = merged[cid];
+            if (!cur || Number(lsVal?.updatedAt || 0) > Number(cur.updatedAt || 0)) {
+              merged[cid] = cur ? { ...cur, ...lsVal } : lsVal;
+              changed = true;
+            }
+          }
+          if (changed) return merged;
+        }
+      }
+    } catch (_e) {}
+    return idbStates;
   }
 
   async function getChapterState(chapterId) {
@@ -905,12 +1041,14 @@
       revisionDone: false,
       vocabDone: false,
       ncertDone: false,
+      videoDone: false,
       notesRead: false,
       conceptsReviewed: false,
       revisionMarked: false,
       notesTimeSec: 0,
       vocabTimeSec: 0,
       ncertTimeSec: 0,
+      videoTimeSec: 0,
       customNotes: '',
       lastVisitedAt: null
     };
@@ -925,12 +1063,14 @@
       revisionDone: false,
       vocabDone: false,
       ncertDone: false,
+      videoDone: false,
       notesRead: false,
       conceptsReviewed: false,
       revisionMarked: false,
       notesTimeSec: 0,
       vocabTimeSec: 0,
       ncertTimeSec: 0,
+      videoTimeSec: 0,
       customNotes: '',
       lastVisitedAt: null
     };
@@ -939,13 +1079,16 @@
     if (typeof partial.revisionDone === 'boolean') next.revisionMarked = partial.revisionDone;
     all[chapterId] = next;
     await setKV('chapterStates', all);
+    try { global.localStorage?.setItem(CH_STATE_LS_BACKUP_KEY, JSON.stringify(all)); } catch (_e) {}
 
     if (navigator.onLine && global.ARApi?.getCsrfToken() && global.ARAuth?.isStudent()) {
-      global.ARApi.saveChapterState({ chapterId, ...partial }).catch(async () => {
-        await enqueueSync('chapter_state', { chapterId, ...partial });
-      });
+      trackRemoteSave(
+        global.ARApi.saveChapterState({ chapterId, ...partial, lastVisitedAt: next.lastVisitedAt }).catch(async () => {
+          await enqueueSync('chapter_state', { chapterId, ...partial, updatedAt: next.updatedAt });
+        })
+      );
     } else {
-      await enqueueSync('chapter_state', { chapterId, ...partial });
+      await enqueueSync('chapter_state', { chapterId, ...partial, updatedAt: next.updatedAt });
     }
     return next;
   }
@@ -1082,9 +1225,8 @@
   }
 
   async function saveVocabularyList(words) {
-    for (const w of words) {
-      if (w && w.wordId) await idbPut('vocabulary', w);
-    }
+    const valid = (Array.isArray(words) ? words : []).filter((w) => w && w.wordId);
+    if (valid.length > 0) await idbPutMany('vocabulary', valid);
     return words;
   }
 
@@ -1248,7 +1390,7 @@
       all[scope] = next;
       await setKV('geminiLocks', all);
       if (!skipRemote && navigator.onLine && global.ARApi?.getCsrfToken() && global.ARAuth?.isStudent()) {
-        global.ARApi.saveGeminiLock({
+        trackRemoteSave(global.ARApi.saveGeminiLock({
           examType,
           chapterId,
           attemptId,
@@ -1258,7 +1400,7 @@
           totalQuestions: total,
           usedGemini,
           isSubmission
-        }).catch(() => {});
+        }).catch(() => {}));
       }
     }
     return next;
@@ -1314,13 +1456,13 @@
     await saveSubjects(backup.subjects);
     await saveQuestions(backup.questions);
     for (const store of ['attempts', 'mockExams', 'mistakes', 'studyLog', 'aiNotes', 'vocabulary']) {
-      await idbClear(store);
-      if (Array.isArray(backup[store])) {
-        for (const item of backup[store]) await idbPut(store, item);
-      }
+      await idbPutMany(store, Array.isArray(backup[store]) ? backup[store] : [], { clearFirst: true });
     }
     if (backup.dailyChallenges) await setKV('dailyChallenges', backup.dailyChallenges);
-    if (backup.chapterStates) await setKV('chapterStates', backup.chapterStates);
+    if (backup.chapterStates) {
+      await setKV('chapterStates', backup.chapterStates);
+      try { global.localStorage?.setItem(CH_STATE_LS_BACKUP_KEY, JSON.stringify(backup.chapterStates)); } catch (_e) {}
+    }
     if (Array.isArray(backup.chapterTests)) await setKV('chapterTests', backup.chapterTests);
     if (Array.isArray(backup.dailyChapterExams)) await setKV('dailyChapterExams', backup.dailyChapterExams);
     return true;
@@ -1334,6 +1476,7 @@
     await idbClear('studyLog');
     await setKV('dailyChallenges', {});
     await setKV('chapterStates', {});
+    try { global.localStorage?.removeItem(CH_STATE_LS_BACKUP_KEY); } catch (_e) {}
     await setKV('chapterTests', []);
     await setKV('dailyChapterExams', []);
     return true;
@@ -1401,6 +1544,7 @@
     updateGeminiLock,
     getAchievements,
     flushSyncQueue,
+    flushAllPending,
     getSyncStatus,
     exportFullBackup,
     importFullBackup,
