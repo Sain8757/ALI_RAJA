@@ -114,6 +114,9 @@
     dlg.classList.remove('is-reader-wide', 'is-reader-fullscreen');
     if (typeof dlg.close === 'function' && dlg.open) dlg.close();
     else dlg.removeAttribute('open');
+    if (pendingStudentLiveRefresh) {
+      global.setTimeout(() => checkStudentLiveSync(true), 80);
+    }
   }
 
   function openCustomDialog(title, bodyHtml, buttons = [], options = {}) {
@@ -275,9 +278,11 @@
 
   async function navigate(route, params = {}, options = {}) {
     currentRouteState = { route, params: params || {} };
-    closeDialog();
-    if (global.ARSpeech) global.ARSpeech.stop();
-    global.ARExamination.stopExamTimer();
+    if (!options.isLiveSyncRefresh) {
+      closeDialog();
+      if (global.ARSpeech) global.ARSpeech.stop();
+      global.ARExamination.stopExamTimer();
+    }
     if (route === 'learn' && !options.fromHistory && !Object.prototype.hasOwnProperty.call(params, 'subjectFilter')) {
       params = { ...params, subjectFilter: 'all' };
     }
@@ -298,11 +303,16 @@
       return;
     }
 
-    if (!options.fromHistory) writeRouteHistory(route, params, Boolean(options.replaceHistory));
+    if (!options.fromHistory && !options.isLiveSyncRefresh) writeRouteHistory(route, params, Boolean(options.replaceHistory));
 
     updateShellForRole('student');
     updateNavHighlight(route);
     global.ARSchedule?.recordStudyActivity?.(route, params);
+    if (!options.isLiveSyncRefresh && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
+      global.ARApi.sendStudyHeartbeat?.(params?.chapterId || null, route).catch(() => {});
+    }
+
+    const savedScrollY = options.isLiveSyncRefresh ? (global.scrollY || 0) : 0;
 
     try {
       if (route === 'dashboard') {
@@ -310,7 +320,7 @@
       } else if (route === 'learn') {
         await global.ARPractice.renderSubjectsAndChapters(main, { ...params, mode: 'learn' });
       } else if (route === 'chapter') {
-        if (!global.ARPractice.trySwitchChapterTab || !global.ARPractice.trySwitchChapterTab(main, params.chapterId, params.tab || 'video')) {
+        if (options.isLiveSyncRefresh || !global.ARPractice.trySwitchChapterTab || !global.ARPractice.trySwitchChapterTab(main, params.chapterId, params.tab || 'video')) {
           await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'video');
         }
       } else if (route === 'practice') {
@@ -355,7 +365,14 @@
     }
 
     global.ARDictionary?.syncFloatingContext?.(route, params);
-    global.scrollTo({ top: 0, behavior: 'instant' });
+    if (options.isLiveSyncRefresh) {
+      global.scrollTo({ top: savedScrollY, behavior: 'instant' });
+    } else {
+      global.scrollTo({ top: 0, behavior: 'instant' });
+      if (pendingStudentLiveRefresh && route !== 'exam') {
+        pendingStudentLiveRefresh = false;
+      }
+    }
   }
 
   function updateShellForRole(role) {
@@ -500,12 +517,111 @@
   let telemetryLastInteractMs = Date.now();
   let telemetryLocalBuf = { activeSec: 0, idleSec: 0 };
   let telemetryServerBuf = { activeSec: 0, idleSec: 0 };
+  let studentLiveSyncTimerId = null;
+  let studentLiveSyncBound = false;
+  let studentLiveSyncRunning = false;
+  let lastLiveSyncCheckMs = 0;
+  let knownParentUpdatedAt = 0;
+  let pendingStudentLiveRefresh = false;
+
+  function canSafelyAutoRefreshStudentView() {
+    if (!global.ARAuth?.isStudent?.()) return false;
+    const route = currentRouteState.route;
+    if (route === 'exam') return false;
+    const dlg = document.getElementById('app-dialog');
+    const dialogOpen = Boolean(dlg && (dlg.open || dlg.hasAttribute('open')));
+    if (dialogOpen) return false;
+    const activeEl = document.activeElement;
+    if (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) return false;
+    if (route === 'practice' && !document.getElementById('prac-hub-root') && document.querySelector('#main-content .option-btn')) {
+      // Mid-question practice session — avoid interrupting active MCQ solve
+      return false;
+    }
+    return true;
+  }
+
+  async function applyIncomingParentUpdate(remoteParentTs, actionLabel = '') {
+    if (!remoteParentTs || remoteParentTs <= knownParentUpdatedAt) return false;
+    knownParentUpdatedAt = remoteParentTs;
+    const synced = await global.ARStorage.hydrateFromServer();
+    if (!synced) return false;
+    if (actionLabel === 'send_custom_push' || !actionLabel) {
+      global.ARSchedule?.checkParentAlert?.(true);
+    }
+    if (canSafelyAutoRefreshStudentView()) {
+      pendingStudentLiveRefresh = false;
+      await navigate(currentRouteState.route || 'dashboard', currentRouteState.params || {}, { isLiveSyncRefresh: true });
+      showToast('Parent ne naya task / update bheja — live synced ✓', 'info');
+    } else {
+      pendingStudentLiveRefresh = true;
+      showToast('Parent update synced (current kaam ke baad dikhega) ✓', 'info');
+    }
+    return true;
+  }
+
+  async function checkStudentLiveSync(force = false) {
+    if (studentLiveSyncRunning) return;
+    if (!global.ARAuth?.isStudent?.() || !navigator.onLine || !global.ARApi?.getCsrfToken?.()) return;
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (!force && (now - lastLiveSyncCheckMs) < 3500) return;
+    lastLiveSyncCheckMs = now;
+    studentLiveSyncRunning = true;
+    try {
+      const pulse = await global.ARApi.fetchSyncPulse();
+      const remoteParentTs = Number(pulse?.parentUpdatedAt || 0);
+      if (knownParentUpdatedAt === 0 && remoteParentTs > 0) {
+        const storedPulse = await global.ARStorage.getKV('syncPulse', {});
+        const baseline = Number(storedPulse?.parentUpdatedAt || 0);
+        if (baseline > 0 && remoteParentTs > baseline) {
+          await applyIncomingParentUpdate(remoteParentTs, pulse?.lastParentAction || '');
+        } else {
+          knownParentUpdatedAt = remoteParentTs;
+        }
+      } else if (remoteParentTs > knownParentUpdatedAt) {
+        await applyIncomingParentUpdate(remoteParentTs, pulse?.lastParentAction || '');
+      } else if (pendingStudentLiveRefresh && canSafelyAutoRefreshStudentView()) {
+        pendingStudentLiveRefresh = false;
+        await navigate(currentRouteState.route || 'dashboard', currentRouteState.params || {}, { isLiveSyncRefresh: true });
+      }
+    } catch (_err) {
+    } finally {
+      studentLiveSyncRunning = false;
+    }
+  }
+
+  function startStudentLiveSync() {
+    if (studentLiveSyncTimerId) return;
+    global.ARStorage?.getKV?.('syncPulse', {}).then((sp) => {
+      if (sp && sp.parentUpdatedAt && knownParentUpdatedAt === 0) {
+        knownParentUpdatedAt = Number(sp.parentUpdatedAt || 0);
+      }
+    }).catch(() => {});
+    if (!studentLiveSyncBound) {
+      studentLiveSyncBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkStudentLiveSync(true);
+      });
+      global.addEventListener('focus', () => checkStudentLiveSync(true));
+    }
+    studentLiveSyncTimerId = global.setInterval(() => {
+      checkStudentLiveSync(false);
+    }, 10000);
+  }
+
+  function stopStudentLiveSync() {
+    if (studentLiveSyncTimerId) {
+      global.clearInterval(studentLiveSyncTimerId);
+      studentLiveSyncTimerId = null;
+    }
+  }
 
   function stopAppTelemetry() {
     if (telemetryTimerId) {
       global.clearInterval(telemetryTimerId);
       telemetryTimerId = null;
     }
+    stopStudentLiveSync();
   }
 
   function flushAppTelemetry(syncRemote = false) {
@@ -529,6 +645,13 @@
           idleSecDelta: srvI,
           route: hState.route || 'dashboard',
           chapterId: hState.params?.chapterId || null
+        }).then((res) => {
+          const remoteParentTs = Number(res?.parentUpdatedAt || 0);
+          if (remoteParentTs > knownParentUpdatedAt && knownParentUpdatedAt > 0) {
+            applyIncomingParentUpdate(remoteParentTs, res?.lastParentAction || '');
+          } else if (knownParentUpdatedAt === 0 && remoteParentTs > 0) {
+            knownParentUpdatedAt = remoteParentTs;
+          }
         }).catch(() => {
           telemetryServerBuf.activeSec += srvA;
           telemetryServerBuf.idleSec += srvI;
@@ -562,11 +685,11 @@
         telemetryLocalBuf.idleSec += 1;
         telemetryServerBuf.idleSec += 1;
       }
-      if ((telemetryLocalBuf.activeSec + telemetryLocalBuf.idleSec) >= 15) {
-        const shouldSync = (telemetryServerBuf.activeSec + telemetryServerBuf.idleSec) >= 30;
-        flushAppTelemetry(shouldSync);
+      if ((telemetryLocalBuf.activeSec + telemetryLocalBuf.idleSec) >= 12) {
+        flushAppTelemetry(true);
       }
     }, 1000);
+    startStudentLiveSync();
   }
 
   async function restartApp(defaultUsername = 'ali.raja') {

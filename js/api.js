@@ -78,6 +78,7 @@
     login: (username, password) => request('/api/auth?action=login', { method: 'POST', body: { username, password } }),
     logout: () => request('/api/auth?action=logout', { method: 'POST', body: {} }),
     fetchBootstrapData: () => request('/api/data?resource=bootstrap'),
+    fetchSyncPulse: () => request('/api/data?resource=syncPulse'),
     fetchChapterDetail: (chapterId) => request(`/api/data?resource=chapter&chapterId=${encodeURIComponent(chapterId)}`),
     fetchParentChapterQuestions: (chapterId) => request(`/api/data?resource=parentQuestions&chapterId=${encodeURIComponent(chapterId)}`),
     fetchChapterPdfChunk: (chapterId, chunkIndex) => request(`/api/data?resource=chapterPdfChunk&chapterId=${encodeURIComponent(chapterId)}&chunkIndex=${encodeURIComponent(chunkIndex)}`),
@@ -105,7 +106,7 @@
     acknowledgeWakeup: () => request('/api/push?action=wakeupAck', { method: 'POST', body: {} }),
     fetchLatestParentAlert: () => request('/api/push?action=latestAlert'),
     acknowledgeParentAlert: (alertId) => request('/api/push?action=ackParentAlert', { method: 'POST', body: { alertId } }),
-    sendStudyHeartbeat: (chapterId = null) => request('/api/push?action=heartbeat', { method: 'POST', body: { chapterId } }),
+    sendStudyHeartbeat: (chapterId = null, route = null) => request('/api/push?action=heartbeat', { method: 'POST', body: { chapterId, ...(route ? { route } : {}) } }),
     triggerPushTick: () => request('/api/push?action=tick', { method: 'POST', body: {} })
   };
 })(window);

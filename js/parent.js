@@ -53,21 +53,22 @@
       return '<p class="small-note" style="margin:0;">No extra parent Gemini keys added yet. Add backup keys above so AI never stops on quota limits.</p>';
     }
     return `
-      <div class="stack" style="gap:8px;">
+      <div class="par-item-grid par-keys-grid">
         ${geminiKeys.map((k) => {
           const badgeCls = k.status === 'rate_limited' ? 'badge-danger' : (k.status === 'warning' ? 'badge-warning' : 'badge-success');
           const badgeLabel = k.status === 'rate_limited' ? 'Limit Reached' : (k.status === 'warning' ? 'Warning' : 'Active');
+          const stateCls = k.status === 'rate_limited' ? 'is-key-dead' : (k.status === 'warning' ? 'is-key-warn' : 'is-key-ok');
           return `
-            <div class="par-item-card">
-              <div class="par-item-head">
-                <div>
-                  <strong>${esc(k.label)}</strong>
+            <div class="par-item-card par-key-card ${stateCls}">
+              <div class="par-item-head" style="align-items:center;">
+                <div style="min-width:0;">
+                  <strong style="color:var(--navy-900);">${esc(k.label)}</strong>
                   <div class="small-note"><code>${esc(k.maskedKey)}</code></div>
                 </div>
                 <span class="badge ${badgeCls}">${badgeLabel}</span>
               </div>
-              ${k.lastError ? `<div class="small-note" style="color:var(--danger-text);">${esc(k.lastError)}</div>` : ''}
-              <div class="row-wrap" style="justify-content:flex-end;">
+              ${k.lastError ? `<div class="small-note par-key-err">${esc(k.lastError)}</div>` : ''}
+              <div class="row-wrap" style="justify-content:flex-end;margin-top:auto;">
                 <button type="button" class="btn btn-danger btn-sm" data-rem-gkey="${esc(k.id)}">Remove</button>
               </div>
             </div>
@@ -286,8 +287,110 @@
     });
   }
 
-  async function renderParentDashboard(container) {
+  let parentLiveTimerId = null;
+  let parentLiveBound = false;
+  let parentLiveInFlight = false;
+  let lastParentPulseCheckMs = 0;
+  let knownStudentPulseAt = 0;
+  let knownParentPulseAt = 0;
+  let pendingParentLiveRefresh = false;
+  let activeParentContainer = null;
+
+  function canSafelyAutoRefreshParent(container) {
+    if (!global.ARAuth?.isParent?.() || !container || !container.isConnected) return false;
+    const dlg = document.getElementById('app-dialog');
+    if (dlg && (dlg.open || dlg.hasAttribute('open'))) return false;
+    const activeEl = document.activeElement;
+    if (activeEl && container.contains(activeEl) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) {
+      return false;
+    }
+    const dirtyTextarea = [...container.querySelectorAll('textarea')].some((ta) => ta.value && ta.value.trim().length > 0);
+    if (dirtyTextarea) return false;
+    const dirtyFile = [...container.querySelectorAll('input[type="file"]')].some((inp) => inp.files && inp.files.length > 0);
+    if (dirtyFile) return false;
+    return true;
+  }
+
+  function updateParentSyncPill(statusText, isPending = false) {
+    const pill = document.getElementById('par-live-sync-pill');
+    if (!pill) return;
+    pill.classList.toggle('is-pending', Boolean(isPending));
+    const txtEl = pill.querySelector('.par-live-txt');
+    if (txtEl) txtEl.textContent = statusText;
+  }
+
+  async function checkParentLiveSync(force = false) {
+    if (parentLiveInFlight) return;
+    if (!global.ARAuth?.isParent?.() || !navigator.onLine || !global.ARApi?.getCsrfToken?.()) return;
+    if (document.visibilityState !== 'visible') return;
+    if (!activeParentContainer || !activeParentContainer.isConnected) return;
+    const now = Date.now();
+    if (!force && (now - lastParentPulseCheckMs) < 3000) return;
+    lastParentPulseCheckMs = now;
+    parentLiveInFlight = true;
+    try {
+      const pulse = await global.ARApi.fetchSyncPulse();
+      const sAt = Number(pulse?.studentUpdatedAt || 0);
+      const pAt = Number(pulse?.parentUpdatedAt || 0);
+      const hasNewStudent = knownStudentPulseAt > 0 && sAt > knownStudentPulseAt;
+      const hasNewParent = knownParentPulseAt > 0 && pAt > knownParentPulseAt;
+      if (knownStudentPulseAt === 0 && sAt > 0) knownStudentPulseAt = sAt;
+      if (knownParentPulseAt === 0 && pAt > 0) knownParentPulseAt = pAt;
+
+      if (hasNewStudent || hasNewParent || pendingParentLiveRefresh) {
+        knownStudentPulseAt = Math.max(knownStudentPulseAt, sAt);
+        knownParentPulseAt = Math.max(knownParentPulseAt, pAt);
+        if (canSafelyAutoRefreshParent(activeParentContainer)) {
+          pendingParentLiveRefresh = false;
+          const preserveScrollY = global.scrollY || 0;
+          const openAccIndices = [...activeParentContainer.querySelectorAll('details.par-acc')].map((el) => el.hasAttribute('open'));
+          await global.ARStorage.hydrateFromServer();
+          await renderParentDashboard(activeParentContainer, { preserveScrollY, openAccIndices });
+          updateParentSyncPill(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, false);
+        } else {
+          pendingParentLiveRefresh = true;
+          updateParentSyncPill('New Activity • Tap', true);
+        }
+      } else {
+        updateParentSyncPill('LIVE SYNC', false);
+      }
+    } catch (_err) {
+    } finally {
+      parentLiveInFlight = false;
+    }
+  }
+
+  function startParentLiveSync(container) {
+    activeParentContainer = container;
+    global.ARStorage?.getKV?.('syncPulse', {}).then((sp) => {
+      if (sp?.studentUpdatedAt && knownStudentPulseAt === 0) knownStudentPulseAt = Number(sp.studentUpdatedAt);
+      if (sp?.parentUpdatedAt && knownParentPulseAt === 0) knownParentPulseAt = Number(sp.parentUpdatedAt);
+    }).catch(() => {});
+    if (!parentLiveBound) {
+      parentLiveBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkParentLiveSync(true);
+      });
+      global.addEventListener('focus', () => checkParentLiveSync(true));
+    }
+    if (!parentLiveTimerId) {
+      parentLiveTimerId = global.setInterval(() => {
+        if (!global.ARAuth?.isParent?.()) {
+          global.clearInterval(parentLiveTimerId);
+          parentLiveTimerId = null;
+          return;
+        }
+        checkParentLiveSync(false);
+      }, 8000);
+    }
+  }
+
+  async function renderParentDashboard(container, renderOptions = {}) {
     if (!global.ARAuth.isParent()) {
+      if (parentLiveTimerId) {
+        global.clearInterval(parentLiveTimerId);
+        parentLiveTimerId = null;
+      }
       global.ARAuth.renderAuthGate(container, {
         defaultUsername: 'parent',
         onAuthenticated: () => global.ARApp.restartApp()
@@ -566,11 +669,15 @@
           <div class="par-hero-left">
             <div class="par-avatar">${esc(initials)}</div>
             <div style="min-width:0;">
-              <div class="row-wrap" style="gap:6px;margin-bottom:2px;">
+              <div class="row-wrap" style="gap:6px;margin-bottom:3px;align-items:center;">
                 <span class="badge badge-sky" style="font-size:0.68rem;">PARENT PORTAL</span>
+                <button type="button" class="par-live-pill" id="par-live-sync-pill" title="Auto-syncing live activity every 8s (Tap to sync now)">
+                  <span class="par-live-dot" aria-hidden="true"></span>
+                  <span class="par-live-txt">LIVE SYNC</span>
+                </button>
                 ${activeLocks.length > 0 ? `<span class="badge badge-warning" style="font-size:0.68rem;">${activeLocks.length} Lock</span>` : ''}
               </div>
-              <h1 class="par-hero-title">${esc(settings.studentName)} &bull; Progress</h1>
+              <h1 class="par-hero-title">${esc(settings.studentName)} &bull; Command Center</h1>
               <p class="par-hero-sub">
                 Last login: ${serverMeta.student?.lastLoginAt ? new Date(serverMeta.student.lastLoginAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
               </p>
@@ -578,7 +685,7 @@
           </div>
           <div class="par-hero-actions par-no-print">
             <button type="button" class="par-icon-pill" id="par-print-report" title="Print / PDF">${ico('printer', 16)} <span class="par-pill-txt">Print</span></button>
-            <button type="button" class="par-icon-pill" id="par-refresh-btn" title="Sync latest data">${ico('refresh', 16)} <span class="par-pill-txt">Refresh</span></button>
+            <button type="button" class="par-icon-pill" id="par-refresh-btn" title="Sync latest data">${ico('refresh', 16)} <span class="par-pill-txt">Sync Now</span></button>
             <button type="button" class="par-icon-pill is-danger" id="par-logout-btn" title="Sign Out">${ico('logout', 16)} <span class="par-pill-txt">Sign Out</span></button>
           </div>
         </section>
@@ -596,36 +703,40 @@
         ` : ''}
 
         <div class="par-kpi-grid">
-          <div class="par-kpi-card">
+          <div class="par-kpi-card is-kpi-syllabus">
             <div class="par-kpi-top">
               <span class="par-kpi-label">Syllabus</span>
               <span class="par-kpi-ico is-sky">${ico('syllabus', 18)}</span>
             </div>
             <div class="par-kpi-val">${summary.chaptersCompleted}/${summary.totalChapters}</div>
+            <div class="par-kpi-bar"><span style="width:${Math.min(100, Math.max(0, summary.overallPrepPct || 0))}%;"></span></div>
             <div class="par-kpi-hint">${summary.overallPrepPct}% completed</div>
           </div>
-          <div class="par-kpi-card">
+          <div class="par-kpi-card is-kpi-time">
             <div class="par-kpi-top">
               <span class="par-kpi-label">Today App Time</span>
               <span class="par-kpi-ico is-green">${ico('clock', 18)}</span>
             </div>
             <div class="par-kpi-val">${fmtCompactDur(Math.max(Number(todayTelemetry.seconds || 0), todayActiveSec))}</div>
+            <div class="par-kpi-bar is-green"><span style="width:${Math.min(100, Math.round((todayActiveSec / Math.max(1, (effectiveSettings.dailyMinutesGoal || 45) * 60)) * 100))}%;"></span></div>
             <div class="par-kpi-hint">Active: ${fmtCompactDur(todayActiveSec)} • Idle: ${fmtCompactDur(todayIdleSec)}</div>
           </div>
-          <div class="par-kpi-card">
+          <div class="par-kpi-card is-kpi-questions">
             <div class="par-kpi-top">
               <span class="par-kpi-label">Questions</span>
               <span class="par-kpi-ico is-indigo">${ico('check', 18)}</span>
             </div>
             <div class="par-kpi-val">${summary.totalQuestionsPracticed}</div>
+            <div class="par-kpi-bar is-indigo"><span style="width:${Math.min(100, Math.max(0, summary.averageAccuracy || 0))}%;"></span></div>
             <div class="par-kpi-hint">${summary.averageAccuracy}% acc • 7d: ${weeklyQuestions}</div>
           </div>
-          <div class="par-kpi-card">
+          <div class="par-kpi-card is-kpi-tests">
             <div class="par-kpi-top">
               <span class="par-kpi-label">Tests &amp; Mistakes</span>
               <span class="par-kpi-ico is-amber">${ico('tests', 18)}</span>
             </div>
             <div class="par-kpi-val">${allExams.length} Tests</div>
+            <div class="par-kpi-bar is-amber"><span style="width:${pendingMistakeCount > 0 ? Math.min(100, Math.max(12, pendingMistakeCount * 5)) : 100}%;"></span></div>
             <div class="par-kpi-hint">${pendingMistakeCount} mistakes • ${activeLocks.length} locked</div>
           </div>
         </div>
@@ -679,19 +790,27 @@
     `;
 
     container.querySelector('#par-print-report')?.addEventListener('click', () => global.print());
-    container.querySelector('#par-refresh-btn')?.addEventListener('click', async () => {
+    const triggerManualSync = async () => {
+      pendingParentLiveRefresh = false;
+      updateParentSyncPill('Syncing...', false);
       await global.ARStorage.hydrateFromServer();
-      renderParentDashboard(container);
-    });
+      await renderParentDashboard(container);
+    };
+    container.querySelector('#par-refresh-btn')?.addEventListener('click', triggerManualSync);
+    container.querySelector('#par-live-sync-pill')?.addEventListener('click', triggerManualSync);
     container.querySelector('#par-hard-refresh-btn')?.addEventListener('click', () => {
       global.ARApp.hardRefreshApp?.();
     });
     container.querySelector('#par-logout-btn')?.addEventListener('click', async () => {
+      if (parentLiveTimerId) {
+        global.clearInterval(parentLiveTimerId);
+        parentLiveTimerId = null;
+      }
       await global.ARAuth.logout();
       global.ARApp.restartApp();
     });
 
-    function switchParentTab(nextTab) {
+    function switchParentTab(nextTab, opts = {}) {
       activeTab = validTabs.has(nextTab) ? nextTab : 'overview';
       global._parentActiveTab = activeTab;
       container.querySelectorAll('[data-par-tab]').forEach((btn) => {
@@ -704,7 +823,22 @@
       else if (activeTab === 'media') renderMediaTab(panel, ctx);
       else if (activeTab === 'pyq') renderPyqTab(panel, ctx);
       else renderSettingsTab(panel, ctx);
-      global.scrollTo({ top: 0, behavior: 'smooth' });
+      if (opts.preserveScrollY !== undefined) {
+        if (Array.isArray(opts.openAccIndices)) {
+          const accs = [...container.querySelectorAll('details.par-acc')];
+          accs.forEach((el, idx) => {
+            if (typeof opts.openAccIndices[idx] === 'boolean') {
+              el.toggleAttribute('open', opts.openAccIndices[idx]);
+            }
+          });
+        }
+        global.scrollTo({ top: opts.preserveScrollY, behavior: 'instant' });
+      } else {
+        global.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      if (!opts.skipSync && (pendingParentLiveRefresh || activeTab === 'overview' || activeTab === 'history')) {
+        checkParentLiveSync(false);
+      }
     }
 
     container.querySelectorAll('[data-par-tab]').forEach((btn) => {
@@ -754,10 +888,10 @@
 
       panel.innerHTML = `
         <div class="stack" style="gap:14px;">
-          <div class="card card-sky" style="border-radius:18px;">
+          <div class="card par-mod-card is-mod-live" style="border-radius:18px;">
             <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
               <div>
-                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:7px;">${ico('clock', 17)} Live App Presence &amp; Focus</h2>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('clock', 16)}</span> Live App Presence &amp; Focus</h2>
                 <p class="small-note" style="margin:2px 0 0;">Ali app par kitna time actively padha vs idle raha, aur Focus Sessions</p>
               </div>
               <div class="row-wrap" style="gap:6px;align-items:center;">
@@ -811,7 +945,7 @@
           </div>
 
           ${pendingDoubts.length > 0 ? `
-            <div class="card" style="border-radius:18px;border-left:4px solid #ef4444;background:var(--danger-bg);">
+            <div class="card par-mod-card is-mod-alert" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
                 <div>
                   <span class="badge badge-danger">${pendingDoubts.length} Doubt(s) Sent by Ali</span>
@@ -840,10 +974,10 @@
             </div>
           ` : ''}
 
-          <div class="card card-sky" style="border-radius:18px;">
+          <div class="card par-mod-card is-mod-report" style="border-radius:18px;">
             <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
               <div>
-                <h2 class="section-heading" style="margin:0;">Daily Study &amp; Q&amp;A Report</h2>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('tests', 16)}</span> Daily Study &amp; Q&amp;A Report</h2>
                 <p class="small-note" style="margin:3px 0 0;">Chapter, right/wrong, question text &amp; per-question time</p>
               </div>
               <div class="row-wrap" style="gap:8px;align-items:center;">
@@ -963,7 +1097,7 @@
           </div>
 
           ${jmiReadiness ? `
-            <details class="card par-acc" style="border-radius:18px;">
+            <details class="card par-acc par-mod-card is-mod-mission" style="border-radius:18px;">
               <summary>
                 <span>🎯 JMI Entrance 2027 Readiness (${jmiReadiness.daysLeft}d left)</span>
                 <span class="badge ${jmiReadiness.totalProjected >= 75 ? 'badge-success' : 'badge-navy'}">Score: ${jmiReadiness.totalProjected}/100</span>
@@ -982,7 +1116,7 @@
           ` : ''}
 
           ${dailyMission ? `
-            <details class="card card-sky par-acc" open style="border-radius:18px;">
+            <details class="card par-acc par-mod-card is-mod-daily" open style="border-radius:18px;">
               <summary>
                 <span>Today&rsquo;s 4-Chapter Mission (Maths, Science, SST, English)</span>
                 <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Done</span>
@@ -1419,8 +1553,8 @@
           </div>
 
           ${testsSubView === 'assign' ? `
-            <div class="card card-sky" style="border-radius:18px;">
-              <h2 class="section-heading">Assign Special Test to Ali</h2>
+            <div class="card par-mod-card is-mod-assign" style="border-radius:18px;">
+              <h2 class="section-heading" style="display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-assign">${ico('plus', 16)}</span> Assign Special Test to Ali</h2>
               <p class="small-note" style="margin-top:0;">Weak ya selected chapters se custom test banakar seedhe Ali ke Home Dashboard par bhejein.</p>
               <form id="par-assign-test-form" class="form-grid" style="margin-bottom:14px;">
                 <div class="form-field">
@@ -1496,8 +1630,8 @@
               ` : ''}
             </div>
           ` : testsSubView === 'locks' ? `
-            <div class="card" style="border-radius:18px;border-left:4px solid var(--warning-text);">
-              <h2 class="section-heading">Active 100%-Mastery Locks (${activeLocks.length})</h2>
+            <div class="card par-mod-card is-mod-locks" style="border-radius:18px;">
+              <h2 class="section-heading" style="display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-locks">${ico('lock', 16)}</span> Active 100%-Mastery Locks (${activeLocks.length})</h2>
               <p class="small-note" style="margin-top:0;">Jab tak Ali current generated questions mein 100% sahi nahi karta, naya Gemini set lock rehta hai. Parent chahe to manually unlock kar sakte hain:</p>
               ${activeLocks.length > 0 ? `
                 <div class="par-item-grid">
@@ -1522,7 +1656,7 @@
               ` : '<div class="notice-banner is-info">Koi mastery lock active nahi hai!</div>'}
             </div>
           ` : testsSubView === 'mistakes' ? `
-            <div class="card" style="border-radius:18px;">
+            <div class="card par-mod-card is-mod-alert" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
                 <div>
                   <h2 class="section-heading" style="margin:0;">Top Pending Mistakes (${pendingMistakeCount} Pending)</h2>
@@ -1553,9 +1687,9 @@
               ` : '<div class="notice-banner is-info">No pending mistakes right now!</div>'}
             </div>
           ` : `
-            <div class="card" style="border-radius:18px;">
+            <div class="card par-mod-card is-mod-report" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
-                <h2 class="section-heading" style="margin:0;">Exam History (${filteredExams.length})</h2>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('tests', 16)}</span> Exam History (${filteredExams.length})</h2>
                 <div class="par-subpills" style="padding:0;">
                   <button type="button" class="par-subpill ${historyFilter === 'all' ? 'active' : ''}" data-par-hf="all">All (${allExams.length})</button>
                   <button type="button" class="par-subpill ${historyFilter === 'mock_exam' ? 'active' : ''}" data-par-hf="mock_exam">Mocks (${mockExams.length})</button>
@@ -1727,8 +1861,8 @@
 
           ${mediaSubView === 'docimport' ? `
             <div class="stack" style="gap:14px;">
-              <div class="card card-sky" style="border-radius:18px;">
-                <h2 class="section-heading" style="margin:0 0 4px;">Claude JSON &amp; Doc Importer (MCQs • AI Notes • Vocabulary)</h2>
+              <div class="card par-mod-card is-mod-mission" style="border-radius:18px;">
+                <h2 class="section-heading" style="margin:0 0 4px;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-mission">${ico('pyq', 16)}</span> Claude JSON &amp; Doc Importer (MCQs • AI Notes • Vocabulary)</h2>
                 <p class="small-note" style="margin:0 0 12px;">
                   Claude se <strong>MCQs (100–500 Qs)</strong>, <strong>AI Notes JSON</strong>, ya <strong>Vocabulary JSON</strong> banwa kar upload/paste karein — Gemini AI par <strong>0% pressure</strong>, aur student me saare features proper work karenge!
                 </p>
@@ -1872,8 +2006,8 @@
               </div>
             </div>
           ` : mediaSubView === 'editor' ? `
-            <div class="card" id="par-media-manager" style="border-radius:18px;">
-              <h2 class="section-heading">Chapter Videos, NCERT PDF &amp; Pre-Generate</h2>
+            <div class="card par-mod-card is-mod-report" id="par-media-manager" style="border-radius:18px;">
+              <h2 class="section-heading" style="display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('video', 16)}</span> Chapter Videos, NCERT PDF &amp; Pre-Generate</h2>
               <div class="grid-2" style="gap:10px;margin-bottom:8px;">
                 <div class="form-field" style="margin:0;">
                   <label class="form-label" for="par-media-sub">Subject Category</label>
@@ -3365,10 +3499,10 @@
     function renderPyqTab(panel) {
       panel.innerHTML = `
         <div class="stack par-no-print" style="gap:14px;">
-          <div class="card" id="par-pyq-section" style="border-radius:18px;">
+          <div class="card par-mod-card is-mod-pyq" id="par-pyq-section" style="border-radius:18px;">
             <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
               <div>
-                <h2 class="section-heading" style="margin:0;">Previous 10 Years Papers (2016–2026 • PDF + JSON)</h2>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-pyq">${ico('pyq', 16)}</span> Previous 10 Years Papers (2016–2026 • PDF + JSON)</h2>
                 <p class="small-note" style="margin:3px 0 0;">Left side Question Paper PDF (3D cover ke saath) aur Right side Classified JSON Booklet upload karein.</p>
               </div>
               <span class="badge badge-navy">${readyPyqCount} / ${pyqYears.length} Ready</span>
@@ -3736,10 +3870,10 @@
           </div>
 
           ${settingsSubView === 'alerts' ? `
-            <div class="card card-sky" id="par-push-section" style="border-radius:18px;">
+            <div class="card par-mod-card is-mod-alerts" id="par-push-section" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
                 <div>
-                  <h2 class="section-heading" style="margin:0;">Ali&rsquo;s iPad Push Alerts</h2>
+                  <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-alerts">${ico('bell', 16)}</span> Ali&rsquo;s iPad Push Alerts</h2>
                   <p class="small-note" style="margin:3px 0 0;">Yahan se bheja gaya alert Ali ke device par notification me likha aayega aur voice me bolega bhi.</p>
                 </div>
                 <span class="badge badge-neutral" id="par-push-devices-badge">Checking...</span>
@@ -3769,10 +3903,10 @@
               <div id="par-push-feedback" class="small-note" style="margin-top:6px;"></div>
             </div>
           ` : settingsSubView === 'keys' ? `
-            <div class="card" style="border-radius:18px;">
+            <div class="card par-mod-card is-mod-locks" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
                 <div>
-                  <h2 class="section-heading" style="margin:0;">Gemini AI API Keys</h2>
+                  <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-locks">${ico('key', 16)}</span> Gemini AI API Keys</h2>
                   <p class="small-note" style="margin:3px 0 0;">Auto-fallback across active keys.</p>
                 </div>
                 <span class="badge badge-sky" id="par-gem-active-badge">
@@ -3925,9 +4059,9 @@
               </div>
             </div>
           ` : `
-            <div class="card" style="border-radius:18px;">
+            <div class="card par-mod-card is-mod-live" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
-                <h2 class="section-heading" style="margin:0;">Targets, Timetable &amp; Study Rules</h2>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('target', 16)}</span> Targets, Timetable &amp; Study Rules</h2>
                 <div class="par-subpills" style="padding:0;">
                   <button type="button" class="par-subpill active" data-pt-day="today">Today</button>
                   <button type="button" class="par-subpill" data-pt-day="tomorrow">Tomorrow (Kal)</button>
@@ -4504,7 +4638,12 @@
       }
     }
 
-    switchParentTab(activeTab);
+    switchParentTab(activeTab, {
+      preserveScrollY: renderOptions?.preserveScrollY,
+      openAccIndices: renderOptions?.openAccIndices,
+      skipSync: true
+    });
+    startParentLiveSync(container);
   }
 
   global.ARParent = { renderParentDashboard };

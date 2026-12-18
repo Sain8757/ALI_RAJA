@@ -1,6 +1,7 @@
 'use strict';
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
+const { touchSyncPulse } = require('../lib/db');
 const { gradeFrozenExam, newAttemptId, buildGeminiLockScope, computeNextGeminiLock } = require('../lib/examEngine');
 const { sanitizeSectionFlags } = require('../lib/validation');
 
@@ -325,6 +326,10 @@ module.exports = withAuth(async function handler(req, res) {
       }
       syncedIds.push(evt.id);
     }
+  }
+
+  if (syncedIds.length > 0) {
+    await touchSyncPulse(db, user.userId, 'student', 'offline_sync');
   }
 
   return sendJson(res, 200, {

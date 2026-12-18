@@ -1,6 +1,6 @@
 'use strict';
 
-const { getDb } = require('../lib/db');
+const { getDb, touchSyncPulse } = require('../lib/db');
 const { verifyCsrf, buildClearSessionCookie } = require('../lib/security');
 const { getOptionalEnv } = require('../lib/env');
 const { readJsonBody, resolveAuthSession, sendJson, sendError } = require('../lib/http');
@@ -410,6 +410,7 @@ module.exports = async function handler(req, res) {
       const student = await resolveStudentUser(db);
       if (!student) return sendError(res, 404, 'Student account not found.', 'NOT_FOUND');
       const chapterId = body && body.chapterId ? String(body.chapterId).trim().slice(0, 80) : null;
+      const route = body && body.route ? String(body.route).trim().slice(0, 60) : null;
       const activeAt = Date.now();
       await db.collection('studentProgress').updateOne(
         { userId: student.userId, recordKey: 'studyHeartbeat' },
@@ -418,12 +419,13 @@ module.exports = async function handler(req, res) {
             userId: student.userId,
             recordKey: 'studyHeartbeat',
             recordType: 'study_heartbeat',
-            value: { activeAt, chapterId },
+            value: { activeAt, chapterId, ...(route ? { route } : {}) },
             updatedAt: new Date()
           }
         },
         { upsert: true }
       );
+      await touchSyncPulse(db, student.userId, 'student', route || 'heartbeat');
       return sendJson(res, 200, { ok: true, activeAt });
     }
 
@@ -446,6 +448,7 @@ module.exports = async function handler(req, res) {
         },
         { upsert: true }
       );
+      await touchSyncPulse(db, student.userId, 'student', 'wakeupAck');
       return sendJson(res, 200, { ok: true, dateKey: ist.dateKey, acknowledgedAt });
     }
 
@@ -469,6 +472,7 @@ module.exports = async function handler(req, res) {
           }
         );
       }
+      await touchSyncPulse(db, student.userId, 'student', 'ackParentAlert');
       return sendJson(res, 200, { ok: true, alertId, acknowledgedAt });
     }
 

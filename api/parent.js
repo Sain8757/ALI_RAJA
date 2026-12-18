@@ -1,6 +1,7 @@
 'use strict';
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
+const { touchSyncPulse } = require('../lib/db');
 const { hashPassword, generateOpaqueToken } = require('../lib/security');
 const { validatePasswordStrength, validateChapterVideosInput, validateCoverImageDataUrl, validateQuestionInput } = require('../lib/validation');
 const {
@@ -108,6 +109,14 @@ module.exports = withAuth(async function handler(req, res) {
   const action = String((req.query && req.query.action) || '');
   const body = await readJsonBody(req, 4.2 * 1024 * 1024);
   const now = new Date();
+  let capturedReply = null;
+  const captureRes = {
+    statusCode: 200,
+    setHeader(k, v) { res.setHeader(k, v); },
+    end(payload) { capturedReply = { statusCode: this.statusCode, payload }; }
+  };
+
+  await (async function handleParentPost(res) {
 
   async function syncChapterParentDocMeta(chapterId, preferredBatchId = null) {
     const activeDocQs = await db.collection('questions')
@@ -1654,4 +1663,14 @@ module.exports = withAuth(async function handler(req, res) {
   }
 
   return sendError(res, 400, 'Unknown parent action.', 'BAD_ACTION');
+  })(captureRes);
+
+  const nonMutatingActions = new Set(['app_doctor', 'test_gemini_keys']);
+  if (capturedReply && capturedReply.statusCode >= 200 && capturedReply.statusCode < 300 && !nonMutatingActions.has(action)) {
+    await touchSyncPulse(db, student.userId, 'parent', action).catch(() => {});
+  }
+  if (capturedReply) {
+    res.statusCode = capturedReply.statusCode;
+    res.end(capturedReply.payload);
+  }
 }, { roles: ['parent'] });

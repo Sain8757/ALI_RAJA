@@ -1,6 +1,6 @@
 'use strict';
 
-const { seedSyllabusAndQuestionsIfNeeded } = require('../lib/db');
+const { seedSyllabusAndQuestionsIfNeeded, touchSyncPulse } = require('../lib/db');
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
 const { computeNextGeminiLock } = require('../lib/examEngine');
@@ -49,10 +49,16 @@ async function handleGetBootstrap(db, studentUserId) {
   const pyqPapers = [];
   const parentAssignedTests = [];
   let settings = null;
+  let syncPulse = { parentUpdatedAt: 0, studentUpdatedAt: 0 };
 
   for (const doc of progressDocs) {
     if (doc.recordType === 'settings') {
       settings = doc.value;
+    } else if (doc.recordType === 'sync_pulse' && doc.value) {
+      syncPulse = {
+        parentUpdatedAt: Number(doc.value.parentUpdatedAt || 0),
+        studentUpdatedAt: Number(doc.value.studentUpdatedAt || 0)
+      };
     } else if (doc.recordType === 'chapter_state' && doc.chapterId) {
       chapterStates[doc.chapterId] = doc.value;
     } else if (doc.recordType === 'gemini_lock' && doc.value && doc.value.scope) {
@@ -85,7 +91,8 @@ async function handleGetBootstrap(db, studentUserId) {
     vocabulary: vocabDocs,
     studyPlan,
     achievements,
-    aiNotes
+    aiNotes,
+    syncPulse
   };
 }
 
@@ -98,6 +105,32 @@ module.exports = withAuth(async function handler(req, res) {
     if (resource === 'bootstrap') {
       const payload = await handleGetBootstrap(db, studentUserId);
       return sendJson(res, 200, { ok: true, ...payload });
+    }
+
+    if (resource === 'syncPulse') {
+      const [pulseDoc, heartbeatDoc, studyLogDoc] = await Promise.all([
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'syncPulse' }),
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'studyHeartbeat' }),
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `study_log:${todayKey()}` })
+      ]);
+      const pulse = pulseDoc?.value || {};
+      const heartbeat = heartbeatDoc?.value || null;
+      const todayStudyLog = studyLogDoc?.value || null;
+      const effectiveStudentAt = Math.max(
+        Number(pulse.studentUpdatedAt || 0),
+        Number(heartbeat?.activeAt || 0),
+        Number(todayStudyLog?.updatedAt || 0)
+      );
+      return sendJson(res, 200, {
+        ok: true,
+        serverTime: Date.now(),
+        parentUpdatedAt: Number(pulse.parentUpdatedAt || 0),
+        studentUpdatedAt: effectiveStudentAt,
+        lastParentAction: pulse.lastParentAction || '',
+        lastStudentAction: pulse.lastStudentAction || '',
+        heartbeat,
+        todayStudyLog
+      });
     }
 
     if (resource === 'chapter') {
@@ -267,6 +300,7 @@ module.exports = withAuth(async function handler(req, res) {
       { upsert: true }
     );
 
+    await touchSyncPulse(db, studentUserId, 'student', 'chapterState');
     return sendJson(res, 200, { ok: true, state: merged });
   }
 
@@ -291,6 +325,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     await db.collection('vocabulary').updateOne({ wordId }, updateOp);
     const updated = await db.collection('vocabulary').findOne({ wordId });
+    await touchSyncPulse(db, studentUserId, 'student', 'vocabulary');
     return sendJson(res, 200, { ok: true, word: updated });
   }
 
@@ -317,6 +352,7 @@ module.exports = withAuth(async function handler(req, res) {
       { userId: studentUserId, recordKey: recKey },
       { $set: { value: nextVal, updatedAt: now } }
     );
+    await touchSyncPulse(db, studentUserId, 'student', 'mistake');
     return sendJson(res, 200, { ok: true, mistake: nextVal });
   }
 
@@ -350,6 +386,7 @@ module.exports = withAuth(async function handler(req, res) {
       await db.collection('questions').updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
       saved.push(doc);
     }
+    await touchSyncPulse(db, studentUserId, 'parent', 'save_questions');
     return sendJson(res, 200, { ok: true, savedCount: saved.length, questions: saved });
   }
 
@@ -392,6 +429,7 @@ module.exports = withAuth(async function handler(req, res) {
       },
       { upsert: true }
     );
+    await touchSyncPulse(db, studentUserId, 'student', 'geminiLock');
     return sendJson(res, 200, { ok: true, lock: nextLock });
   }
 
@@ -435,6 +473,7 @@ module.exports = withAuth(async function handler(req, res) {
       },
       { upsert: true }
     );
+    await touchSyncPulse(db, studentUserId, 'student', 'studentDoubt');
     return sendJson(res, 200, { ok: true, doubt: value });
   }
 
@@ -452,7 +491,10 @@ module.exports = withAuth(async function handler(req, res) {
     const chapterId = body.chapterId ? String(body.chapterId).trim().slice(0, 80) : null;
 
     const logKey = `study_log:${dateKey}`;
-    const existing = await db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: logKey });
+    const [existing, pulseDoc] = await Promise.all([
+      db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: logKey }),
+      db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'syncPulse' })
+    ]);
     const prev = (existing && existing.value) || {
       dateKey,
       seconds: 0,
@@ -490,7 +532,7 @@ module.exports = withAuth(async function handler(req, res) {
       },
       { upsert: true }
     );
-    if (activeSecDelta > 0) {
+    if (activeSecDelta > 0 || focusSecDelta > 0 || currentRoute) {
       await db.collection('studentProgress').updateOne(
         { userId: studentUserId, recordKey: 'studyHeartbeat' },
         {
@@ -504,8 +546,14 @@ module.exports = withAuth(async function handler(req, res) {
         },
         { upsert: true }
       );
+      await touchSyncPulse(db, studentUserId, 'student', currentRoute || 'telemetry');
     }
-    return sendJson(res, 200, { ok: true, studyLog: nextLog });
+    return sendJson(res, 200, {
+      ok: true,
+      studyLog: nextLog,
+      parentUpdatedAt: Number(pulseDoc?.value?.parentUpdatedAt || 0),
+      lastParentAction: pulseDoc?.value?.lastParentAction || ''
+    });
   }
 
   return sendError(res, 400, 'Unknown POST resource.', 'BAD_RESOURCE');

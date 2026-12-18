@@ -1,6 +1,7 @@
 'use strict';
 
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
+const { touchSyncPulse } = require('../lib/db');
 const {
   shuffleArray,
   buildProceduralMathVariants,
@@ -952,6 +953,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     const fullReport = { ...existing, ...updatedDoc };
     await applySubmissionEffects(db, user.userId, existing, graded);
+    await touchSyncPulse(db, user.userId, 'student', `exam_submit:${existing.examType || 'exam'}`);
 
     return sendJson(res, 200, { ok: true, duplicate: false, report: fullReport });
   }

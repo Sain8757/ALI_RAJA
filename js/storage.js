@@ -413,6 +413,7 @@
         }
       }
       if (Array.isArray(data.aiNotes)) {
+        await idbClear('aiNotes');
         for (const note of data.aiNotes) {
           if (note && note.chapterId) {
             await idbPut('aiNotes', { ...note, downloadedOffline: true });
@@ -420,14 +421,22 @@
         }
       }
       if (Array.isArray(data.vocabulary)) {
+        const localWords = await idbGetAll('vocabulary');
+        const localDictWords = (localWords || []).filter((w) => w && String(w.wordId || '').startsWith('dict_'));
+        const serverWordIds = new Set(data.vocabulary.map((w) => w && w.wordId).filter(Boolean));
+        await idbClear('vocabulary');
+        for (const lw of localDictWords) {
+          if (!serverWordIds.has(lw.wordId)) await idbPut('vocabulary', lw);
+        }
         for (const word of data.vocabulary) {
           if (word && word.wordId) await idbPut('vocabulary', word);
         }
       }
-      if (data.studyPlan) await setKV('studyPlan', data.studyPlan);
+      if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
       if (Array.isArray(data.parentAssignedTests)) await setKV('parentAssignedTests', data.parentAssignedTests);
       if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
       if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
+      if (data.syncPulse && typeof data.syncPulse === 'object') await setKV('syncPulse', data.syncPulse);
 
       await setKV('lastSyncedAt', Date.now());
       return true;
