@@ -14,8 +14,28 @@
   'use strict';
 
   const FALLBACK_ICE = [
+    { urls: 'stun:stun.relay.metered.ca:80' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
+    {
+      urls: 'turn:global.relay.metered.ca:80',
+      username: '945ca4f72811333028dabf56',
+      credential: 'szH2M5yJUuRDjLf4'
+    },
+    {
+      urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+      username: '945ca4f72811333028dabf56',
+      credential: 'szH2M5yJUuRDjLf4'
+    },
+    {
+      urls: 'turn:global.relay.metered.ca:443',
+      username: '945ca4f72811333028dabf56',
+      credential: 'szH2M5yJUuRDjLf4'
+    },
+    {
+      urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+      username: '945ca4f72811333028dabf56',
+      credential: 'szH2M5yJUuRDjLf4'
+    }
   ];
 
   const state = {
@@ -38,6 +58,7 @@
     facingMode: 'user',
     parentMicMuted: false,
     parentCamOff: false,
+    audioAutoplayBlocked: false,
     minimized: false,
     pollTimerId: null,
     lockTimerId: null,
@@ -109,12 +130,22 @@
     if (remoteVid) {
       remoteVid.setAttribute('playsinline', '');
       remoteVid.setAttribute('webkit-playsinline', '');
-      remoteVid.muted = false;
+      remoteVid.muted = Boolean(state.audioAutoplayBlocked);
       if (state.remoteStream && remoteVid.srcObject !== state.remoteStream) {
         remoteVid.srcObject = state.remoteStream;
       }
       if (state.remoteStream && state.remoteStream.getTracks().length > 0) {
-        remoteVid.play?.().catch(() => {});
+        const playRes = remoteVid.play?.();
+        if (playRes && typeof playRes.catch === 'function') {
+          playRes.catch(() => {
+            if (!state.audioAutoplayBlocked) {
+              state.audioAutoplayBlocked = true;
+              remoteVid.muted = true;
+              remoteVid.play?.().catch(() => {});
+              renderVcOverlay();
+            }
+          });
+        }
       }
     }
     if (localVid) {
@@ -170,6 +201,7 @@
             <span class="vc-timer" id="vc-dur-timer">${esc(durText)}</span>
           </div>
           <div class="vc-topbar-right">
+            ${state.audioAutoplayBlocked ? '<button type="button" class="btn btn-warning btn-sm" id="vc-unmute-remote">&#128266; Tap for Audio</button>' : ''}
             ${isStudent ? '<span class="vc-lock-chip" title="Camera & Mic stay active during Parent supervision">&#128274; Cam &amp; Mic ON</span>' : ''}
             <button type="button" class="btn btn-subtle btn-sm vc-mini-toggle" id="vc-toggle-mini" title="${state.minimized ? 'Expand' : 'Minimize to Corner'}">
               ${state.minimized ? '&#9974; Full' : '&#8722; Mini'}
@@ -243,6 +275,16 @@
 
     host.querySelector('#vc-toggle-mini')?.addEventListener('click', () => {
       state.minimized = !state.minimized;
+      renderVcOverlay();
+    });
+
+    host.querySelector('#vc-unmute-remote')?.addEventListener('click', () => {
+      state.audioAutoplayBlocked = false;
+      const rv = host.querySelector('#vc-remote-video');
+      if (rv) {
+        rv.muted = false;
+        rv.play?.().catch(() => {});
+      }
       renderVcOverlay();
     });
 
@@ -457,7 +499,7 @@
       if (state.status === 'connecting' || (state.role === 'parent' && state.remoteDescSet && state.status !== 'active')) {
         handleIceFailureOrStall();
       }
-    }, 11000);
+    }, 18000);
   }
 
   function createPeerConnection(iceServers) {
@@ -678,6 +720,7 @@
     state.pendingOffer = null;
     state.parentMicMuted = false;
     state.parentCamOff = false;
+    state.audioAutoplayBlocked = false;
     state.minimized = false;
     state.autoSnapActive = false;
     state.iceRestartAttempted = false;

@@ -6,10 +6,29 @@ const { getOptionalEnv } = require('../lib/env');
 const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
 
 const DEFAULT_STUN_SERVERS = [
+  { urls: 'stun:stun.relay.metered.ca:80' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun3.l.google.com:19302' }
+  {
+    urls: 'turn:global.relay.metered.ca:80',
+    username: '945ca4f72811333028dabf56',
+    credential: 'szH2M5yJUuRDjLf4'
+  },
+  {
+    urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+    username: '945ca4f72811333028dabf56',
+    credential: 'szH2M5yJUuRDjLf4'
+  },
+  {
+    urls: 'turn:global.relay.metered.ca:443',
+    username: '945ca4f72811333028dabf56',
+    credential: 'szH2M5yJUuRDjLf4'
+  },
+  {
+    urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+    username: '945ca4f72811333028dabf56',
+    credential: 'szH2M5yJUuRDjLf4'
+  }
 ];
 
 const RING_TIMEOUT_MS = 75 * 1000;
@@ -61,7 +80,7 @@ async function fetchDynamicTurnIceServers(apiUrl) {
 
 async function resolveConfiguredIceServers(turnCfg) {
   const servers = [...DEFAULT_STUN_SERVERS];
-  let turnConfigured = false;
+  let turnConfigured = servers.some((s) => String(s.urls || '').toLowerCase().includes('turn:'));
   let turnError = null;
 
   // 1. Saved Parent TURN config (Metered API URL, pasted ICE JSON array, or static TURN URL)
