@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.41.0';
+const CACHE_NAME = 'ali-raja-jmi-v3.42.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -25,6 +25,7 @@ const PRECACHE_ASSETS = [
   './js/parent.js',
   './js/profile.js',
   './js/schedule.js',
+  './js/vc.js',
   './js/app.js',
   './data/subjects.json',
   './data/questions.json',
@@ -117,7 +118,9 @@ self.addEventListener('push', (event) => {
     title,
     body,
     createdAt: payload.createdAt || Date.now(),
-    isParentAlert: Boolean(payload.isParentAlert)
+    isParentAlert: Boolean(payload.isParentAlert),
+    isVcCall: Boolean(payload.isVcCall),
+    callId: payload.callId || null
   };
   const options = {
     body,
@@ -133,17 +136,26 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(title, options),
-      alertMeta.isParentAlert
+      (alertMeta.isParentAlert || alertMeta.isVcCall)
         ? clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
             for (const client of windowClients) {
               if (client.url && client.url.startsWith(self.location.origin)) {
                 try {
-                  client.postMessage({
-                    type: 'PARENT_ALERT_RECEIVED',
-                    fromSwPush: true,
-                    alert: alertMeta,
-                    url: payload.url || './'
-                  });
+                  if (alertMeta.isVcCall) {
+                    client.postMessage({
+                      type: 'VC_INCOMING_CALL',
+                      callId: alertMeta.callId,
+                      title,
+                      createdAt: alertMeta.createdAt
+                    });
+                  } else {
+                    client.postMessage({
+                      type: 'PARENT_ALERT_RECEIVED',
+                      fromSwPush: true,
+                      alert: alertMeta,
+                      url: payload.url || './'
+                    });
+                  }
                 } catch (_err) {}
               }
             }
@@ -167,7 +179,14 @@ self.addEventListener('notificationclick', (event) => {
             const target = focused || client;
             try {
               target.postMessage({ type: 'OPEN_ALERT_TARGET', url: targetUrl });
-              if (data.isParentAlert && data.body) {
+              if (data.isVcCall) {
+                target.postMessage({
+                  type: 'VC_INCOMING_CALL',
+                  callId: data.callId || null,
+                  title: data.title || event.notification.title || 'Parent Video Call',
+                  createdAt: data.createdAt || Date.now()
+                });
+              } else if (data.isParentAlert && data.body) {
                 target.postMessage({
                   type: 'PARENT_ALERT_RECEIVED',
                   fromSwPush: true,

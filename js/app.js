@@ -467,6 +467,10 @@
 
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (!event.data) return;
+      if (event.data.type === 'VC_INCOMING_CALL' && global.ARAuth?.isStudent()) {
+        global.ARVc?.handleIncomingSignal?.(event.data);
+        return;
+      }
       if (event.data.type === 'PARENT_ALERT_RECEIVED' && event.data.alert && global.ARAuth?.isStudent()) {
         global.ARSchedule?.deliverParentAlert?.(event.data.alert, { fromSwPush: Boolean(event.data.fromSwPush) });
         return;
@@ -569,6 +573,9 @@
     studentLiveSyncRunning = true;
     try {
       const pulse = await global.ARApi.fetchSyncPulse();
+      if (pulse?.activeVcCall && pulse.activeVcCall.status === 'ringing') {
+        global.ARVc?.handleIncomingSignal?.(pulse.activeVcCall);
+      }
       const remoteParentTs = Number(pulse?.parentUpdatedAt || 0);
       if (knownParentUpdatedAt === 0 && remoteParentTs > 0) {
         const storedPulse = await global.ARStorage.getKV('syncPulse', {});
@@ -604,9 +611,10 @@
       });
       global.addEventListener('focus', () => checkStudentLiveSync(true));
     }
+    checkStudentLiveSync(true);
     studentLiveSyncTimerId = global.setInterval(() => {
       checkStudentLiveSync(false);
-    }, 10000);
+    }, 5000);
   }
 
   function stopStudentLiveSync() {
@@ -716,7 +724,9 @@
     const deepRoute = urlParams.get('openRoute');
     const hasRefreshParam = urlParams.has('refresh');
     const deepParentAlert = urlParams.get('parentAlert');
-    if (deepChapterId || deepRoute || hasRefreshParam || deepParentAlert) {
+    const deepJoinVc = urlParams.has('joinVc');
+    const deepVcCallId = urlParams.get('callId') || null;
+    if (deepChapterId || deepRoute || hasRefreshParam || deepParentAlert || deepJoinVc) {
       try {
         history.replaceState(history.state, '', `${location.pathname}${location.hash || ''}`);
       } catch (_err) {}
@@ -749,6 +759,9 @@
       await navigate('dashboard', {}, { replaceHistory: true });
     }
     global.ARSchedule?.start();
+    if (deepJoinVc) {
+      global.setTimeout(() => global.ARVc?.handleIncomingSignal?.({ callId: deepVcCallId }), 300);
+    }
   }
 
   const NAV_ICON_MAP = {

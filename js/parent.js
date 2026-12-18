@@ -684,6 +684,7 @@
             </div>
           </div>
           <div class="par-hero-actions par-no-print">
+            <button type="button" class="par-icon-pill is-vc" id="par-vc-call-btn" title="Video Call Ali's iPad" ${!navigator.onLine ? 'disabled' : ''}>${ico('video', 16)} <span class="par-pill-txt">Video Call</span></button>
             <button type="button" class="par-icon-pill" id="par-print-report" title="Print / PDF">${ico('printer', 16)} <span class="par-pill-txt">Print</span></button>
             <button type="button" class="par-icon-pill" id="par-refresh-btn" title="Sync latest data">${ico('refresh', 16)} <span class="par-pill-txt">Sync Now</span></button>
             <button type="button" class="par-icon-pill is-danger" id="par-logout-btn" title="Sign Out">${ico('logout', 16)} <span class="par-pill-txt">Sign Out</span></button>
@@ -789,6 +790,9 @@
       </div>
     `;
 
+    container.querySelector('#par-vc-call-btn')?.addEventListener('click', () => {
+      global.ARVc?.startParentCall?.();
+    });
     container.querySelector('#par-print-report')?.addEventListener('click', () => global.print());
     const triggerManualSync = async () => {
       pendingParentLiveRefresh = false;
@@ -901,6 +905,9 @@
                 <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
                   ${tw?.acknowledgedAt ? `✓ Awake ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `Wake-up ${esc(ttWake)}`}
                 </span>
+                <button type="button" class="btn btn-success btn-sm" id="par-live-vc-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                  ${ico('video', 14)} Video Call Ali
+                </button>
                 <button type="button" class="btn btn-secondary btn-sm" id="par-award-star-btn" ${!navigator.onLine ? 'disabled' : ''}>
                   ⭐ ${Number(effectiveSettings.rewardStars || 0)} Stars (+1)
                 </button>
@@ -1403,6 +1410,10 @@
         } catch (_e) {
           global.ARApp.openCustomDialog('Weekly WhatsApp Report', `<textarea class="textarea" rows="8" readonly>${esc(txt)}</textarea>`, [{ label: 'Close', className: 'btn btn-secondary', close: true }]);
         }
+      });
+
+      panel.querySelector('#par-live-vc-btn')?.addEventListener('click', () => {
+        global.ARVc?.startParentCall?.();
       });
 
       panel.querySelector('#par-award-star-btn')?.addEventListener('click', () => {
@@ -3902,6 +3913,41 @@
               </div>
               <div id="par-push-feedback" class="small-note" style="margin-top:6px;"></div>
             </div>
+
+            <div class="card par-mod-card is-mod-live" id="par-vc-settings-card" style="border-radius:18px;">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+                <div>
+                  <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('video', 16)}</span> Video Call (STUN + Optional TURN Relay)</h2>
+                  <p class="small-note" style="margin:3px 0 0;">App open hone par Ali ka call auto-answer hota hai aur Student Camera + Mic locked ON rehte hain. Same Wi-Fi par STUN free kaam karta hai; alag 4G/5G networks ke liye neeche free TURN server add kar sakte hain.</p>
+                </div>
+                <div class="row-wrap" style="gap:6px;">
+                  <span class="badge badge-success">Google STUN ✓</span>
+                  <span class="badge badge-neutral" id="par-turn-badge">Checking TURN...</span>
+                </div>
+              </div>
+              <div class="row-wrap" style="gap:8px;margin-bottom:12px;">
+                <button type="button" class="btn btn-success btn-sm" id="par-alerts-vc-btn" ${!navigator.onLine ? 'disabled' : ''}>${ico('video', 14)} Start Video Call Now</button>
+              </div>
+              <form id="par-turn-form" class="form-grid" style="margin-bottom:12px;">
+                <div class="form-field form-field-full">
+                  <label class="form-label" for="par-turn-url">Optional TURN Server URL(s) (e.g. free Metered.ca / Cloudflare TURN)</label>
+                  <input id="par-turn-url" type="text" class="input" placeholder="turn:global.relay.metered.ca:80, turns:global.relay.metered.ca:443?transport=tcp">
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="par-turn-user">TURN Username</label>
+                  <input id="par-turn-user" type="text" class="input" placeholder="Optional username">
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="par-turn-cred">TURN Credential / Password</label>
+                  <input id="par-turn-cred" type="password" class="input" placeholder="Leave blank to keep existing">
+                </div>
+                <div class="form-field form-field-full row-wrap" style="justify-content:space-between;gap:8px;">
+                  <button type="button" class="btn btn-danger btn-sm" id="par-turn-clear" ${!navigator.onLine ? 'disabled' : ''}>Remove TURN (Use STUN Only)</button>
+                  <button type="submit" class="btn btn-primary btn-sm" id="par-turn-save" ${!navigator.onLine ? 'disabled' : ''}>Save TURN Config</button>
+                </div>
+              </form>
+              <div id="par-vc-history-host" class="small-note">Loading call history...</div>
+            </div>
           ` : settingsSubView === 'keys' ? `
             <div class="card par-mod-card is-mod-locks" style="border-radius:18px;">
               <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
@@ -4633,6 +4679,75 @@
             global.ARApp.showToast(err.message || 'Custom alert failed.', 'warning');
           } finally {
             if (sendBtn) sendBtn.disabled = !navigator.onLine;
+          }
+        });
+
+        panel.querySelector('#par-alerts-vc-btn')?.addEventListener('click', () => {
+          global.ARVc?.startParentCall?.();
+        });
+
+        const loadVcMeta = async () => {
+          const turnBadge = panel.querySelector('#par-turn-badge');
+          const histHost = panel.querySelector('#par-vc-history-host');
+          if (!navigator.onLine || !global.ARApi?.getVcState) return;
+          try {
+            const vcRes = await global.ARApi.getVcState();
+            if (turnBadge) {
+              turnBadge.className = `badge ${vcRes.turnConfigured ? 'badge-success' : 'badge-sky'}`;
+              turnBadge.textContent = vcRes.turnConfigured ? 'TURN Relay Active ✓' : 'STUN Ready (TURN Optional)';
+            }
+            if (vcRes.turnSummary) {
+              const uEl = panel.querySelector('#par-turn-url');
+              const usrEl = panel.querySelector('#par-turn-user');
+              if (uEl && !uEl.value) uEl.value = vcRes.turnSummary.urls || '';
+              if (usrEl && !usrEl.value) usrEl.value = vcRes.turnSummary.username || '';
+            }
+            if (histHost) {
+              const list = Array.isArray(vcRes.history) ? vcRes.history : [];
+              histHost.innerHTML = list.length === 0
+                ? 'Abhi koi video call history nahi hai.'
+                : `
+                  <strong style="color:var(--navy-900);display:block;margin-bottom:6px;">Recent Video Calls (${list.length})</strong>
+                  <div class="par-item-grid">
+                    ${list.slice(0, 8).map((c) => `
+                      <div class="par-item-card" style="padding:8px 10px;">
+                        <div class="row-wrap" style="justify-content:space-between;">
+                          <span class="badge ${c.status === 'answered' ? 'badge-success' : 'badge-warning'}">${c.status === 'answered' ? `Answered (${c.durationSec}s)` : 'Missed'}</span>
+                          <span class="small-note">${new Date(c.startedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `;
+            }
+          } catch (_e) {}
+        };
+        loadVcMeta();
+
+        panel.querySelector('#par-turn-form')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const urls = panel.querySelector('#par-turn-url')?.value.trim() || '';
+          const username = panel.querySelector('#par-turn-user')?.value.trim() || '';
+          const credential = panel.querySelector('#par-turn-cred')?.value.trim() || '';
+          try {
+            await global.ARApi.saveVcTurnConfig({ urls, username, credential });
+            global.ARApp.showToast('TURN relay config saved ✓', 'success');
+            loadVcMeta();
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not save TURN config.', 'danger');
+          }
+        });
+
+        panel.querySelector('#par-turn-clear')?.addEventListener('click', async () => {
+          try {
+            await global.ARApi.saveVcTurnConfig({ clear: true });
+            if (panel.querySelector('#par-turn-url')) panel.querySelector('#par-turn-url').value = '';
+            if (panel.querySelector('#par-turn-user')) panel.querySelector('#par-turn-user').value = '';
+            if (panel.querySelector('#par-turn-cred')) panel.querySelector('#par-turn-cred').value = '';
+            global.ARApp.showToast('TURN cleared — using default STUN.', 'info');
+            loadVcMeta();
+          } catch (err) {
+            global.ARApp.showToast(err.message || 'Could not clear TURN.', 'warning');
           }
         });
       }

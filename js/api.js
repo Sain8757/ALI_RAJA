@@ -108,6 +108,11 @@
     fetchLatestParentAlert: () => request('/api/push?action=latestAlert'),
     acknowledgeParentAlert: (alertId) => request('/api/push?action=ackParentAlert', { method: 'POST', body: { alertId } }),
     sendStudyHeartbeat: (chapterId = null, route = null) => request('/api/push?action=heartbeat', { method: 'POST', body: { chapterId, ...(route ? { route } : {}) } }),
-    triggerPushTick: () => request('/api/push?action=tick', { method: 'POST', body: {} })
+    triggerPushTick: () => request('/api/push?action=tick', { method: 'POST', body: {} }),
+    getVcState: () => request('/api/vc?action=state'),
+    startVcCall: (payload) => request('/api/vc?action=start', { method: 'POST', body: payload }),
+    signalVcCall: (payload) => request('/api/vc?action=signal', { method: 'POST', body: payload }),
+    endVcCall: (payload) => request('/api/vc?action=end', { method: 'POST', body: payload }),
+    saveVcTurnConfig: (payload) => request('/api/vc?action=save_turn', { method: 'POST', body: payload })
   };
 })(window);

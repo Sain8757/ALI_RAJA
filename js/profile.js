@@ -200,6 +200,7 @@
           <button type="button" class="btn btn-primary btn-sm" id="prof-push-toggle">${ico('bell', 14)} Enable iPad Background Alerts</button>
           <button type="button" class="btn btn-sky btn-sm" id="prof-wakeup-test">${ico('clock', 14)} Test 8 AM Wake-Up</button>
           <button type="button" class="btn btn-sky btn-sm" id="prof-alert-test" ${!navigator.onLine ? 'disabled' : ''}>${ico('zap', 14)} Test Voice &amp; Alert</button>
+          <button type="button" class="btn btn-success btn-sm" id="prof-vc-perm-btn">${ico('bell', 14)} Allow Camera &amp; Mic (Auto-VC)</button>
         </div>
       </div>
 
@@ -259,6 +260,22 @@
 
     container.querySelector('#prof-hard-refresh-btn')?.addEventListener('click', () => {
       global.ARApp.hardRefreshApp?.();
+    });
+    container.querySelector('#prof-vc-perm-btn')?.addEventListener('click', async () => {
+      const btn = container.querySelector('#prof-vc-perm-btn');
+      if (!global.ARVc?.preauthorizeMedia) return;
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking Camera & Mic...'; }
+      try {
+        const res = await global.ARVc.preauthorizeMedia();
+        if (btn) btn.textContent = res.ok ? '✓ Camera & Mic Ready for VC' : 'Retry Permission';
+        global.ARApp.showToast(
+          res.ok ? 'Camera & Mic allowed! Ab Parent VC automatic join hogi ✓' : 'Camera or Mic track missing.',
+          res.ok ? 'success' : 'warning'
+        );
+      } catch (err) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Allow Camera & Mic (Auto-VC)'; }
+        global.ARApp.showToast(err.message || 'Safari Settings me Camera & Microphone Allow karein.', 'warning');
+      }
     });
     container.querySelectorAll('[data-heat-info]').forEach((cell) => {
       cell.addEventListener('click', () => {

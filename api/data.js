@@ -112,14 +112,17 @@ module.exports = withAuth(async function handler(req, res) {
     }
 
     if (resource === 'syncPulse') {
-      const [pulseDoc, heartbeatDoc, studyLogDoc] = await Promise.all([
+      const [pulseDoc, heartbeatDoc, studyLogDoc, vcDoc] = await Promise.all([
         db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'syncPulse' }),
         db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'studyHeartbeat' }),
-        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `study_log:${todayKey()}` })
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `study_log:${todayKey()}` }),
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'vc:activeCall' })
       ]);
       const pulse = pulseDoc?.value || {};
       const heartbeat = heartbeatDoc?.value || null;
       const todayStudyLog = studyLogDoc?.value || null;
+      const rawVc = vcDoc?.value || null;
+      const vcAlive = rawVc && rawVc.status !== 'ended' && (Date.now() - Number(rawVc.callerHeartbeatAt || rawVc.createdAt || 0)) <= 75000;
       const effectiveStudentAt = Math.max(
         Number(pulse.studentUpdatedAt || 0),
         Number(heartbeat?.activeAt || 0),
@@ -133,7 +136,15 @@ module.exports = withAuth(async function handler(req, res) {
         lastParentAction: pulse.lastParentAction || '',
         lastStudentAction: pulse.lastStudentAction || '',
         heartbeat,
-        todayStudyLog
+        todayStudyLog,
+        activeVcCall: vcAlive ? {
+          callId: rawVc.callId,
+          status: rawVc.status,
+          callerRole: rawVc.callerRole,
+          callerName: rawVc.callerName || 'Parent',
+          createdAt: rawVc.createdAt,
+          updatedAt: rawVc.updatedAt
+        } : null
       });
     }
 
