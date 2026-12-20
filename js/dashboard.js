@@ -246,50 +246,68 @@
             <div class="row-wrap" style="gap:11px;align-items:center;flex:1 1 220px;min-width:0;">
               <span class="stu-action-ico ${dailyMission.completedCount >= 4 ? 'is-green' : 'is-sky'}">${ico('target', 20)}</span>
               <div style="flex:1;min-width:0;">
-                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">
-                  Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4
+                <span class="badge ${dailyMission.isSundayRevisionOnly ? 'badge-warning' : (dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy')}">
+                  ${dailyMission.isSundayRevisionOnly
+                    ? 'Sunday Revision Day • No New Syllabus'
+                    : `Daily Sequence: ${dailyMission.completedCount}/4 Completed`}
                 </span>
-                <h2 class="section-heading" style="margin:4px 0 0;">Har Roz 4 Chapters Complete Karo</h2>
-                <p class="small-note" style="margin:2px 0 0;">Round-Robin All 10 Books (1 Maths + 1 Science + 1 SST + 1 English) &bull; Parent Priority Synced</p>
+                <h2 class="section-heading" style="margin:4px 0 0;">
+                  ${dailyMission.isSundayRevisionOnly
+                    ? 'Aaj Sirf Revision & Weekly Test'
+                    : '1. SST &rarr; 2. Science &rarr; 3. English &rarr; 4. Maths'}
+                </h2>
+                <p class="small-note" style="margin:2px 0 0;">
+                  ${dailyMission.isSundayRevisionOnly
+                    ? 'Mon–Sat ke <80% aur 80–89% accuracy wale chapters hi revise honge.'
+                    : 'Ek subject complete hone ke baad hi agla unlock hoga. &lt;80% wale chapters next day auto-assign hote hain.'}
+                </p>
               </div>
             </div>
-            <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}% Today</span>
+            <div class="row-wrap" style="gap:6px;align-items:center;">
+              <button type="button" class="btn btn-secondary btn-sm" id="dash-voice-alert-btn" title="Hear Hindi voice status">🔊 Voice Alert</button>
+              <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}%</span>
+            </div>
           </div>
           <div class="progress-track" style="margin-bottom:12px;">
             <div class="progress-fill" style="width:${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}%;"></div>
           </div>
           <div class="assigned-chapters-grid">
-            ${dailyMission.items.map((item) => {
+            ${dailyMission.items.map((item, idx) => {
               const ch = item.chapter;
               if (!ch) return '';
               const sm = subjectMeta(item.key || ch.subjectId);
-              const overrideBadge = item.overrideReason === 'priority'
-                ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
-                : (item.overrideReason === 'study_plan'
-                  ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
-                  : '');
+              const isLockedSeq = Boolean(item.locked && !dailyMission.isSundayRevisionOnly);
+              const overrideBadge = item.overrideReason === 'weak_retry'
+                ? '<span class="badge badge-danger" style="font-size:0.65rem;margin-left:4px;">&lt;80% Auto-Retry</span>'
+                : (item.overrideReason === 'priority'
+                  ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
+                  : (item.overrideReason === 'study_plan'
+                    ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
+                    : ''));
               return `
-                <div class="stack" style="gap:6px;min-width:0;">
-                  <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
+                <div class="stack" style="gap:6px;min-width:0;${isLockedSeq ? 'opacity:0.72;' : ''}">
+                  <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" ${isLockedSeq ? `data-locked-seq="${esc(item.label)}" data-locked-by="${esc(item.lockedByLabel)}" style="cursor:not-allowed;border-style:dashed;"` : `data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}"`}>
                     <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;flex:1 1 0;min-width:0;">
-                      <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 17)}</span>
+                      <span class="stu-ico-badge ${isLockedSeq ? 'is-amber' : sm.tone}">${isLockedSeq ? ico('lock', 16) : ico(sm.icon, 17)}</span>
                       <div style="text-align:left;flex:1;min-width:0;">
                         <div class="small-note" style="font-weight:700;">
-                          ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})${overrideBadge}
+                          ${idx + 1}. ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})${overrideBadge}
                         </div>
                         <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
                         <div class="small-note" style="margin-top:2px;">
-                          ${item.completed
-                            ? '✓ 5/5 complete'
-                            : `${item.sectionsCompletedCount}/5 done &bull; ${esc(item.nextTabLabel)}`}
+                          ${isLockedSeq
+                            ? `🔒 Locked — pehle ${esc(item.lockedByLabel)} complete karo`
+                            : (item.completed
+                              ? '✓ 5/5 complete'
+                              : `${item.sectionsCompletedCount}/5 done &bull; ${esc(item.nextTabLabel)}`)}
                         </div>
                       </div>
                     </div>
-                    <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
-                      ${item.completed ? 'Done ✓' : 'Open &rarr;'}
+                    <span class="badge ${isLockedSeq ? 'badge-neutral' : (item.completed ? 'badge-success' : 'badge-sky')}">
+                      ${isLockedSeq ? 'Locked 🔒' : (item.completed ? 'Done ✓' : 'Open &rarr;')}
                     </span>
                   </button>
-                  ${item.completed && item.nextIncompleteChapter ? `
+                  ${!isLockedSeq && item.completed && item.nextIncompleteChapter && !dailyMission.isSundayRevisionOnly ? `
                     <button type="button" class="btn btn-sky btn-sm" style="width:100%;justify-content:space-between;" data-open-mission-ch="${esc(item.nextIncompleteChapter.id)}" data-open-mission-tab="${esc(item.nextIncompleteTab?.tab || 'notes')}">
                       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Start Next: ${esc(item.nextIncompleteChapter.title)}</span>
                       <span>&rarr;</span>
@@ -799,6 +817,34 @@
           tab: btn.getAttribute('data-open-mission-tab') || 'notes'
         });
       });
+    });
+    container.querySelectorAll('[data-locked-seq]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const label = btn.getAttribute('data-locked-seq') || 'this subject';
+        const lockedByLabel = btn.getAttribute('data-locked-by') || 'previous subject';
+        const msg = `Pehle ${lockedByLabel} complete karo, uske baad ${label} unlock hoga.`;
+        global.ARApp.showToast(`🔒 ${msg}`, 'warning');
+        global.ARSchedule?.announceVoiceEvent?.('sequence_locked', { label, lockedByLabel }, { force: true });
+      });
+    });
+    container.querySelector('#dash-voice-alert-btn')?.addEventListener('click', () => {
+      if (!dailyMission || !global.ARSchedule?.announceVoiceEvent) return;
+      if (dailyMission.isSundayRevisionOnly) {
+        global.ARSchedule.announceVoiceEvent('sunday_revision', { revisionCount: summary.weakChapters?.length || 0 }, { force: true });
+      } else if (dailyMission.allCompleted) {
+        global.ARSchedule.announceVoiceEvent('daily_complete', {}, { force: true });
+      } else {
+        const pendingLabels = dailyMission.items.filter((i) => !i.completed).map((i) => i.label);
+        const active = dailyMission.activeTrack;
+        if (active) {
+          const nextIdx = active.sequenceIndex + 1;
+          const nextLabel = dailyMission.items[nextIdx]?.label || '';
+          global.ARSchedule.announceVoiceEvent('subject_start', { label: active.label, nextLabel, pendingLabels }, { force: true });
+        } else {
+          global.ARSchedule.announceVoiceEvent('pending_reminder', { pendingLabels }, { force: true });
+        }
+      }
+      global.ARApp.showToast('🔊 Voice reminder played', 'info');
     });
     container.querySelectorAll('[data-open-assigned]').forEach((btn) => {
       btn.addEventListener('click', () => {

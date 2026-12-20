@@ -486,9 +486,9 @@ async function run() {
 
   const istInClass = getIstDateParts(new Date('2026-12-16T07:50:00Z')); // 13:20 IST (inside 10:00-13:30 Class)
   assert.strictEqual(getCurrentScheduleBlock(istInClass)?.id, 'class');
-  const istMathStart = getIstDateParts(new Date('2026-12-16T08:50:00Z')); // 14:20 IST (Maths 90m slot: 14:15-15:45)
+  const istMathStart = getIstDateParts(new Date('2026-12-16T08:50:00Z')); // 14:20 IST (SST 90m slot: 14:15-15:45)
   const mathBlock = getCurrentScheduleBlock(istMathStart);
-  assert.strictEqual(mathBlock && mathBlock.id, 'math');
+  assert.strictEqual(mathBlock && mathBlock.id, 'social');
   assert.strictEqual(getAlertStage(mathBlock, istMathStart.minuteOfDay, 10), 0);
   const istMathNag = getIstDateParts(new Date('2026-12-16T09:00:00Z')); // 14:30 IST
   assert.strictEqual(getAlertStage(mathBlock, istMathNag.minuteOfDay, 10), 1);
@@ -1110,6 +1110,56 @@ async function run() {
   assert(examClientSrc.includes('assignedTest.customQuestions'), 'js/examination.js must serve customQuestions offline too');
   const storageSrc = fs.readFileSync(path.join(process.cwd(), 'js/storage.js'), 'utf8');
   assert(storageSrc.includes('rem.parentUpdatedAt'), 'js/storage.js must let newer Parent Book Matrix updates override local chapter flags');
+
+  // Verify Mandatory SST -> Science -> English -> Maths sequence, accuracy rules & Sunday revision plan
+  const {
+    DAILY_SEQUENCE_ORDER,
+    classifyChapterAccuracy,
+    evaluateSequentialTrackUnlock,
+    buildSundayRevisionPlan,
+    buildVoiceAlertScript
+  } = require('../lib/timetable');
+  assert.deepStrictEqual(DAILY_SEQUENCE_ORDER, ['social', 'science', 'english', 'math']);
+  assert.strictEqual(classifyChapterAccuracy(95).tier, 'parent_control');
+  assert.strictEqual(classifyChapterAccuracy(85).tier, 'sunday_revision');
+  assert.strictEqual(classifyChapterAccuracy(72).tier, 'next_day_retry');
+  assert.strictEqual(classifyChapterAccuracy(72).autoAssignNextDay, true);
+
+  const seqStep1 = evaluateSequentialTrackUnlock([
+    { key: 'social', label: 'SST', completed: false },
+    { key: 'science', label: 'Science', completed: false },
+    { key: 'english', label: 'English', completed: false },
+    { key: 'math', label: 'Maths', completed: false }
+  ]);
+  assert.strictEqual(seqStep1.items[0].unlocked, true);
+  assert.strictEqual(seqStep1.items[1].locked, true);
+  assert.strictEqual(seqStep1.items[2].locked, true);
+  assert.strictEqual(seqStep1.items[3].locked, true);
+
+  const seqStep2 = evaluateSequentialTrackUnlock([
+    { key: 'social', label: 'SST', completed: true },
+    { key: 'science', label: 'Science', completed: false },
+    { key: 'english', label: 'English', completed: false },
+    { key: 'math', label: 'Maths', completed: false }
+  ]);
+  assert.strictEqual(seqStep2.items[1].unlocked, true);
+  assert.strictEqual(seqStep2.items[2].locked, true);
+  assert.strictEqual(seqStep2.activeTrack.key, 'science');
+
+  const sunPlan = buildSundayRevisionPlan({
+    ledgerRows: [
+      { chapterId: 'c1', title: 'High Ch', testAccuracy: 95 },
+      { chapterId: 'c2', title: 'Mid Ch', testAccuracy: 85 },
+      { chapterId: 'c3', title: 'Weak Ch', testAccuracy: 72 }
+    ]
+  });
+  assert.strictEqual(sunPlan.isRevisionOnly, true);
+  assert.strictEqual(sunPlan.allowNewChapters, false);
+  assert.strictEqual(sunPlan.slots.length, 2, 'High (>=90%) chapter must NOT be auto-added to Sunday revision');
+  assert.strictEqual(sunPlan.slots[0].chapterId, 'c3', '<80% chapter must be highest priority on Sunday');
+  assert.strictEqual(sunPlan.slots[1].chapterId, 'c2', '80-89% chapter must be second priority on Sunday');
+  assert(buildVoiceAlertScript('sequence_locked', { label: 'Science', lockedByLabel: 'SST' }).includes('SST'));
+  assert(buildVoiceAlertScript('daily_complete').includes('Social Science'));
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

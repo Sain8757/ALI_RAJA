@@ -21,11 +21,12 @@
   let lastParentPollAt = 0;
   const handledParentAlertIds = new Set();
 
+  const DAILY_SEQUENCE_ORDER = ['social', 'science', 'english', 'math'];
   const SYLLABUS_TRACKS = [
-    { key: 'math', label: 'Maths', subjectIds: ['math-old', 'math-new'] },
-    { key: 'science', label: 'Science', subjectIds: ['science-old', 'science-new'] },
     { key: 'social', label: 'SST', subjectIds: ['history', 'geography', 'civics', 'exploring-society'] },
-    { key: 'english', label: 'English', subjectIds: ['english-grammar', 'supplementary'] }
+    { key: 'science', label: 'Science', subjectIds: ['science-old', 'science-new'] },
+    { key: 'english', label: 'English', subjectIds: ['english-grammar', 'supplementary'] },
+    { key: 'math', label: 'Maths', subjectIds: ['math-old', 'math-new'] }
   ];
 
   const WAKEUP_BLOCK = {
@@ -42,21 +43,23 @@
     { id: 'morning-prep', start: '09:30', end: '10:00', title: 'Class Bag, Breakfast & Ready', kind: 'break' },
     { id: 'class', start: '10:00', end: '13:30', title: 'School / Class (10:00 AM – 1:30 PM)', kind: 'class', detail: 'Class chal rahi hai (10:00 AM – 1:30 PM) — is dauran alerts silent rahenge.' },
     { id: 'lunch', start: '13:30', end: '14:15', title: 'Lunch, Namaz & Rest (45m)', kind: 'break' },
-    { id: 'math', start: '14:15', end: '15:45', title: 'Maths (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Notes (15m) + Daily MCQ (40m) + Chapter Test (15m) + Revision & Vocab (20m).' },
-    { id: 'break-math', start: '15:45', end: '16:00', title: 'Short Break (15m)', kind: 'break' },
-    { id: 'science', start: '16:00', end: '17:30', title: 'Science (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old Science ↔ Curiosity New NCERT (round-robin rotation).' },
+    { id: 'social', start: '14:15', end: '15:45', title: '1. SST (90m • Mandatory First)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society. SST complete hone ke baad Science unlock hoga.' },
+    { id: 'break-social', start: '15:45', end: '16:00', title: 'Short Break (15m)', kind: 'break' },
+    { id: 'science', start: '16:00', end: '17:30', title: '2. Science (90m • Unlocks after SST)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old Science ↔ Curiosity New NCERT. Science complete hone ke baad English unlock hoga.' },
     { id: 'break-science', start: '17:30', end: '18:00', title: 'Evening Break & Snacks (30m)', kind: 'break' },
-    { id: 'social', start: '18:00', end: '19:30', title: 'SST (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society (round-robin books).' },
-    { id: 'dinner', start: '19:30', end: '20:15', title: 'Dinner & Rest (45m)', kind: 'break' },
-    { id: 'english', start: '20:15', end: '21:35', title: 'English (80m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar ↔ Supplementary Notes (round-robin books).' },
-    { id: 'day-review', start: '21:35', end: '22:30', title: 'Daily 4/4 Completion Gate', kind: 'day-review', detail: 'Sone se pehle bache hue sections aur mistakes finish karke 4/4 complete karo.' }
+    { id: 'english', start: '18:00', end: '19:20', title: '3. English (80m • Unlocks after Science)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar ↔ Supplementary Notes. English complete hone ke baad Maths unlock hoga.' },
+    { id: 'dinner', start: '19:20', end: '20:05', title: 'Dinner & Rest (45m)', kind: 'break' },
+    { id: 'math', start: '20:05', end: '21:35', title: '4. Maths (90m • Unlocks after English)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Old Maths ↔ Ganita Prakash. Maths complete hone par daily 4/4 target complete hoga.' },
+    { id: 'day-review', start: '21:35', end: '22:30', title: 'Daily 4/4 Completion Gate', kind: 'day-review', detail: 'Sone se pehle SST → Science → English → Maths 4/4 complete karo.' }
   ];
 
   const SUNDAY_BLOCKS = [
     WAKEUP_BLOCK,
-    { id: 'weekly-test', start: '13:00', end: '15:00', title: 'Weekly test', kind: 'route', route: 'tests', detail: 'Start your weekly practice test.' },
-    { id: 'answer-check', start: '15:00', end: '16:00', title: 'Check answers', kind: 'route', route: 'performance', detail: 'Review your latest answers and scores.' },
-    { id: 'weak-revision', start: '16:00', end: '18:00', title: 'Weak-topic & backlog catch-up', kind: 'route', route: 'mistakes', detail: 'Review mistakes and complete any pending chapters.' },
+    { id: 'sunday-revision-1', start: '10:00', end: '12:00', title: 'Sunday Revision: Weak (<80%) Chapters', kind: 'sunday-revision', detail: 'Sirf revision — koi naya syllabus nahi! Pehle <80% accuracy wale chapters retest karo.' },
+    { id: 'sunday-lunch', start: '12:00', end: '13:00', title: 'Lunch & Rest', kind: 'break' },
+    { id: 'weekly-test', start: '13:00', end: '15:00', title: 'Combined Weekly Revision Test', kind: 'route', route: 'tests', detail: 'Mon–Sat ke revised aur weak chapters ka weekly test do.' },
+    { id: 'answer-check', start: '15:00', end: '16:00', title: '80–89% Chapters Quick Revision', kind: 'sunday-revision', detail: '80–89.99% accuracy wale chapters dubara revise karke 90%+ lao.' },
+    { id: 'weak-revision', start: '16:00', end: '18:00', title: 'Mistakes & Parent-Selected Revision', kind: 'route', route: 'mistakes', detail: 'Repeated mistakes aur Parent ke select kiye revision chapters khatam karo.' },
     { id: 'sunday-rest', start: '18:00', end: '23:59', title: 'Rest time', kind: 'break' }
   ];
 
@@ -212,7 +215,20 @@
           overrideReason = 'priority';
         }
       }
-      // 2. Parent Today's Study Plan target chapter for this track
+      // 2. Accuracy < 80% auto-retry weak chapter (mandatory next-day revision queue)
+      if (!chosen && !overrideReason) {
+        const weakRetryCh = ordered.find((c) => {
+          const st = stats[c.id];
+          if (!st) return false;
+          const acc = st.attemptsCount > 0 ? Number(st.accuracy) : null;
+          return acc !== null && acc < 80;
+        });
+        if (weakRetryCh) {
+          chosen = weakRetryCh;
+          overrideReason = 'weak_retry';
+        }
+      }
+      // 3. Parent Today's Study Plan target chapter for this track
       if (!chosen && planTargetIds.length > 0) {
         for (const tid of planTargetIds) {
           const planCh = ordered.find((c) => c.id === tid);
@@ -223,11 +239,11 @@
           }
         }
       }
-      // 3. Today's locked chapter
+      // 4. Today's locked chapter
       if (!chosen && lockedId) {
         chosen = ordered.find((c) => c.id === lockedId) || null;
       }
-      // 4. First incomplete chapter in Round-Robin interleaved queue
+      // 5. First incomplete chapter in Round-Robin interleaved queue
       if (!chosen) {
         chosen = ordered.find((c) => !isDone(c)) || ordered[ordered.length - 1] || null;
       }
@@ -271,14 +287,118 @@
       await global.ARStorage.setKV(MISSION_LOCK_KEY, { dateKey, chapters: nextChapters });
     }
 
+    const isSundayRevisionOnly = now.getDay() === 0;
+    let prevDone = true;
+    let prevLabel = '';
+    let activeTrack = null;
+    const sequencedItems = items.map((it, idx) => {
+      const unlocked = isSundayRevisionOnly ? true : (idx === 0 ? true : prevDone);
+      if (unlocked && !it.completed && !activeTrack) activeTrack = it;
+      const out = {
+        ...it,
+        sequenceIndex: idx,
+        assignmentType: it.overrideReason === 'weak_retry' || isSundayRevisionOnly ? 'revision' : 'original',
+        unlocked,
+        locked: !unlocked,
+        lockedByLabel: unlocked ? '' : prevLabel
+      };
+      prevDone = prevDone && Boolean(it.completed);
+      prevLabel = it.label || it.key;
+      return out;
+    });
+
     const byKey = {};
-    items.forEach((it) => { byKey[it.key] = it; });
+    sequencedItems.forEach((it) => { byKey[it.key] = it; });
+    const completedCount = sequencedItems.filter((it) => it.completed).length;
     return {
       dateKey,
-      items,
+      isSundayRevisionOnly,
+      sequenceOrder: DAILY_SEQUENCE_ORDER,
+      activeTrack,
+      items: sequencedItems,
       byKey,
-      completedCount: items.filter((it) => it.completed).length,
-      totalCount: items.length
+      completedCount,
+      totalCount: sequencedItems.length,
+      allCompleted: sequencedItems.length > 0 && completedCount >= sequencedItems.length
+    };
+  }
+
+  function classifyChapterAccuracy(accuracy) {
+    const num = Number(accuracy);
+    if (!Number.isFinite(num)) {
+      return { tier: 'pending', label: 'Test Pending', badgeClass: 'badge-neutral', autoAssignNextDay: false, sundayRevision: false, parentControl: false };
+    }
+    if (num >= 90) {
+      return { tier: 'parent_control', label: 'Parent Control (≥90%)', badgeClass: 'badge-success', autoAssignNextDay: false, sundayRevision: false, parentControl: true };
+    }
+    if (num >= 80) {
+      return { tier: 'sunday_revision', label: 'Sunday Revision (80–89%)', badgeClass: 'badge-warning', autoAssignNextDay: false, sundayRevision: true, parentControl: false };
+    }
+    return { tier: 'next_day_retry', label: 'Auto-Assign Next Day (<80%)', badgeClass: 'badge-danger', autoAssignNextDay: true, sundayRevision: true, parentControl: false };
+  }
+
+  function buildVoiceAlertScript(eventType, ctx = {}) {
+    const label = ctx.label || 'current subject';
+    const nextLabel = ctx.nextLabel || 'agla subject';
+    const lockedBy = ctx.lockedByLabel || 'pehle wala subject';
+    const pendingLabels = Array.isArray(ctx.pendingLabels) ? ctx.pendingLabels : [];
+    if (eventType === 'sequence_locked') {
+      return `Ali, pehle ${lockedBy} ka chapter complete karo. Uske baad ${label} unlock hoga.`;
+    }
+    if (eventType === 'subject_start') {
+      return `Ali, ab ${label} ka time hai. Apna chapter complete karo${nextLabel ? `, uske baad ${nextLabel} unlock hoga.` : '.'}`;
+    }
+    if (eventType === 'pending_reminder') {
+      if (pendingLabels.length > 0) {
+        return `Ali, ${pendingLabels.join(' aur ')} abhi baaki hain. Apna daily target jaldi complete karo.`;
+      }
+      return `Ali, ${label} abhi complete nahi hua hai. Jaldi khatam karo taaki agla syllabus unlock ho.`;
+    }
+    if (eventType === 'daily_complete') {
+      return 'Ali, shabaash! Aaj ke chaaron subjects Social Science, Science, English aur Mathematics ka target complete ho gaya hai.';
+    }
+    if (eventType === 'sunday_revision') {
+      const cnt = Number(ctx.revisionCount) || 0;
+      return cnt > 0
+        ? `Ali, aaj Sunday hai, sirf revision! Tumhare ${cnt} chapters ki accuracy kam hai. Unki revision karni hai, koi naya chapter nahi hoga.`
+        : 'Ali, aaj Sunday hai — revision aur weekly test ka din hai.';
+    }
+    return `Ali, ${label} par dhyaan do aur apna target complete karo.`;
+  }
+
+  let lastVoiceEventAt = 0;
+  async function announceVoiceEvent(eventType, ctx = {}, opts = {}) {
+    const force = Boolean(opts.force);
+    const nowMs = Date.now();
+    const cooldownMs = Number(opts.cooldownMs || 45000);
+    if (!force && nowMs - lastVoiceEventAt < cooldownMs) return false;
+    const prefs = await getAlertPrefs();
+    if (!force && prefs && prefs.voiceEnabled === false) return false;
+    const text = buildVoiceAlertScript(eventType, ctx);
+    lastVoiceEventAt = nowMs;
+    speakScheduleLine(text);
+    return text;
+  }
+
+  function isChapterLockedByDailySequence(chapterId, subjects, dailyMission) {
+    if (!chapterId || !dailyMission || dailyMission.isSundayRevisionOnly) return { locked: false };
+    const trackBySub = new Map();
+    SYLLABUS_TRACKS.forEach((t) => t.subjectIds.forEach((sid) => trackBySub.set(sid, t.key)));
+    let chTrackKey = null;
+    for (const s of (Array.isArray(subjects) ? subjects : [])) {
+      if ((s.chapters || []).some((c) => c.id === chapterId)) {
+        chTrackKey = trackBySub.get(s.id) || null;
+        break;
+      }
+    }
+    if (!chTrackKey) return { locked: false };
+    const trackItem = dailyMission.byKey?.[chTrackKey];
+    if (!trackItem || trackItem.unlocked) return { locked: false, trackItem };
+    return {
+      locked: true,
+      trackItem,
+      lockedByLabel: trackItem.lockedByLabel || 'previous subject',
+      message: buildVoiceAlertScript('sequence_locked', { label: trackItem.label, lockedByLabel: trackItem.lockedByLabel })
     };
   }
 
@@ -1299,6 +1419,11 @@
     openTimetable,
     getLiveScheduleSummary,
     getDailyFourChapterMission,
+    classifyChapterAccuracy,
+    buildVoiceAlertScript,
+    announceVoiceEvent,
+    isChapterLockedByDailySequence,
+    DAILY_SEQUENCE_ORDER,
     getNextIncompleteTab,
     displayTime,
     getAlertPrefs,

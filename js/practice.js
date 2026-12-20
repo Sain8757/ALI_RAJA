@@ -1149,6 +1149,43 @@
       subjects, questions, attempts, mockExams, mistakes, chapterStates: updatedStates, chapterTests, dailyChapterExams
     });
 
+    // Enforce mandatory daily sequence lock (SST -> Science -> English -> Maths)
+    if (global.ARSchedule?.getDailyFourChapterMission && global.ARSchedule?.isChapterLockedByDailySequence) {
+      try {
+        const dailyMission = await global.ARSchedule.getDailyFourChapterMission(subjects, stats.chapterStats, new Date(), { settings, chapterStates: updatedStates });
+        const lockCheck = global.ARSchedule.isChapterLockedByDailySequence(chapterId, subjects, dailyMission);
+        if (lockCheck && lockCheck.locked) {
+          const active = dailyMission.activeTrack;
+          global.ARSchedule.announceVoiceEvent?.('sequence_locked', {
+            label: lockCheck.trackItem?.label || section.shortName || section.name,
+            lockedByLabel: lockCheck.lockedByLabel
+          });
+          container.innerHTML = `
+            <div class="card" style="max-width:560px;margin:28px auto;text-align:center;border:2px dashed #f59e0b;background:#fffbeb;">
+              <div style="font-size:2.4rem;margin-bottom:8px;">🔒</div>
+              <h2 class="section-heading" style="color:var(--navy-900);margin-bottom:6px;">
+                ${global.ARAnalytics.escapeHtml(lockCheck.trackItem?.label || 'Subject')} Abhi Locked Hai
+              </h2>
+              <p style="color:#92400e;font-weight:600;margin:0 0 14px;">
+                ${global.ARAnalytics.escapeHtml(lockCheck.message || 'Pehle wala subject complete karo.')}
+              </p>
+              <div class="row-wrap" style="justify-content:center;gap:8px;">
+                ${active?.chapter ? `<button type="button" class="btn btn-primary" id="seq-jump-active">Go to ${global.ARAnalytics.escapeHtml(active.label)}: ${global.ARAnalytics.escapeHtml(active.chapter.title)} &rarr;</button>` : ''}
+                <button type="button" class="btn btn-secondary" id="seq-back-dash">Back to Dashboard</button>
+              </div>
+            </div>
+          `;
+          container.querySelector('#seq-jump-active')?.addEventListener('click', () => {
+            global.ARApp.navigate('chapter', { chapterId: active.chapter.id, tab: active.nextTab || 'notes' });
+          });
+          container.querySelector('#seq-back-dash')?.addEventListener('click', () => {
+            global.ARApp.navigate('dashboard');
+          });
+          return;
+        }
+      } catch (_seqErr) {}
+    }
+
     const chStat = stats.chapterStats[chapterId];
     const curatedQuestions = questions.filter((q) => (q.chapter || q.chapterId) === chapterId);
     const vocabIdSet = new Set((glossaryWords || []).map((w) => w.wordId).filter(Boolean));

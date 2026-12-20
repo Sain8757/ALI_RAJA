@@ -1514,6 +1514,64 @@
         chapterStates
       });
 
+      // Weekly Mon-Sat completed/tested chapters & Accuracy-based Sunday revision plan
+      const nowDt = new Date();
+      const diffFromMon = (nowDt.getDay() + 6) % 7;
+      const monKey = global.ARStorage.todayKey(new Date(nowDt.getTime() - (diffFromMon * 86400000)));
+      const satMs = nowDt.getTime() + ((nowDt.getDay() === 0 ? -1 : (6 - nowDt.getDay())) * 86400000);
+      const satKey = global.ARStorage.todayKey(new Date(satMs));
+      const wkRowsMap = new Map();
+      const wkSeenEx = new Set();
+      [...(allExams || []), ...(attempts || [])].forEach((ex) => {
+        if (!ex || !ex.submittedAt) return;
+        const eid = ex.id || ex.attemptId || `${ex.examType}_${ex.chapterId}_${ex.submittedAt}`;
+        if (wkSeenEx.has(eid)) return;
+        wkSeenEx.add(eid);
+        const exType = ex.examType || 'chapter_test';
+        if (!['chapter_test', 'daily_chapter', 'parent_assigned_test'].includes(exType)) return;
+        const dk = ex.dateKey || global.ARStorage.todayKey(new Date(ex.submittedAt));
+        if (dk < monKey || dk > satKey) return;
+        const cids = ex.chapterId ? [ex.chapterId] : (Array.isArray(ex.chapterIds) ? ex.chapterIds.slice(0, 1) : []);
+        cids.forEach((cid) => {
+          const ch = chapterMap.get(cid);
+          if (!ch) return;
+          const tot = Number(ex.totalQuestions ?? ex.maxScore ?? 0);
+          const cor = Number(ex.correctCount ?? ex.score ?? 0);
+          const inc = Number(ex.incorrectCount ?? Math.max(0, tot - cor));
+          const acc = Number.isFinite(Number(ex.accuracy)) ? Number(ex.accuracy) : (tot > 0 ? Math.round((cor / tot) * 100) : 0);
+          const cur = wkRowsMap.get(cid) || {
+            chapterId: cid,
+            title: ch.title || cid,
+            subjectName: ch.subjectName || '',
+            completionDateKey: dk,
+            totalQuestions: 0,
+            correctAnswers: 0,
+            incorrectAnswers: 0,
+            latestAccuracy: acc,
+            attemptsCount: 0,
+            lastAt: 0
+          };
+          cur.attemptsCount += 1;
+          cur.totalQuestions += tot;
+          cur.correctAnswers += cor;
+          cur.incorrectAnswers += inc;
+          const subMs = new Date(ex.submittedAt).getTime() || 0;
+          if (subMs >= cur.lastAt) {
+            cur.lastAt = subMs;
+            cur.latestAccuracy = acc;
+            cur.completionDateKey = dk;
+          }
+          wkRowsMap.set(cid, cur);
+        });
+      });
+      const weeklyChapterRows = [...wkRowsMap.values()].map((r) => {
+        const tier = r.latestAccuracy >= 90 ? 'parent_control' : (r.latestAccuracy >= 80 ? 'sunday_revision' : 'next_day_retry');
+        const statusLabel = tier === 'parent_control' ? 'Parent Control (≥90%)' : (tier === 'sunday_revision' ? 'Sunday Rev (80–89%)' : 'Auto-Retry (<80%)');
+        const badgeClass = tier === 'parent_control' ? 'badge-success' : (tier === 'sunday_revision' ? 'badge-warning' : 'badge-danger');
+        return { ...r, tier, statusLabel, badgeClass };
+      }).sort((a, b) => a.latestAccuracy - b.latestAccuracy || b.lastAt - a.lastAt);
+      const sundayRevRows = weeklyChapterRows.filter((r) => r.tier !== 'parent_control');
+
       let qFilterStatus = 'all';
       let qFilterChapter = 'all';
       let visibleLimit = 20;
@@ -2097,6 +2155,66 @@
             </div>
           </details>
 
+          <details class="par-acc par-mod-card is-mod-assign" data-par-acc="weekly_assign" ${accOpenAttr('weekly_assign', false)}>
+            <summary>
+              <div class="par-acc-left">
+                <span class="par-mod-ico is-assign">${ico('calendar', 16)}</span>
+                <div class="par-acc-title-wrap">
+                  <span class="par-acc-title">Mon&ndash;Sat Completed Chapters &amp; Sunday Revision</span>
+                  <span class="par-acc-sub">≥90% Parent Control &bull; 80&ndash;89% Sunday &bull; &lt;80% Next-Day Auto-Retry</span>
+                </div>
+              </div>
+              <div class="par-acc-right">
+                <span class="badge badge-navy">${weeklyChapterRows.length} Ch &bull; ${sundayRevRows.length} Rev</span>
+                <span class="par-acc-chevron">▾</span>
+              </div>
+            </summary>
+            <div class="par-acc-body">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                <span class="small-note">Week: <strong>${esc(monKey)}</strong> &rarr; <strong>${esc(satKey)}</strong> (No new syllabus on Sunday)</span>
+                ${weeklyChapterRows.length > 0 ? `
+                  <div class="row-wrap" style="gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="par-wk-sel-weak">Select Weak (&lt;90%)</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="par-wk-assign-test" ${!navigator.onLine ? 'disabled' : ''}>Assign Combined Weekly Test</button>
+                  </div>
+                ` : ''}
+              </div>
+              ${weeklyChapterRows.length > 0 ? `
+                <div class="par-compact-list">
+                  ${weeklyChapterRows.map((r) => `
+                    <label class="par-exam-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;cursor:pointer;">
+                      <div class="row-wrap" style="gap:10px;align-items:center;min-width:0;flex:1;">
+                        <input type="checkbox" data-wk-ch="${esc(r.chapterId)}" ${r.tier !== 'parent_control' ? 'checked' : ''}>
+                        <div class="par-exam-row-main">
+                          <div class="par-exam-row-title">${esc(r.title)}</div>
+                          <div class="par-exam-row-meta">
+                            <strong>${esc(r.subjectName)}</strong>
+                            <span>${esc(r.completionDateKey)}</span>
+                            <span>${r.totalQuestions} Qs (${r.correctAnswers}✓ / ${r.incorrectAnswers}✗)</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="par-acc-right">
+                        <span class="badge ${r.badgeClass}">${r.latestAccuracy}% &bull; ${esc(r.statusLabel)}</span>
+                      </div>
+                    </label>
+                  `).join('')}
+                </div>
+                ${sundayRevRows.length > 0 ? `
+                  <div class="card card-compact card-sky" style="margin-top:10px;">
+                    <strong style="font-size:0.84rem;color:var(--navy-900);">Auto Sunday Revision Schedule (${sundayRevRows.length} Chapters)</strong>
+                    <div class="par-item-metrics" style="margin-top:6px;">
+                      ${sundayRevRows.map((s, idx) => {
+                        const mins = s.latestAccuracy < 80 ? (sundayRevRows.length > 5 ? 30 : 40) : 25;
+                        return `<span class="par-metric-chip ${s.latestAccuracy < 80 ? 'is-wrong' : 'is-warn'}">${idx + 1}. ${esc(s.title)} (${mins}m • ${s.latestAccuracy}%)</span>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              ` : '<div class="notice-banner is-info">Is Mon&ndash;Sat week mein abhi koi chapter test complete nahi hua hai.</div>'}
+            </div>
+          </details>
+
           ${jmiReadiness ? `
             <details class="par-acc par-mod-card is-mod-mission" data-par-acc="jmi" ${accOpenAttr('jmi', false)}>
               <summary>
@@ -2260,6 +2378,32 @@
           const key = det.getAttribute('data-par-acc');
           if (key) openAccMap[key] = false;
         });
+      });
+
+      panel.querySelector('#par-wk-sel-weak')?.addEventListener('click', () => {
+        const weakSet = new Set(weeklyChapterRows.filter((r) => r.tier !== 'parent_control').map((r) => r.chapterId));
+        panel.querySelectorAll('[data-wk-ch]').forEach((cb) => { cb.checked = weakSet.has(cb.getAttribute('data-wk-ch')); });
+      });
+      panel.querySelector('#par-wk-assign-test')?.addEventListener('click', async () => {
+        const selIds = [...panel.querySelectorAll('[data-wk-ch]')].filter((cb) => cb.checked).map((cb) => cb.getAttribute('data-wk-ch')).slice(0, 8);
+        if (selIds.length === 0) return global.ARApp.showToast('Kam se kam 1 chapter select karein.', 'warning');
+        const btn = panel.querySelector('#par-wk-assign-test');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await global.ARApi.parentAction('assign_custom_test', {
+            title: `Weekly Combined Test (${selIds.length} Ch)`,
+            questionCount: selIds.length <= 2 ? 25 : 50,
+            difficultyMode: 'Mixed',
+            mistakesOnly: false,
+            chapterIds: selIds
+          });
+          if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+          global.ARApp.showToast('Combined Weekly Test assigned to Ali ✓ (Daily sequence untouched)', 'success');
+          renderOverviewTab(panel);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not assign weekly test.', 'danger');
+          if (btn) btn.disabled = !navigator.onLine;
+        }
       });
 
       panel.querySelector('#par-day-select')?.addEventListener('change', (ev) => {
