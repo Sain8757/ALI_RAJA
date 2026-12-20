@@ -1638,15 +1638,20 @@
 
     const sizeMb = (Number(pdfMeta.fileSize || 0) / (1024 * 1024)).toFixed(2);
     const ncertReqSec = Math.max(0, Number(settings?.ncertMinMinutes ?? 30)) * 60;
+    const cleanChTitle = String(chapter.title || 'Chapter')
+      .replace(/^Chapter\s+\d+\s*:\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const displayBookTitle = `${cleanChTitle} NCERT Book`;
     panel.innerHTML = `
       <div class="stack">
         <div class="card card-sky">
           <div class="row-wrap" style="justify-content:space-between;gap:12px;">
             <div>
               <span class="badge badge-navy">NCERT Book PDF</span>
-              <h2 class="section-heading" style="margin:8px 0 4px;">${esc(pdfMeta.fileName || chapter.title + '.pdf')}</h2>
+              <h2 class="section-heading" style="margin:8px 0 4px;">${esc(displayBookTitle)}</h2>
               <p class="small-note" style="margin:0;">
-                Size: ${sizeMb} MB • Uploaded ${pdfMeta.uploadedAt ? new Date(pdfMeta.uploadedAt).toLocaleDateString() : 'by Parent'}
+                ${pdfMeta.fileName ? `File: ${esc(pdfMeta.fileName)} &bull; ` : ''}Size: ${sizeMb} MB &bull; Uploaded ${pdfMeta.uploadedAt ? new Date(pdfMeta.uploadedAt).toLocaleDateString() : 'by Parent'}
               </p>
             </div>
             <div class="row-wrap" style="gap:8px;">

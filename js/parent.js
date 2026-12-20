@@ -4027,6 +4027,10 @@
                     <strong style="color:var(--navy-900);">NCERT Book PDF</strong>
                     <span class="badge badge-neutral" id="par-pdf-status-badge">No PDF</span>
                   </div>
+                  <a id="par-pdf-search-link" href="https://www.google.com/search?q=class+8th+ncert+pdf" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="justify-content:space-between;text-align:left;background:var(--white);border:1px dashed var(--sky-600);color:var(--navy-900);">
+                    <span id="par-pdf-search-label">&#128269; Class 8th NCERT PDF</span>
+                    <span>Search &nearr;</span>
+                  </a>
                   <div id="par-pdf-current-info" class="small-note">No NCERT PDF uploaded yet.</div>
                   <div class="form-field">
                     <label class="form-label" for="par-pdf-file">Upload Chapter PDF (max 25 MB)</label>
@@ -4306,6 +4310,20 @@
         const pdfBadge = panel.querySelector('#par-pdf-status-badge');
         const pdfInfo = panel.querySelector('#par-pdf-current-info');
         const pdfDelBtn = panel.querySelector('#par-pdf-delete');
+        const pdfSearchLink = panel.querySelector('#par-pdf-search-link');
+        const pdfSearchLabel = panel.querySelector('#par-pdf-search-label');
+        const cleanChName = String(ch.title || chId || 'Chapter')
+          .replace(/^Chapter\s+\d+\s*:\s*/i, '')
+          .replace(/\([^)]*\)/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const searchQuery = `${cleanChName} class 8th ncert pdf`;
+        if (pdfSearchLink) {
+          pdfSearchLink.href = `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`;
+        }
+        if (pdfSearchLabel) {
+          pdfSearchLabel.textContent = `🔍 ${searchQuery}`;
+        }
         if (ch.ncertPdf && ch.ncertPdf.uploadId) {
           const sizeMb = (Number(ch.ncertPdf.fileSize || 0) / (1024 * 1024)).toFixed(2);
           if (pdfBadge) { pdfBadge.className = 'badge badge-success'; pdfBadge.textContent = 'PDF ✓'; }
