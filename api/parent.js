@@ -797,7 +797,7 @@ module.exports = withAuth(async function handler(req, res) {
     if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
     const subject = await db.collection('subjects').findOne({ id: chapter.subjectId });
 
-    const candidates = await findBestChapterVideos(chapter.title, subject?.name || '', 3);
+    const candidates = await findBestChapterVideos(chapter.title, subject?.name || '', 4);
     const check = validateChapterVideosInput(candidates);
     if (!check.valid || check.videos.length === 0) {
       return sendError(res, 404, 'Could not find embeddable YouTube One-Shot videos for this chapter right now.', 'YOUTUBE_NOT_FOUND');
@@ -827,7 +827,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     const results = await Promise.all(chapters.map(async (ch) => {
       try {
-        const candidates = await findBestChapterVideos(ch.title, subMap.get(ch.subjectId) || '', 3);
+        const candidates = await findBestChapterVideos(ch.title, subMap.get(ch.subjectId) || '', 4);
         const check = validateChapterVideosInput(candidates);
         if (!check.valid || check.videos.length === 0) {
           return { chapterId: ch.id, ok: false, count: 0 };

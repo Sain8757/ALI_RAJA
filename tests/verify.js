@@ -251,20 +251,22 @@ async function run() {
   assert.strictEqual(extractYouTubeVideoId('https://youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   assert.strictEqual(extractYouTubeVideoId('https://example.com/video'), null);
 
-  const valid3 = validateChapterVideosInput([
+  const valid4 = validateChapterVideosInput([
     { title: 'V1', url: 'https://youtu.be/dQw4w9WgXcQ' },
     { title: 'V2', url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE' },
-    { title: 'V3', url: 'https://www.youtube.com/shorts/aqz-KE-bpKQ' }
+    { title: 'V3', url: 'https://www.youtube.com/shorts/aqz-KE-bpKQ' },
+    { title: 'V4 NCERT Tutorial', url: 'https://www.youtube.com/watch?v=oHg5SJYRHA0' }
   ]);
-  assert.strictEqual(valid3.valid, true);
-  assert.strictEqual(valid3.videos.length, 3);
-  const invalid4 = validateChapterVideosInput([
+  assert.strictEqual(valid4.valid, true);
+  assert.strictEqual(valid4.videos.length, 4);
+  const invalid5 = validateChapterVideosInput([
     { url: 'https://youtu.be/dQw4w9WgXcQ' },
     { url: 'https://youtu.be/M7lc1UVf-VE' },
     { url: 'https://youtu.be/aqz-KE-bpKQ' },
-    { url: 'https://youtu.be/oHg5SJYRHA0' }
+    { url: 'https://youtu.be/oHg5SJYRHA0' },
+    { url: 'https://youtu.be/9bZkp7q19f0' }
   ]);
-  assert.strictEqual(invalid4.valid, false);
+  assert.strictEqual(invalid5.valid, false);
 
   const mixedOne = allocateSelectedChapterQuotas([25], 'Mixed');
   assert.deepStrictEqual(mixedOne, [{ Easy: 10, Moderate: 10, Hard: 5 }]);

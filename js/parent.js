@@ -1220,7 +1220,7 @@
     }));
 
     let activeLocks = Object.values(geminiLocks || {}).filter((l) => l && l.locked);
-    const missingVidChs = allChapterEntries.filter((c) => !Array.isArray(c.youtubeVideos) || c.youtubeVideos.length < 3).length;
+    const missingVidChs = allChapterEntries.filter((c) => !Array.isArray(c.youtubeVideos) || c.youtubeVideos.length < 4).length;
     const pendingMistakeCount = mistakes.filter((m) => !m.revised).length;
 
     const validTabs = new Set(['overview', 'history', 'media', 'pyq', 'settings']);
@@ -4003,15 +4003,15 @@
               <div class="grid-2" style="align-items:start;">
                 <form id="par-videos-form" class="card card-sky stack" style="gap:10px;">
                   <div class="row-wrap" style="justify-content:space-between;gap:8px;">
-                    <strong style="color:var(--navy-900);">YouTube Videos (Max 3)</strong>
-                    <span class="badge badge-navy" id="par-vid-count-badge">0 / 3</span>
+                    <strong style="color:var(--navy-900);">YouTube Videos (Max 4)</strong>
+                    <span class="badge badge-navy" id="par-vid-count-badge">0 / 4</span>
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" id="par-yt-autofill-one" ${!navigator.onLine ? 'disabled' : ''}>
-                    Auto-Find Best 3 JMI/AMU 1-Shot Videos
+                    Auto-Find 3 JMI/AMU + NCERT Tutorial 6,7,8
                   </button>
-                  ${[0, 1, 2].map((slot) => `
+                  ${[0, 1, 2, 3].map((slot) => `
                     <div class="card card-compact stack" style="gap:6px;background:var(--white);">
-                      <div class="small-note" style="font-weight:700;color:var(--navy-900);">Video #${slot + 1}</div>
+                      <div class="small-note" style="font-weight:700;color:var(--navy-900);">${slot === 3 ? 'Video #4 (NCERT TUTORIAL 6,7 &amp; 8)' : `Video #${slot + 1}`}</div>
                       <input type="text" class="input" id="par-yt-title-${slot}" maxlength="140" placeholder="Video title">
                       <input type="url" class="input" id="par-yt-url-${slot}" placeholder="https://www.youtube.com/watch?v=...">
                     </div>
@@ -4219,7 +4219,7 @@
                         </div>
                         <div class="par-item-metrics">
                           <span class="par-metric-chip ${hasPdf ? 'is-right' : 'is-warn'}">${hasPdf ? 'PDF ✓' : 'No PDF'}</span>
-                          <span class="par-metric-chip ${vCount > 0 ? 'is-right' : ''}">${vCount}/3 Videos</span>
+                          <span class="par-metric-chip ${vCount > 0 ? 'is-right' : ''}">${vCount}/4 Videos</span>
                         </div>
                       </div>
                     `;
@@ -4293,10 +4293,10 @@
         const pregenStatus = panel.querySelector('#par-pregen-status');
         if (pregenStatus) pregenStatus.textContent = '';
         if (pregenBtn) pregenBtn.disabled = !(ch.ncertPdf && ch.ncertPdf.uploadId && navigator.onLine);
-        const vids = Array.isArray(ch.youtubeVideos) ? ch.youtubeVideos.slice(0, 3) : [];
+        const vids = Array.isArray(ch.youtubeVideos) ? ch.youtubeVideos.slice(0, 4) : [];
         const countBadge = panel.querySelector('#par-vid-count-badge');
-        if (countBadge) countBadge.textContent = `${vids.length} / 3`;
-        [0, 1, 2].forEach((slot) => {
+        if (countBadge) countBadge.textContent = `${vids.length} / 4`;
+        [0, 1, 2, 3].forEach((slot) => {
           const titleEl = panel.querySelector(`#par-yt-title-${slot}`);
           const urlEl = panel.querySelector(`#par-yt-url-${slot}`);
           if (titleEl) titleEl.value = vids[slot]?.title || '';
@@ -4416,7 +4416,7 @@
       });
 
       panel.querySelector('#par-yt-autofill-all')?.addEventListener('click', async () => {
-        const targetChapters = allChapterEntries.filter((c) => !Array.isArray(c.youtubeVideos) || c.youtubeVideos.length < 3);
+        const targetChapters = allChapterEntries.filter((c) => !Array.isArray(c.youtubeVideos) || c.youtubeVideos.length < 4);
         if (targetChapters.length === 0) return global.ARApp.showToast('All 110 chapters already have 3 videos!', 'success');
         const startBtn = panel.querySelector('#par-yt-autofill-all');
         const wrap = panel.querySelector('#par-yt-bulk-wrap');
@@ -4457,7 +4457,7 @@
         e.preventDefault();
         const chapterId = mediaChapterSelect?.value;
         if (!chapterId) return;
-        const videos = [0, 1, 2].map((slot) => ({
+        const videos = [0, 1, 2, 3].map((slot) => ({
           title: panel.querySelector(`#par-yt-title-${slot}`)?.value.trim() || '',
           url: panel.querySelector(`#par-yt-url-${slot}`)?.value.trim() || ''
         })).filter((v) => v.url);
