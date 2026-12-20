@@ -5563,6 +5563,54 @@
                 <div id="par-pyq-weightage-box" class="stack" style="gap:6px;"></div>
               </div>
             </div>
+            ${(() => {
+              const allPyqQs = questions.filter((q) => q && (q.isPyq || String(q.chapterId || '').startsWith('pyq-')) && !q.disabledByParent);
+              if (allPyqQs.length === 0) return '';
+              const combChMap = new Map();
+              for (const q of allPyqQs) {
+                const sName = q.syllabusSubjectName || q.syllabusSubjectId || 'General';
+                const cTitle = q.syllabusChapterTitle || q.topic || 'General';
+                const key = `${sName}::${cTitle}`;
+                const cur = combChMap.get(key) || { subjectName: sName, chapterTitle: cTitle, count: 0, years: {} };
+                cur.count += 1;
+                if (q.pyqYear) cur.years[q.pyqYear] = (cur.years[q.pyqYear] || 0) + 1;
+                combChMap.set(key, cur);
+              }
+              const combList = [...combChMap.values()].sort((a, b) => b.count - a.count);
+              return `
+                <details class="par-acc" style="margin-top:14px;">
+                  <summary style="padding:11px 14px;">
+                    <div class="par-acc-left">
+                      <span class="par-mod-ico is-pyq">${ico('barChart', 16)}</span>
+                      <div class="par-acc-title-wrap">
+                        <span class="par-acc-title">All Uploaded Papers Combined Chapter Weightage (${allPyqQs.length} Qs)</span>
+                        <span class="par-acc-sub">Saare PDFs/JSONs mila kar kis chapter se kitne sawaal aaye</span>
+                      </div>
+                    </div>
+                    <div class="par-acc-right">
+                      <span class="badge badge-navy">${combList.length} Chapters</span>
+                      <span class="par-acc-chevron">▾</span>
+                    </div>
+                  </summary>
+                  <div class="par-acc-body">
+                    <div class="par-item-grid">
+                      ${combList.map((cw) => `
+                        <div class="par-item-card" style="padding:10px 12px;">
+                          <div class="par-item-head">
+                            <div>
+                              <div class="small-note" style="font-weight:700;color:var(--sky-700);">${esc(cw.subjectName)}</div>
+                              <strong style="font-size:0.86rem;color:var(--navy-900);">${esc(cw.chapterTitle)}</strong>
+                            </div>
+                            <span class="badge badge-navy">${cw.count} Qs</span>
+                          </div>
+                          <div class="small-note">${Object.entries(cw.years).sort((a, b) => Number(b[0]) - Number(a[0])).map(([y, c]) => `${y}: ${c}Q`).join(' • ')}</div>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                </details>
+              `;
+            })()}
           </div>
         </div>
       `;
@@ -5635,8 +5683,8 @@
                 <div class="par-item-metrics">
                   ${[...subMap.entries()].sort((a, b) => b[1] - a[1]).map(([sn, cnt]) => `<span class="par-metric-chip is-right">${esc(sn)}: ${cnt} Qs</span>`).join('')}
                 </div>
-                <div class="small-note" style="margin-top:4px;">
-                  ${[...chMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([cn, cnt]) => `• ${esc(cn)} (<strong>${cnt}</strong>)`).join('<br>')}
+                <div class="small-note" style="margin-top:4px;max-height:190px;overflow-y:auto;">
+                  ${[...chMap.entries()].sort((a, b) => b[1] - a[1]).map(([cn, cnt]) => `• ${esc(cn)} (<strong>${cnt}</strong>)`).join('<br>')}
                 </div>
               </div>
             `;
@@ -5749,24 +5797,28 @@
         const yr = Number(pyqYearSelect?.value || 2024);
         const subLines = subjects.map((s) => `- ${s.id} (${s.name}): ${(s.chapters || []).map((c) => `${c.id} "${c.title}"`).join(', ')}`).join('\n');
         const prompt = [
-          `Convert the JMI (Jamia Millia Islamia) Class 9 Entrance Question Paper (${yr}) into structured JSON classified strictly against this syllabus.`,
-          `Allowed Subject IDs & Chapters:`,
+          `Read the attached JMI (Jamia Millia Islamia) Class 9 Entrance Question Paper (${yr}) PDF carefully and convert ALL questions into structured JSON, strictly divided & tagged by our Class 8 NCERT Syllabus chapters below.`,
+          `Allowed Subject IDs & Chapters (use exact chapterId in "chapter"):`,
           subLines,
-          `Return ONLY valid JSON:`,
+          `Rules:`,
+          `- Include every question from the PDF in order (questionNumber 1..N).`,
+          `- Map each question to its exact "subject" ID and exact "chapter" ID from the list above so the student can practice chapter-wise (e.g. Rational Numbers, How When and Where, etc.).`,
+          `- Provide a clear 1-2 line "explanation" so the student sees the full solution after answering.`,
+          `- Return ONLY valid JSON (no extra markdown/text):`,
           `{`,
           `  "examTitle": "JAMIA MILLIA ISLAMIA — CLASS IX ENTRANCE (${yr})",`,
           `  "bookletCode": "SET-A",`,
           `  "questions": [`,
           `    {`,
           `      "questionNumber": 1,`,
-          `      "subject": "Exact subjectId from list above e.g. history, math-new, science-new, english-grammar",`,
-          `      "chapter": "Exact chapterId from list above e.g. hist-01 or chapter title",`,
+          `      "subject": "Exact subjectId from list above e.g. history, math-old, math-new, science-old, science-new, english-grammar",`,
+          `      "chapter": "Exact chapterId from list above e.g. math-old-01 or hist-01",`,
           `      "topic": "Short topic",`,
-          `      "difficulty": "Easy | Moderate | Hard",`,
+          `      "difficulty": "Easy" | "Moderate" | "Hard",`,
           `      "question": "Full exact question text",`,
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctAnswer": "A",`,
-          `      "explanation": "Concise solution explanation"`,
+          `      "explanation": "Clear step-by-step solution explanation"`,
           `    }`,
           `  ]`,
           `}`

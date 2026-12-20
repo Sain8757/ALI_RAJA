@@ -3708,6 +3708,41 @@
           </div>
         ` : ''}
 
+        ${chapterWeightList.length > 0 ? `
+          <div class="card card-compact" style="margin-bottom:14px;border:1px solid var(--border-sky);background:var(--white);">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+              <div>
+                <strong style="color:var(--navy-900);font-size:0.94rem;">Chapter-Wise PYQ Practice (${allPyqQuestions.length} Qs Across ${readyYearsCount} Papers)</strong>
+                <div class="small-note">Jo chapter aaj padh liya (e.g. Rational Numbers), uske saare saalon ke JMI PYQs yahin se test dein:</div>
+              </div>
+              <input id="pyq-ch-search" type="search" class="input" style="max-width:220px;padding:6px 10px;" placeholder="Search chapter...">
+            </div>
+            <div class="row-wrap" style="gap:5px;margin-bottom:10px;" id="pyq-ch-sub-pills">
+              <button type="button" class="filter-chip active" data-pyq-ch-sub="all">All (${chapterWeightList.length})</button>
+              ${subjectWeightList.map((sw) => `
+                <button type="button" class="filter-chip" data-pyq-ch-sub="${esc(sw.subjectId)}">${esc(sw.subjectName)}</button>
+              `).join('')}
+            </div>
+            <div class="grid-2" id="pyq-ch-grid" style="gap:8px;max-height:310px;overflow-y:auto;">
+              ${chapterWeightList.filter((cw) => cw.chapterId).map((cw) => {
+                const yrList = Object.entries(cw.years).sort((a, b) => Number(b[0]) - Number(a[0])).map(([y, c]) => `${y}: ${c}Q`).join(' • ');
+                return `
+                  <div class="card card-compact" data-pyq-ch-row data-sub="${esc(cw.subjectId)}" data-search="${esc(`${cw.subjectName} ${cw.chapterTitle}`.toLowerCase())}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--bg-subtle);border:1px solid var(--border-light);">
+                    <div style="min-width:0;flex:1;">
+                      <div class="small-note" style="font-weight:700;color:var(--sky-700);">${esc(cw.subjectName)}</div>
+                      <strong style="font-size:0.86rem;color:var(--navy-900);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(cw.chapterTitle)}</strong>
+                      <div class="small-note" style="font-size:0.72rem;">${esc(yrList)}</div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-pyq-ch-test="${esc(cw.chapterId)}" data-pyq-ch-name="${esc(cw.chapterTitle)}">
+                      ${cw.count} Qs &rarr;
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
         <div class="pyq-square-grid">
           ${pyqYears.map((yr) => {
             const pMeta = pyqByYear.get(yr);
@@ -3783,6 +3818,31 @@
         const sId = btn.getAttribute('data-pyq-sub-test');
         const sName = btn.getAttribute('data-pyq-sub-name');
         startPyqExam('all', { syllabusSubjectId: sId, filterLabel: sName, questionCount: 'all', preserveOrder: true });
+      });
+    });
+
+    let pyqChSubFilter = 'all';
+    const applyPyqChapterGridFilter = () => {
+      const q = (container.querySelector('#pyq-ch-search')?.value || '').trim().toLowerCase();
+      container.querySelectorAll('[data-pyq-ch-row]').forEach((row) => {
+        const matchSub = pyqChSubFilter === 'all' || row.getAttribute('data-sub') === pyqChSubFilter;
+        const matchSearch = !q || (row.getAttribute('data-search') || '').includes(q);
+        row.hidden = !(matchSub && matchSearch);
+      });
+    };
+    container.querySelectorAll('[data-pyq-ch-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pyqChSubFilter = btn.getAttribute('data-pyq-ch-sub') || 'all';
+        container.querySelectorAll('[data-pyq-ch-sub]').forEach((b) => b.classList.toggle('active', b === btn));
+        applyPyqChapterGridFilter();
+      });
+    });
+    container.querySelector('#pyq-ch-search')?.addEventListener('input', applyPyqChapterGridFilter);
+    container.querySelectorAll('[data-pyq-ch-test]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chId = btn.getAttribute('data-pyq-ch-test');
+        const chName = btn.getAttribute('data-pyq-ch-name');
+        startPyqExam('all', { syllabusChapterId: chId, filterLabel: chName, questionCount: 'all', preserveOrder: true });
       });
     });
 
@@ -3863,6 +3923,7 @@
           yrSubSeen.get(sId).count += 1;
         }
         let activeSubFilter = 'all';
+        let activeChFilter = 'all';
         let showPaperPreview = false;
 
         const bodyEl = global.ARApp.openCustomDialog(
@@ -3875,7 +3936,17 @@
         if (!host) return;
 
         function drawBooklet() {
-          const filtered = activeSubFilter === 'all' ? yrQs : yrQs.filter((q) => (q.syllabusSubjectId || 'general') === activeSubFilter);
+          const subFiltered = activeSubFilter === 'all' ? yrQs : yrQs.filter((q) => (q.syllabusSubjectId || 'general') === activeSubFilter);
+          const chCountMap = new Map();
+          for (const q of subFiltered) {
+            if (!q.syllabusChapterId) continue;
+            const cur = chCountMap.get(q.syllabusChapterId) || { chapterId: q.syllabusChapterId, title: q.syllabusChapterTitle || q.topic || q.syllabusChapterId, count: 0 };
+            cur.count += 1;
+            chCountMap.set(q.syllabusChapterId, cur);
+          }
+          const yrChapters = [...chCountMap.values()].sort((a, b) => b.count - a.count);
+          if (activeChFilter !== 'all' && !chCountMap.has(activeChFilter)) activeChFilter = 'all';
+          const filtered = activeChFilter === 'all' ? subFiltered : subFiltered.filter((q) => q.syllabusChapterId === activeChFilter);
           const durMin = Math.max(1, Math.round((filtered.length * 70) / 60));
           const instr = Array.isArray(bMeta.instructions) && bMeta.instructions.length > 0 ? bMeta.instructions : [
             'Same Daily MCQ Exam Mode: 70 seconds per question, selected option locks immediately.',
@@ -3913,12 +3984,24 @@
                 </div>
               </div>
 
+              ${yrChapters.length > 0 ? `
+                <div>
+                  <div class="small-note" style="font-weight:700;margin-bottom:6px;">Chapter-Wise Split (${yrChapters.length} Chapters in ${yr}):</div>
+                  <div class="row-wrap" style="gap:5px;max-height:110px;overflow-y:auto;">
+                    <button type="button" class="filter-chip ${activeChFilter === 'all' ? 'active' : ''}" data-bk-ch="all">All Chapters (${subFiltered.length})</button>
+                    ${yrChapters.map((ch) => `
+                      <button type="button" class="filter-chip ${activeChFilter === ch.chapterId ? 'active' : ''}" data-bk-ch="${esc(ch.chapterId)}">${esc(ch.title)} (${ch.count})</button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
               <div class="row-wrap" style="justify-content:space-between;gap:8px;">
                 <button type="button" class="btn btn-secondary btn-sm" id="bk-toggle-preview">
                   ${showPaperPreview ? 'Hide Questions List' : `📜 Read ${filtered.length} Booklet Questions`}
                 </button>
                 <button type="button" class="btn btn-primary" id="bk-start-exam">
-                  🚀 Start ${activeSubFilter === 'all' ? 'Full' : esc(yrSubSeen.get(activeSubFilter)?.subjectName || '')} Timed Test (${filtered.length} Qs)
+                  🚀 Start ${activeChFilter !== 'all' ? esc(chCountMap.get(activeChFilter)?.title || 'Chapter') : (activeSubFilter === 'all' ? 'Full' : esc(yrSubSeen.get(activeSubFilter)?.subjectName || ''))} Timed Test (${filtered.length} Qs)
                 </button>
               </div>
 
@@ -3943,6 +4026,13 @@
           host.querySelectorAll('[data-bk-sub]').forEach((b) => {
             b.addEventListener('click', () => {
               activeSubFilter = b.getAttribute('data-bk-sub') || 'all';
+              activeChFilter = 'all';
+              drawBooklet();
+            });
+          });
+          host.querySelectorAll('[data-bk-ch]').forEach((b) => {
+            b.addEventListener('click', () => {
+              activeChFilter = b.getAttribute('data-bk-ch') || 'all';
               drawBooklet();
             });
           });
@@ -3954,7 +4044,10 @@
             global.ARApp.closeDialog();
             startPyqExam(yr, {
               syllabusSubjectId: activeSubFilter === 'all' ? '' : activeSubFilter,
-              filterLabel: activeSubFilter === 'all' ? 'Full Booklet' : (yrSubSeen.get(activeSubFilter)?.subjectName || ''),
+              syllabusChapterId: activeChFilter === 'all' ? '' : activeChFilter,
+              filterLabel: activeChFilter !== 'all'
+                ? (chCountMap.get(activeChFilter)?.title || '')
+                : (activeSubFilter === 'all' ? 'Full Booklet' : (yrSubSeen.get(activeSubFilter)?.subjectName || '')),
               questionCount: 'all',
               preserveOrder: true
             });
