@@ -283,11 +283,23 @@
         const ordered = getOrderedChaptersForTrack(subjects, track.key);
         const isDone = (c) => Boolean(c && stats[c.id] && stats[c.id].isCompleted);
         const lockedId = existingChapters[track.key] || null;
+        const trackOverrideRaw = settings?.parentTrackOverrides;
+        const trackOverrideId = (trackOverrideRaw && trackOverrideRaw.dateKey === dateKey && trackOverrideRaw.tracks)
+          ? String(trackOverrideRaw.tracks[track.key] || '').trim()
+          : '';
         let chosen = null;
         let overrideReason = null;
 
+        // 0. Parent explicitly swapped/changed this track's assigned chapter for today
+        if (trackOverrideId && !excludedTodaySet.has(trackOverrideId)) {
+          const ovCh = ordered.find((c) => c.id === trackOverrideId);
+          if (ovCh) {
+            chosen = ovCh;
+            overrideReason = 'parent_override';
+          }
+        }
         // 1. Parent Pinned Priority Chapter overrides default slot (unless Parent excluded it today)
-        if (priorityId && !excludedTodaySet.has(priorityId)) {
+        if (!chosen && priorityId && !excludedTodaySet.has(priorityId)) {
           const priCh = ordered.find((c) => c.id === priorityId);
           if (priCh && !isDone(priCh)) {
             chosen = priCh;
@@ -462,23 +474,16 @@
 
   function isChapterLockedByDailySequence(chapterId, subjects, dailyMission) {
     if (!chapterId || !dailyMission || dailyMission.isSundayRevisionOnly) return { locked: false };
-    const trackBySub = new Map();
-    SYLLABUS_TRACKS.forEach((t) => t.subjectIds.forEach((sid) => trackBySub.set(sid, t.key)));
-    let chTrackKey = null;
-    for (const s of (Array.isArray(subjects) ? subjects : [])) {
-      if ((s.chapters || []).some((c) => c.id === chapterId)) {
-        chTrackKey = trackBySub.get(s.id) || null;
-        break;
-      }
-    }
-    if (!chTrackKey) return { locked: false };
-    const trackItem = dailyMission.byKey?.[chTrackKey];
-    if (!trackItem || trackItem.unlocked) return { locked: false, trackItem };
+    // ONLY lock a chapter if it is actually one of today's assigned daily chapters AND its turn hasn't come yet.
+    // All other (unassigned) chapters remain completely unlocked!
+    const assignedItem = (Array.isArray(dailyMission.items) ? dailyMission.items : [])
+      .find((it) => it && it.chapter && it.chapter.id === chapterId);
+    if (!assignedItem || assignedItem.unlocked) return { locked: false, trackItem: assignedItem || null };
     return {
       locked: true,
-      trackItem,
-      lockedByLabel: trackItem.lockedByLabel || 'previous subject',
-      message: buildVoiceAlertScript('sequence_locked', { label: trackItem.label, lockedByLabel: trackItem.lockedByLabel })
+      trackItem: assignedItem,
+      lockedByLabel: assignedItem.lockedByLabel || 'previous subject',
+      message: buildVoiceAlertScript('sequence_locked', { label: assignedItem.label, lockedByLabel: assignedItem.lockedByLabel })
     };
   }
 

@@ -1797,13 +1797,28 @@
                     const chPct = secCount * 20;
                     const chTodayRow = todaySnap.chapterRows.find((r) => r.chapterId === ch?.id);
                     const isLockedSeq = Boolean(item.locked && !dailyMission.isSundayRevisionOnly);
-                    const overrideBadge = item.overrideReason === 'weak_retry'
-                      ? '<span class="badge badge-danger" style="font-size:0.65rem;margin-left:4px;">&lt;80% Auto-Retry</span>'
-                      : (item.overrideReason === 'priority'
-                        ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
-                        : (item.overrideReason === 'study_plan'
-                          ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
-                          : ''));
+                    const overrideBadge = item.overrideReason === 'parent_override'
+                      ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Changed</span>'
+                      : (item.overrideReason === 'weak_retry'
+                        ? '<span class="badge badge-danger" style="font-size:0.65rem;margin-left:4px;">&lt;80% Auto-Retry</span>'
+                        : (item.overrideReason === 'priority'
+                          ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
+                          : (item.overrideReason === 'study_plan'
+                            ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
+                            : '')));
+                    const trackSubMap = {
+                      social: ['history', 'geography', 'civics', 'exploring-society'],
+                      science: ['science-old', 'science-new'],
+                      english: ['english-grammar', 'supplementary'],
+                      math: ['math-old', 'math-new']
+                    };
+                    const trackSubs = trackSubMap[item.key] || [];
+                    const trackChOptions = subjects
+                      .filter((s) => trackSubs.includes(s.id))
+                      .flatMap((s) => (s.chapters || []).map((c) => (
+                        `<option value="${esc(c.id)}" ${c.id === ch?.id ? 'selected' : ''}>${esc(s.shortName || s.name)}: ${esc(c.title)}</option>`
+                      )))
+                      .join('');
                     const statusBadge = isLockedSeq
                       ? '<span class="badge badge-neutral">Locked 🔒</span>'
                       : (item.completed
@@ -1837,9 +1852,17 @@
                             : (chTodayRow ? `Aaj: <strong>${chTodayRow.total} Qs</strong> (${chTodayRow.correct} ✓, ${chTodayRow.wrong} ✗)` : (item.completed ? 'Aaj ka chapter complete ✓' : `Baaki: ${esc(item.missing.join(', '))}`))}
                         </div>
                         ${ch?.id ? `
-                          <div class="row-wrap" style="gap:6px;">
-                            <button type="button" class="btn btn-danger btn-sm" data-par-rm-today="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>× Remove from Today</button>
-                            <button type="button" class="btn btn-secondary btn-sm" data-par-pin-ch="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>★ Set Priority</button>
+                          <div class="row-wrap" style="gap:6px;margin-bottom:6px;">
+                            <button type="button" class="btn btn-danger btn-sm" data-par-rm-today="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>× Remove</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-par-pin-ch="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>★ Priority</button>
+                          </div>
+                        ` : ''}
+                        ${trackChOptions && !dailyMission.isSundayRevisionOnly ? `
+                          <div class="row-wrap" style="gap:5px;align-items:center;">
+                            <select class="select" data-par-swap-sel="${esc(item.key)}" style="flex:1;min-width:140px;font-size:0.78rem;padding:5px 8px;">
+                              ${trackChOptions}
+                            </select>
+                            <button type="button" class="btn btn-primary btn-sm" data-par-swap-btn="${esc(item.key)}" ${!navigator.onLine ? 'disabled' : ''}>↻ Change</button>
                           </div>
                         ` : ''}
                       </div>
@@ -2445,6 +2468,33 @@
         });
       });
 
+      panel.querySelectorAll('[data-par-swap-btn]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const trackKey = btn.getAttribute('data-par-swap-btn');
+          const sel = panel.querySelector(`[data-par-swap-sel="${trackKey}"]`);
+          const chapterId = sel?.value || '';
+          if (!trackKey || !chapterId) return;
+          btn.disabled = true;
+          try {
+            const res = await global.ARApi.parentAction('parent_manage_today_chapter', {
+              mode: 'set_track',
+              trackKey,
+              chapterId
+            });
+            if (res?.settings) {
+              effectiveSettings = res.settings;
+              await global.ARStorage.saveSettings(res.settings);
+            }
+            if (res?.studyPlan) serverMeta.studyPlan = res.studyPlan;
+            const chTitle = chapterMap.get(chapterId)?.title || chapterId;
+            global.ARApp.showToast(`${trackKey.toUpperCase()} chapter changed to "${chTitle}" ✓`, 'success');
+            await rerenderParentPreservingScroll(container);
+          } catch (err) {
+            btn.disabled = !navigator.onLine;
+            global.ARApp.showToast(err.message || 'Could not change chapter.', 'danger');
+          }
+        });
+      });
       panel.querySelectorAll('[data-par-rm-today]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const chapterId = btn.getAttribute('data-par-rm-today');

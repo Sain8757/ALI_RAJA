@@ -289,8 +289,9 @@ module.exports = withAuth(async function handler(req, res) {
   }
 
   if (action === 'parent_manage_today_chapter') {
-    const mode = ['add', 'remove', 'restore', 'clear_excluded'].includes(body.mode) ? body.mode : 'remove';
+    const mode = ['add', 'remove', 'restore', 'clear_excluded', 'set_track'].includes(body.mode) ? body.mode : 'remove';
     const chapterId = String(body.chapterId || '').trim();
+    const trackKey = ['social', 'science', 'english', 'math'].includes(body.trackKey) ? body.trackKey : '';
     const dateKey = todayKey();
     const [existingPlan, settingsDoc] = await Promise.all([
       db.collection('studyPlans').findOne({ userId: student.userId, dateKey }),
@@ -300,16 +301,25 @@ module.exports = withAuth(async function handler(req, res) {
     const prevExcluded = prevSettings.parentExcludedToday && prevSettings.parentExcludedToday.dateKey === dateKey && Array.isArray(prevSettings.parentExcludedToday.chapterIds)
       ? prevSettings.parentExcludedToday.chapterIds
       : [];
+    const prevOverrides = (prevSettings.parentTrackOverrides && prevSettings.parentTrackOverrides.dateKey === dateKey && prevSettings.parentTrackOverrides.tracks)
+      ? { ...prevSettings.parentTrackOverrides.tracks }
+      : {};
     const currentPlanIds = Array.isArray(existingPlan?.targetChapterIds) ? existingPlan.targetChapterIds : [];
 
     let nextExcluded = [...prevExcluded];
     let nextPlanIds = [...currentPlanIds];
     let nextPriority = prevSettings.priorityChapterId || '';
+    let nextOverrides = { ...prevOverrides };
 
-    if (mode === 'remove' && chapterId) {
+    if (mode === 'set_track' && trackKey && chapterId) {
+      nextOverrides[trackKey] = chapterId;
+      nextExcluded = nextExcluded.filter((id) => id !== chapterId);
+      if (nextPriority === prevOverrides[trackKey] && prevOverrides[trackKey] !== chapterId) nextPriority = '';
+    } else if (mode === 'remove' && chapterId) {
       nextExcluded = [...new Set([...nextExcluded, chapterId])];
       nextPlanIds = nextPlanIds.filter((id) => id !== chapterId);
       if (nextPriority === chapterId) nextPriority = '';
+      Object.keys(nextOverrides).forEach((tk) => { if (nextOverrides[tk] === chapterId) delete nextOverrides[tk]; });
     } else if (mode === 'add' && chapterId) {
       nextExcluded = nextExcluded.filter((id) => id !== chapterId);
       nextPlanIds = [...new Set([...nextPlanIds, chapterId])].slice(0, 25);
@@ -322,7 +332,8 @@ module.exports = withAuth(async function handler(req, res) {
     const nextSettings = {
       ...prevSettings,
       priorityChapterId: nextPriority,
-      parentExcludedToday: { dateKey, chapterIds: nextExcluded }
+      parentExcludedToday: { dateKey, chapterIds: nextExcluded },
+      parentTrackOverrides: { dateKey, tracks: nextOverrides }
     };
     const planDoc = {
       planId: `plan_${student.userId}_${dateKey}`,
