@@ -1270,7 +1270,7 @@
 
     if (rec.chapterId && (rec.examType === 'daily_chapter' || rec.examType === 'chapter_test')) {
       await saveChapterState(rec.chapterId, isDailyChapter ? { dailyMcqDone: true } : { chapterTestDone: true });
-      if (!rec.usedParentDoc) {
+      if (!rec.usedParentDoc && !rec.isWrongRetry) {
         await updateGeminiLock({
           examType: rec.examType,
           chapterId: rec.chapterId,

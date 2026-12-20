@@ -893,10 +893,19 @@
       if (hasNewStudent || hasNewParent || pendingParentLiveRefresh) {
         knownStudentPulseAt = Math.max(knownStudentPulseAt, sAt);
         knownParentPulseAt = Math.max(knownParentPulseAt, pAt);
-        // Never auto-rebuild Parent DOM in the background (prevents "hard reset" feeling / lost selections).
-        // Live presence counters are already updated in-place above; Parent taps the pill to pull a full refresh.
-        pendingParentLiveRefresh = true;
-        updateParentSyncPill('New Activity • Tap', true);
+        if (isLightweightTelemetry && (now - lastParentFullHydrateAt) < 45000) {
+          // Only telemetry ping arrived — DOM counters already updated in-place above with zero scroll jump!
+          updateParentSyncPill(`Live ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, false);
+        } else if (canSafelyAutoRefreshParent(activeParentContainer)) {
+          pendingParentLiveRefresh = false;
+          lastParentFullHydrateAt = now;
+          await global.ARStorage.hydrateFromServer();
+          await rerenderParentPreservingScroll(activeParentContainer);
+          updateParentSyncPill(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, false);
+        } else {
+          pendingParentLiveRefresh = true;
+          updateParentSyncPill('New Activity • Tap', true);
+        }
       } else {
         updateParentSyncPill('LIVE SYNC', false);
       }

@@ -107,8 +107,12 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
     { upsert: true }
   );
 
-  // 2. Save incorrect questions to Mistake Notebook with source category & revision history
+  // 2. Save incorrect questions to Mistake Notebook & auto-mark retried correct ones as revised
+  const correctQIds = [];
   for (const item of graded.items) {
+    if (item.selectedIndex !== null && item.isCorrect && item.questionId) {
+      correctQIds.push(item.questionId);
+    }
     if (item.selectedIndex !== null && !item.isCorrect && item.questionSnapshot) {
       const mKey = `mistake:${item.questionId}`;
       const existingM = await db.collection('studentProgress').findOne({ userId, recordKey: mKey });
@@ -164,6 +168,27 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
         { upsert: true }
       );
     }
+  }
+  if (correctQIds.length > 0) {
+    const revTs = graded.submittedAt.getTime();
+    await db.collection('studentProgress').updateMany(
+      {
+        userId,
+        recordType: 'mistake',
+        'value.questionId': { $in: correctQIds },
+        'value.revised': { $ne: true }
+      },
+      {
+        $set: {
+          'value.revised': true,
+          'value.revisedAt': revTs,
+          'value.lastAttemptDate': dateKey,
+          'value.lastAttemptAt': revTs,
+          updatedAt: now
+        },
+        $inc: { 'value.revisedSuccessCount': 1 }
+      }
+    );
   }
 
   // 3. Independently update chapter section completion for daily_chapter / chapter_test
@@ -253,6 +278,27 @@ async function applySubmissionEffects(db, userId, examRecord, graded) {
         { upsert: true }
       );
     }
+  }
+  if (correctQIds.length > 0) {
+    const revTs = graded.submittedAt.getTime();
+    await db.collection('studentProgress').updateMany(
+      {
+        userId,
+        recordType: 'mistake',
+        'value.questionId': { $in: correctQIds },
+        'value.revised': { $ne: true }
+      },
+      {
+        $set: {
+          'value.revised': true,
+          'value.revisedAt': revTs,
+          'value.lastAttemptDate': dateKey,
+          'value.lastAttemptAt': revTs,
+          updatedAt: now
+        },
+        $inc: { 'value.revisedSuccessCount': 1 }
+      }
+    );
   }
 
   // 3c. Mark Parent Assigned Test complete if linked

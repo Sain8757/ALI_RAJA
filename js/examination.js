@@ -1530,6 +1530,7 @@
     } else {
       await global.ARStorage.saveChapterTestResult({
         ...report,
+        isWrongRetry: Boolean(exam.isWrongRetry),
         usedParentDoc: Boolean(exam.usedParentDoc),
         parentDocBatchId: exam.parentDocBatchId || null,
         parentDocSetIndex: Number.isInteger(exam.parentDocSetIndex) ? exam.parentDocSetIndex : null,
@@ -1555,7 +1556,7 @@
       }
     }
     if (!syncedOnSubmit && navigator.onLine && global.ARStorage?.syncWithServer) {
-      global.ARStorage.syncWithServer().catch(() => {});
+      await global.ARStorage.syncWithServer().catch(() => {});
     }
 
     if (exam.usedParentDoc && exam.chapterId && global.ARStorage.saveChapterState) {
