@@ -688,6 +688,20 @@
         sourceMode: entry.mode || 'practice',
         sourceTitle: attempt.questionSnapshot.sourceTitle || ''
       });
+    } else if (entry.isCorrect && entry.questionId) {
+      // Automatically mark an existing mistake as revised when student retries and answers it correctly
+      try {
+        const existingMistake = await idbGet('mistakes', entry.questionId);
+        if (existingMistake && !existingMistake.revised) {
+          await updateMistake(entry.questionId, {
+            revised: true,
+            revisedAt: Date.now(),
+            lastAttemptDate: entry.dateKey,
+            lastAttemptAt: Date.now(),
+            revisedSuccessCount: (Number(existingMistake.revisedSuccessCount) || 0) + 1
+          });
+        }
+      } catch (_err) {}
     }
 
     await enqueueSync('practice_attempt', entry);

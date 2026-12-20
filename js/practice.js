@@ -4207,21 +4207,24 @@
     container.innerHTML = `
       <div class="question-shell">
         <div class="card card-navy" style="text-align:center;margin-bottom:18px;">
-          <span class="badge badge-sky">Practice Complete</span>
+          <span class="badge ${wrong.length === 0 ? 'badge-success' : 'badge-sky'}">${wrong.length === 0 ? 'All Mastered ✓' : 'Practice Complete'}</span>
           <h1 class="hero-title" style="margin-top:10px;">${correct.length} / ${s.questions.length} Correct</h1>
-          <p class="hero-sub" style="margin:6px auto 0;">Accuracy: <strong>${accuracy}%</strong></p>
+          <p class="hero-sub" style="margin:6px auto 0;">
+            Accuracy: <strong>${accuracy}%</strong>
+            ${wrong.length === 0 ? ' &bull; Saare retry questions clear ho gaye!' : ''}
+          </p>
         </div>
         <div class="card" style="text-align:center;">
           <div class="row-wrap" style="justify-content:center;">
             ${wrong.length > 0 ? `<button type="button" class="btn btn-primary" id="prac-retry-wrong">Retry ${wrong.length} Wrong</button>` : ''}
-            <button type="button" class="btn btn-secondary" id="prac-back-chapters">Done</button>
+            <button type="button" class="btn btn-secondary" id="prac-back-chapters">${wrong.length === 0 ? 'Done ✓' : 'Done'}</button>
           </div>
         </div>
       </div>
     `;
 
     container.querySelector('#prac-retry-wrong')?.addEventListener('click', () => {
-      startChapterPractice(container, s.chapterId, s.difficulty, wrong, `${s.title} — Retry`, null, {
+      startChapterPractice(container, s.chapterId, s.difficulty, wrong, `${s.title} — Retry`, s.onReassessComplete || null, {
         returnRoute: s.returnRoute,
         returnTab: s.returnTab
       });
