@@ -245,7 +245,7 @@ module.exports = withAuth(async function handler(req, res) {
       .map((id) => String(id || '').trim())
       .filter(Boolean))];
     const mode = ['append', 'remove', 'replace'].includes(body.mode) ? body.mode : 'append';
-    const dateKey = tomorrowKey();
+    const dateKey = body.targetDate === 'today' ? todayKey() : tomorrowKey();
     const [existingPlan, settingsDoc] = await Promise.all([
       db.collection('studyPlans').findOne({ userId: student.userId, dateKey }),
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' })
@@ -281,7 +281,73 @@ module.exports = withAuth(async function handler(req, res) {
       { $set: planDoc },
       { upsert: true }
     );
-    return sendJson(res, 200, { ok: true, tomorrowPlan: planDoc });
+    return sendJson(res, 200, {
+      ok: true,
+      targetDate: body.targetDate === 'today' ? 'today' : 'tomorrow',
+      ...(body.targetDate === 'today' ? { studyPlan: planDoc } : { tomorrowPlan: planDoc })
+    });
+  }
+
+  if (action === 'parent_manage_today_chapter') {
+    const mode = ['add', 'remove', 'restore', 'clear_excluded'].includes(body.mode) ? body.mode : 'remove';
+    const chapterId = String(body.chapterId || '').trim();
+    const dateKey = todayKey();
+    const [existingPlan, settingsDoc] = await Promise.all([
+      db.collection('studyPlans').findOne({ userId: student.userId, dateKey }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' })
+    ]);
+    const prevSettings = (settingsDoc && settingsDoc.value) || {};
+    const prevExcluded = prevSettings.parentExcludedToday && prevSettings.parentExcludedToday.dateKey === dateKey && Array.isArray(prevSettings.parentExcludedToday.chapterIds)
+      ? prevSettings.parentExcludedToday.chapterIds
+      : [];
+    const currentPlanIds = Array.isArray(existingPlan?.targetChapterIds) ? existingPlan.targetChapterIds : [];
+
+    let nextExcluded = [...prevExcluded];
+    let nextPlanIds = [...currentPlanIds];
+    let nextPriority = prevSettings.priorityChapterId || '';
+
+    if (mode === 'remove' && chapterId) {
+      nextExcluded = [...new Set([...nextExcluded, chapterId])];
+      nextPlanIds = nextPlanIds.filter((id) => id !== chapterId);
+      if (nextPriority === chapterId) nextPriority = '';
+    } else if (mode === 'add' && chapterId) {
+      nextExcluded = nextExcluded.filter((id) => id !== chapterId);
+      nextPlanIds = [...new Set([...nextPlanIds, chapterId])].slice(0, 8);
+    } else if (mode === 'restore' && chapterId) {
+      nextExcluded = nextExcluded.filter((id) => id !== chapterId);
+    } else if (mode === 'clear_excluded') {
+      nextExcluded = [];
+    }
+
+    const nextSettings = {
+      ...prevSettings,
+      priorityChapterId: nextPriority,
+      parentExcludedToday: { dateKey, chapterIds: nextExcluded }
+    };
+    const planDoc = {
+      planId: `plan_${student.userId}_${dateKey}`,
+      userId: student.userId,
+      dateKey,
+      dailyQuestionTarget: Number(existingPlan?.dailyQuestionTarget || prevSettings.dailyQuestionGoal || 20),
+      dailyMinutesTarget: Number(existingPlan?.dailyMinutesTarget || prevSettings.dailyMinutesGoal || 45),
+      focusNote: existingPlan?.focusNote || '',
+      targetChapterIds: nextPlanIds,
+      assignedBy: req.auth.user.username,
+      updatedAt: now
+    };
+    await Promise.all([
+      db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: 'settings' },
+        { $set: { userId: student.userId, recordKey: 'settings', recordType: 'settings', value: nextSettings, updatedAt: now } },
+        { upsert: true }
+      ),
+      db.collection('studyPlans').updateOne(
+        { userId: student.userId, dateKey },
+        { $set: planDoc },
+        { upsert: true }
+      )
+    ]);
+    return sendJson(res, 200, { ok: true, settings: nextSettings, studyPlan: planDoc });
   }
 
   if (action === 'unlock_gemini_lock') {

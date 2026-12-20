@@ -773,17 +773,19 @@
   function canSafelyAutoRefreshParent(container) {
     if (!global.ARAuth?.isParent?.() || !container || !container.isConnected) return false;
     // Never yank DOM while Parent recently scrolled or touched the page!
-    if ((Date.now() - lastParentScrollMs) < 2500) return false;
+    if ((Date.now() - lastParentScrollMs) < 3000) return false;
     const dlg = document.getElementById('app-dialog');
     if (dlg && (dlg.open || dlg.hasAttribute('open'))) return false;
     const activeEl = document.activeElement;
-    if (activeEl && container.contains(activeEl) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) {
+    if (activeEl && container.contains(activeEl) && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(activeEl.tagName)) {
       return false;
     }
     const dirtyTextarea = [...container.querySelectorAll('textarea')].some((ta) => ta.value && ta.value.trim().length > 0);
     if (dirtyTextarea) return false;
     const dirtyFile = [...container.querySelectorAll('input[type="file"]')].some((inp) => inp.files && inp.files.length > 0);
     if (dirtyFile) return false;
+    const hasCheckedSelection = [...container.querySelectorAll('[data-pat-ch], [data-wk-ch], [data-pt-ch]')].some((cb) => cb.checked);
+    if (hasCheckedSelection) return false;
     return true;
   }
 
@@ -891,19 +893,10 @@
       if (hasNewStudent || hasNewParent || pendingParentLiveRefresh) {
         knownStudentPulseAt = Math.max(knownStudentPulseAt, sAt);
         knownParentPulseAt = Math.max(knownParentPulseAt, pAt);
-        if (isLightweightTelemetry && (now - lastParentFullHydrateAt) < 45000) {
-          // Only telemetry ping arrived — DOM counters already updated in-place above with zero scroll jump!
-          updateParentSyncPill(`Live ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, false);
-        } else if (canSafelyAutoRefreshParent(activeParentContainer)) {
-          pendingParentLiveRefresh = false;
-          lastParentFullHydrateAt = now;
-          await global.ARStorage.hydrateFromServer();
-          await rerenderParentPreservingScroll(activeParentContainer);
-          updateParentSyncPill(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, false);
-        } else {
-          pendingParentLiveRefresh = true;
-          updateParentSyncPill('New Activity • Tap', true);
-        }
+        // Never auto-rebuild Parent DOM in the background (prevents "hard reset" feeling / lost selections).
+        // Live presence counters are already updated in-place above; Parent taps the pill to pull a full refresh.
+        pendingParentLiveRefresh = true;
+        updateParentSyncPill('New Activity • Tap', true);
       } else {
         updateParentSyncPill('LIVE SYNC', false);
       }
@@ -1838,15 +1831,41 @@
                         <div class="row-wrap" style="gap:4px;margin-bottom:6px;">
                           ${secBadges.map((sb) => `<span class="badge ${sb.done ? 'badge-success' : 'badge-neutral'}" style="font-size:0.68rem;padding:2px 6px;">${sb.done ? '✓' : '○'} ${sb.label}</span>`).join('')}
                         </div>
-                        <div class="small-note">
+                        <div class="small-note" style="margin-bottom:6px;">
                           ${isLockedSeq
                             ? `🔒 Locked — pehle ${esc(item.lockedByLabel)} complete hoga`
                             : (chTodayRow ? `Aaj: <strong>${chTodayRow.total} Qs</strong> (${chTodayRow.correct} ✓, ${chTodayRow.wrong} ✗)` : (item.completed ? 'Aaj ka chapter complete ✓' : `Baaki: ${esc(item.missing.join(', '))}`))}
                         </div>
+                        ${ch?.id ? `
+                          <div class="row-wrap" style="gap:6px;">
+                            <button type="button" class="btn btn-danger btn-sm" data-par-rm-today="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>× Remove from Today</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-par-pin-ch="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>★ Set Priority</button>
+                          </div>
+                        ` : ''}
                       </div>
                     `;
                   }).join('')}
                 </div>
+                ${dailyMission.items.length === 0 ? `
+                  <div class="notice-banner is-info" style="margin-top:8px;">
+                    ${dailyMission.isSundayRevisionOnly
+                      ? 'Aaj Sunday hai — koi naya syllabus assign nahi hua hai (Pronoun/new chapters auto-blocked). Neeche se koi bhi revision ya custom chapter manually assign karein.'
+                      : 'Aaj ke liye koi chapter assigned nahi hai.'}
+                  </div>
+                ` : ''}
+                ${(() => {
+                  const exRaw = effectiveSettings?.parentExcludedToday;
+                  const exIds = (exRaw && exRaw.dateKey === global.ARStorage.todayKey() && Array.isArray(exRaw.chapterIds)) ? exRaw.chapterIds : [];
+                  if (exIds.length === 0) return '';
+                  return `
+                    <div class="card card-compact" style="margin-top:10px;background:#fef2f2;border:1px solid #fecaca;">
+                      <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:6px;">
+                        <span class="small-note" style="color:#991b1b;font-weight:700;">Removed Today (${exIds.length}): ${exIds.map((id) => esc(chapterMap.get(id)?.title || id)).join(', ')}</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="par-restore-today-all" ${!navigator.onLine ? 'disabled' : ''}>Restore All</button>
+                      </div>
+                    </div>
+                  `;
+                })()}
               </div>
             </details>
           ` : ''}
@@ -2393,6 +2412,62 @@
           const key = det.getAttribute('data-par-acc');
           if (key) openAccMap[key] = false;
         });
+      });
+
+      panel.querySelectorAll('[data-par-rm-today]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const chapterId = btn.getAttribute('data-par-rm-today');
+          if (!chapterId) return;
+          btn.disabled = true;
+          try {
+            const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode: 'remove', chapterId });
+            if (res?.settings) {
+              effectiveSettings = res.settings;
+              await global.ARStorage.saveSettings(res.settings);
+            }
+            if (res?.studyPlan) serverMeta.studyPlan = res.studyPlan;
+            global.ARApp.showToast('Chapter removed from Today ✓', 'success');
+            await rerenderParentPreservingScroll(container);
+          } catch (err) {
+            btn.disabled = !navigator.onLine;
+            global.ARApp.showToast(err.message || 'Could not remove chapter.', 'danger');
+          }
+        });
+      });
+      panel.querySelectorAll('[data-par-pin-ch]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const chapterId = btn.getAttribute('data-par-pin-ch');
+          if (!chapterId) return;
+          btn.disabled = true;
+          try {
+            const res = await global.ARApi.parentAction('pin_priority_chapter', { chapterId });
+            if (res?.settings) {
+              effectiveSettings = res.settings;
+              await global.ARStorage.saveSettings(res.settings);
+            }
+            global.ARApp.showToast('Pinned as priority chapter ✓', 'success');
+            await rerenderParentPreservingScroll(container);
+          } catch (err) {
+            btn.disabled = !navigator.onLine;
+            global.ARApp.showToast(err.message || 'Could not pin chapter.', 'danger');
+          }
+        });
+      });
+      panel.querySelector('#par-restore-today-all')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#par-restore-today-all');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode: 'clear_excluded' });
+          if (res?.settings) {
+            effectiveSettings = res.settings;
+            await global.ARStorage.saveSettings(res.settings);
+          }
+          global.ARApp.showToast('All removed chapters restored for Today ✓', 'success');
+          await rerenderParentPreservingScroll(container);
+        } catch (err) {
+          if (btn) btn.disabled = !navigator.onLine;
+          global.ARApp.showToast(err.message || 'Could not restore chapters.', 'danger');
+        }
       });
 
       panel.querySelector('#par-wk-sel-weak')?.addEventListener('click', () => {

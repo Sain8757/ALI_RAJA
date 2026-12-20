@@ -269,8 +269,15 @@
             </div>
           </div>
           <div class="progress-track" style="margin-bottom:12px;">
-            <div class="progress-fill" style="width:${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}%;"></div>
+            <div class="progress-fill" style="width:${dailyMission.totalCount > 0 ? Math.round((dailyMission.completedCount / dailyMission.totalCount) * 100) : 100}%;"></div>
           </div>
+          ${dailyMission.items.length === 0 ? `
+            <div class="notice-banner is-info" style="margin:0;">
+              ${dailyMission.isSundayRevisionOnly
+                ? 'Aaj Sunday hai &mdash; koi naya syllabus assign nahi hua. Sirf revision chapters (&lt;90%) ya Parent ke assigned chapters hi yahan aayenge.'
+                : 'Aaj koi chapter assign nahi hai. Parent apne dashboard se koi bhi chapter assign kar sakte hain.'}
+            </div>
+          ` : `
           <div class="assigned-chapters-grid">
             ${dailyMission.items.map((item, idx) => {
               const ch = item.chapter;
@@ -317,6 +324,7 @@
               `;
             }).join('')}
           </div>
+          `}
         </section>
       ` : ''}
 

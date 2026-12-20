@@ -194,30 +194,51 @@
     const existingChapters = lockRaw && lockRaw.dateKey === dateKey && lockRaw.chapters && typeof lockRaw.chapters === 'object'
       ? lockRaw.chapters
       : {};
+    const isSundayRevisionOnly = now.getDay() === 0;
     const priorityId = settings?.priorityChapterId ? String(settings.priorityChapterId).trim() : '';
     const planTargetIds = Array.isArray(studyPlan?.targetChapterIds) ? studyPlan.targetChapterIds : [];
+    const excludedRaw = settings?.parentExcludedToday;
+    const excludedTodaySet = new Set(
+      excludedRaw && excludedRaw.dateKey === dateKey && Array.isArray(excludedRaw.chapterIds)
+        ? excludedRaw.chapterIds
+        : []
+    );
     const strictOrderOn = Boolean(settings?.strictStudyOrder);
     const nextChapters = {};
     let lockChanged = lockRaw?.dateKey !== dateKey;
 
-    const items = SYLLABUS_TRACKS.map((track) => {
+    const items = [];
+    for (const track of SYLLABUS_TRACKS) {
       const ordered = getOrderedChaptersForTrack(subjects, track.key);
       const isDone = (c) => Boolean(c && stats[c.id] && stats[c.id].isCompleted);
       const lockedId = existingChapters[track.key] || null;
       let chosen = null;
       let overrideReason = null;
 
-      // 1. Parent Pinned Priority Chapter overrides default slot if still incomplete
-      if (priorityId) {
+      // 1. Parent Pinned Priority Chapter overrides default slot (unless Parent excluded it today)
+      if (priorityId && !excludedTodaySet.has(priorityId)) {
         const priCh = ordered.find((c) => c.id === priorityId);
-        if (priCh && !isDone(priCh)) {
+        if (priCh && (!isDone(priCh) || isSundayRevisionOnly)) {
           chosen = priCh;
           overrideReason = 'priority';
         }
       }
-      // 2. Accuracy < 80% auto-retry weak chapter (mandatory next-day revision queue)
+      // 2. Parent Today's Study Plan target chapter for this track
+      if (!chosen && planTargetIds.length > 0) {
+        for (const tid of planTargetIds) {
+          if (excludedTodaySet.has(tid)) continue;
+          const planCh = ordered.find((c) => c.id === tid);
+          if (planCh && (!isDone(planCh) || isSundayRevisionOnly)) {
+            chosen = planCh;
+            overrideReason = 'study_plan';
+            break;
+          }
+        }
+      }
+      // 3. Accuracy < 80% auto-retry weak chapter (compulsory revision queue)
       if (!chosen && !overrideReason) {
         const weakRetryCh = ordered.find((c) => {
+          if (excludedTodaySet.has(c.id)) return false;
           const st = stats[c.id];
           if (!st) return false;
           const acc = st.attemptsCount > 0 ? Number(st.accuracy) : null;
@@ -228,25 +249,35 @@
           overrideReason = 'weak_retry';
         }
       }
-      // 3. Parent Today's Study Plan target chapter for this track
-      if (!chosen && planTargetIds.length > 0) {
-        for (const tid of planTargetIds) {
-          const planCh = ordered.find((c) => c.id === tid);
-          if (planCh && !isDone(planCh)) {
-            chosen = planCh;
-            overrideReason = 'study_plan';
-            break;
+
+      if (isSundayRevisionOnly) {
+        // Sunday is STRICTLY revision-only: NEVER assign a new syllabus chapter!
+        // Only add 80-89.99% revision queue chapters if no parent/weak chapter chosen for this track.
+        if (!chosen) {
+          const sunRevCh = ordered.find((c) => {
+            if (excludedTodaySet.has(c.id)) return false;
+            const st = stats[c.id];
+            if (!st) return false;
+            const acc = st.attemptsCount > 0 ? Number(st.accuracy) : null;
+            return acc !== null && acc >= 80 && acc < 90;
+          });
+          if (sunRevCh) {
+            chosen = sunRevCh;
+            overrideReason = 'sunday_revision';
           }
         }
+        if (!chosen) continue; // Skip track on Sunday if no weak/revision/parent chapter exists!
+      } else {
+        // Weekday (Mon-Sat): keep normal daily 4-subject progression
+        if (!chosen && lockedId && !excludedTodaySet.has(lockedId)) {
+          chosen = ordered.find((c) => c.id === lockedId) || null;
+        }
+        if (!chosen) {
+          chosen = ordered.find((c) => !isDone(c) && !excludedTodaySet.has(c.id)) || null;
+        }
+        if (!chosen) continue; // Parent excluded all chapters for this track today
       }
-      // 4. Today's locked chapter
-      if (!chosen && lockedId) {
-        chosen = ordered.find((c) => c.id === lockedId) || null;
-      }
-      // 5. First incomplete chapter in Round-Robin interleaved queue
-      if (!chosen) {
-        chosen = ordered.find((c) => !isDone(c)) || ordered[ordered.length - 1] || null;
-      }
+
       if (chosen) {
         nextChapters[track.key] = chosen.id;
         if (existingChapters[track.key] !== chosen.id) lockChanged = true;
@@ -258,14 +289,16 @@
       const missing = getMissingSectionLabels(stat);
       const trackCompletedCount = ordered.filter((c) => isDone(c)).length;
 
-      // Expose next bonus chapter in this track when today's locked chapter is 5/5 completed
-      const nextIncompleteChapter = ordered.find((c) => c.id !== chosen?.id && !isDone(c)) || null;
+      // Expose next bonus chapter in this track ONLY on weekdays when today's locked chapter is 5/5 completed
+      const nextIncompleteChapter = (!isSundayRevisionOnly)
+        ? (ordered.find((c) => c.id !== chosen?.id && !isDone(c) && !excludedTodaySet.has(c.id)) || null)
+        : null;
       const nextIncompleteStat = nextIncompleteChapter ? (stats[nextIncompleteChapter.id] || null) : null;
       const nextIncompleteTab = nextIncompleteChapter
         ? getNextIncompleteTab(nextIncompleteStat, { strictStudyOrder: strictOrderOn, chState: chapterStates?.[nextIncompleteChapter.id] || null })
         : null;
 
-      return {
+      items.push({
         key: track.key,
         label: track.label,
         chapter: chosen,
@@ -280,14 +313,12 @@
         trackTotalChapters: ordered.length,
         nextIncompleteChapter,
         nextIncompleteTab
-      };
-    });
+      });
+    }
 
     if (lockChanged && Object.keys(nextChapters).length > 0) {
       await global.ARStorage.setKV(MISSION_LOCK_KEY, { dateKey, chapters: nextChapters });
     }
-
-    const isSundayRevisionOnly = now.getDay() === 0;
     let prevDone = true;
     let prevLabel = '';
     let activeTrack = null;
