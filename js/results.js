@@ -245,19 +245,22 @@
     }).join('');
 
     // Negative Marking & Guessing Analyzer (Post-Test Coach)
+    const negApplied = Boolean(report.negativeMarkingApplied ?? report.negativeMarking);
     const negVal = Number(report.negativeMarkValue || settings.negativeMarkValue || 0.25);
     const marksPerQ = Number(report.marksPerQuestion || settings.marksPerQuestion || 1);
     const positiveMarks = Math.round((Number(report.correctCount || 0) * marksPerQ) * 100) / 100;
-    const actualNegDeduction = report.negativeMarking
+    const actualNegDeduction = negApplied
       ? Math.round((Number(report.incorrectCount || 0) * negVal) * 100) / 100
       : 0;
     const jmiSimDeduction = Math.round((Number(report.incorrectCount || 0) * 0.25) * 100) / 100;
     const fastWrongGuesses = (report.items || []).filter((it) => it.selectedIndex !== null && !it.isCorrect && Number(it.timeSpentSec || 0) > 0 && Number(it.timeSpentSec || 0) < 15).length;
 
+    const validChapterIds = new Set((subjects || []).flatMap((s) => (s.chapters || []).map((c) => c.id)));
     const wrongTopicLoss = new Map();
     (report.items || []).forEach((it) => {
       if (it.selectedIndex !== null && !it.isCorrect) {
-        const chId = it.chapter || it.questionSnapshot?.chapter || '';
+        const rawChId = it.chapter || it.questionSnapshot?.chapter || '';
+        const chId = validChapterIds.has(rawChId) ? rawChId : '';
         const topic = it.topic || it.questionSnapshot?.topic || 'Core Concept';
         const key = `${chId}::${topic}`;
         const cur = wrongTopicLoss.get(key) || { chapterId: chId, topic, missed: 0 };
@@ -267,6 +270,7 @@
     });
     const topGainTopics = [...wrongTopicLoss.values()].sort((a, b) => b.missed - a.missed).slice(0, 3);
 
+    let showAllReview = false;
     function renderReviewItems(filter) {
       const filtered = (report.items || []).filter((it) => {
         if (filter === 'wrong') return it.selectedIndex !== null && !it.isCorrect;
@@ -275,7 +279,8 @@
         return true;
       });
       if (filtered.length === 0) return '<p class="small-note">No questions match this filter.</p>';
-      return filtered.slice(0, 100).map((it) => {
+      const visible = showAllReview ? filtered : filtered.slice(0, 100);
+      const cardsHtml = visible.map((it) => {
         const q = it.questionSnapshot || {};
         const statusBadge = it.selectedIndex === null
           ? '<span class="badge badge-neutral">Unattempted</span>'
@@ -299,6 +304,10 @@
           </div>
         `;
       }).join('');
+      const moreHtml = (!showAllReview && filtered.length > 100)
+        ? `<div style="text-align:center;margin-top:10px;"><button type="button" class="btn btn-secondary btn-sm" id="rep-show-all-rev">Show All ${filtered.length} Questions</button></div>`
+        : '';
+      return cardsHtml + moreHtml;
     }
 
     container.innerHTML = `
@@ -359,8 +368,8 @@
             <div class="stat-hint">${report.correctCount} correct Qs</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">${report.negativeMarking ? 'Negative Penalty' : 'JMI -0.25 Simulation'}</div>
-            <div class="stat-val" style="color:var(--danger-text);">-${report.negativeMarking ? actualNegDeduction : jmiSimDeduction}</div>
+            <div class="stat-label">${negApplied ? 'Negative Penalty' : 'JMI -0.25 Simulation'}</div>
+            <div class="stat-val" style="color:var(--danger-text);">-${negApplied ? actualNegDeduction : jmiSimDeduction}</div>
             <div class="stat-hint">${report.incorrectCount} wrong answers</div>
           </div>
           <div class="stat-tile">
@@ -372,11 +381,13 @@
         ${topGainTopics.length > 0 ? `
           <div class="small-note" style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">Top Topics to Fix First:</div>
           <div class="row-wrap" style="gap:8px;">
-            ${topGainTopics.map((t) => `
-              <button type="button" class="btn btn-secondary btn-sm" ${t.chapterId ? `data-coach-ch="${esc(t.chapterId)}"` : ''}>
+            ${topGainTopics.map((t) => (t.chapterId ? `
+              <button type="button" class="btn btn-secondary btn-sm" data-coach-ch="${esc(t.chapterId)}">
                 ${esc(t.topic)} (-${t.missed} Qs) &rarr;
               </button>
-            `).join('')}
+            ` : `
+              <span class="badge badge-warning">${esc(t.topic)} (-${t.missed} Qs)</span>
+            `)).join('')}
           </div>
         ` : '<div class="small-note">Zero wrong answers — solid precision!</div>'}
       </div>
@@ -443,12 +454,21 @@
       }
     });
     const listEl = container.querySelector('#rep-review-list');
+    function bindShowAllReviewBtn() {
+      listEl?.querySelector('#rep-show-all-rev')?.addEventListener('click', () => {
+        showAllReview = true;
+        listEl.innerHTML = renderReviewItems(reviewFilter);
+      });
+    }
+    bindShowAllReviewBtn();
     container.querySelectorAll('[data-rev-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         container.querySelectorAll('[data-rev-filter]').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         reviewFilter = btn.getAttribute('data-rev-filter');
+        showAllReview = false;
         listEl.innerHTML = renderReviewItems(reviewFilter);
+        bindShowAllReviewBtn();
       });
     });
   }

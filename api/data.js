@@ -50,11 +50,15 @@ async function handleGetBootstrap(db, studentUserId) {
   const parentAssignedTests = [];
   const vocabTestHistory = [];
   let settings = null;
+  let dailyMission = null;
   let syncPulse = { parentUpdatedAt: 0, studentUpdatedAt: 0 };
+  const todayMissionKey = `dailyMission:${todayKey()}`;
 
   for (const doc of progressDocs) {
     if (doc.recordType === 'settings') {
       settings = doc.value;
+    } else if (doc.recordType === 'daily_mission' && doc.recordKey === todayMissionKey && doc.value && typeof doc.value === 'object') {
+      dailyMission = { dateKey: todayKey(), chapters: doc.value };
     } else if (doc.recordType === 'sync_pulse' && doc.value) {
       syncPulse = {
         parentUpdatedAt: Number(doc.value.parentUpdatedAt || 0),
@@ -82,7 +86,7 @@ async function handleGetBootstrap(db, studentUserId) {
   return {
     subjects: mergedSubjects,
     questions,
-    settings,
+    settings: settings ? { ...settings, negativeMarking: false, negativeMarkValue: 0 } : null,
     chapterStates,
     geminiLocks,
     mistakes: mistakes.sort((a, b) => (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0)),
@@ -94,6 +98,7 @@ async function handleGetBootstrap(db, studentUserId) {
     vocabTestHistory: vocabTestHistory.sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)).slice(0, 50),
     vocabulary: vocabDocs,
     studyPlan,
+    dailyMission,
     achievements,
     aiNotes,
     syncPulse
@@ -112,6 +117,17 @@ module.exports = withAuth(async function handler(req, res) {
     }
 
     if (resource === 'syncPulse') {
+      const seenParentAt = user.role === 'student' ? Math.max(0, Number(req.query?.seenParentAt || 0)) : 0;
+      if (seenParentAt > 0) {
+        await db.collection('studentProgress').updateOne(
+          { userId: studentUserId, recordKey: 'syncPulse' },
+          {
+            $max: { 'value.studentAckParentAt': seenParentAt },
+            $setOnInsert: { userId: studentUserId, recordKey: 'syncPulse', recordType: 'sync_pulse' }
+          },
+          { upsert: true }
+        );
+      }
       const [pulseDoc, heartbeatDoc, studyLogDoc, vcDoc] = await Promise.all([
         db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'syncPulse' }),
         db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'studyHeartbeat' }),
@@ -132,6 +148,7 @@ module.exports = withAuth(async function handler(req, res) {
         ok: true,
         serverTime: Date.now(),
         parentUpdatedAt: Number(pulse.parentUpdatedAt || 0),
+        studentAckParentAt: Number(pulse.studentAckParentAt || 0),
         studentUpdatedAt: effectiveStudentAt,
         lastParentAction: pulse.lastParentAction || '',
         lastStudentAction: pulse.lastStudentAction || '',
@@ -293,7 +310,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     const updatedDoc = await db.collection('studentProgress').findOneAndUpdate(
       { userId: studentUserId, recordKey: `chapter:${chapterId}` },
-      { $set: setOps, $setOnInsert: { createdAt: now } },
+      { $set: setOps, $setOnInsert: { createdAt: now, 'value.firstStartedAt': nowMs } },
       { upsert: true, returnDocument: 'after' }
     );
     const merged = (updatedDoc && updatedDoc.value) || { ...patch, lastVisitedAt: setOps['value.lastVisitedAt'], updatedAt: nowMs };
@@ -397,11 +414,12 @@ module.exports = withAuth(async function handler(req, res) {
         nextVal.revised = body.revised;
         nextVal.revisedAt = body.revised ? Number(body.revisedAt || Date.now()) : null;
       }
+      const prevSuccessCount = Number(prevVal.revisedSuccessCount || 0);
       if (typeof body.revisedSuccessCount === 'number') {
-        nextVal.revisedSuccessCount = Math.max(Number(nextVal.revisedSuccessCount || 0), Number(body.revisedSuccessCount || 0));
+        nextVal.revisedSuccessCount = Math.max(prevSuccessCount, Number(body.revisedSuccessCount || 0));
       }
       if (typeof body.incrementSuccess === 'boolean' && body.incrementSuccess) {
-        nextVal.revisedSuccessCount = (nextVal.revisedSuccessCount || 0) + 1;
+        nextVal.revisedSuccessCount = Math.max(Number(nextVal.revisedSuccessCount || 0), prevSuccessCount + 1);
         nextVal.revised = true;
         nextVal.revisedAt = nextVal.revisedAt || Date.now();
       }
@@ -614,8 +632,19 @@ module.exports = withAuth(async function handler(req, res) {
       activeAppSec: 0,
       idleAppSec: 0,
       focusSec: 0,
-      focusSessions: 0
+      focusSessions: 0,
+      areaSeconds: {}
     };
+    const nextAreaSeconds = { ...(prev.areaSeconds && typeof prev.areaSeconds === 'object' ? prev.areaSeconds : {}) };
+    if (body.areaSecDeltas && typeof body.areaSecDeltas === 'object' && !Array.isArray(body.areaSecDeltas)) {
+      for (const [rawArea, rawVal] of Object.entries(body.areaSecDeltas).slice(0, 20)) {
+        const cleanArea = String(rawArea || '').trim().replace(/[^a-z0-9:_-]/gi, '').slice(0, 40);
+        const delta = Math.max(0, Math.min(900, Math.round(Number(rawVal || 0))));
+        if (cleanArea && delta > 0) {
+          nextAreaSeconds[cleanArea] = Number(nextAreaSeconds[cleanArea] || 0) + delta;
+        }
+      }
+    }
     const nextLog = {
       ...prev,
       dateKey,
@@ -623,12 +652,25 @@ module.exports = withAuth(async function handler(req, res) {
       idleAppSec: Number(prev.idleAppSec || 0) + idleSecDelta,
       focusSec: Number(prev.focusSec || 0) + focusSecDelta,
       focusSessions: Number(prev.focusSessions || 0) + focusSessionsDelta,
+      areaSeconds: nextAreaSeconds,
       seconds: Math.max(Number(prev.seconds || 0), Number(prev.activeAppSec || 0) + activeSecDelta),
       lastRoute: currentRoute || prev.lastRoute || 'dashboard',
       lastChapterId: chapterId || prev.lastChapterId || null,
       lastActiveAt: Date.now(),
       updatedAt: Date.now()
     };
+
+    const seenParentAt = Math.max(0, Number(body.seenParentAt || 0));
+    if (seenParentAt > 0) {
+      await db.collection('studentProgress').updateOne(
+        { userId: studentUserId, recordKey: 'syncPulse' },
+        {
+          $max: { 'value.studentAckParentAt': seenParentAt },
+          $setOnInsert: { userId: studentUserId, recordKey: 'syncPulse', recordType: 'sync_pulse' }
+        },
+        { upsert: true }
+      );
+    }
 
     await db.collection('studentProgress').updateOne(
       { userId: studentUserId, recordKey: logKey },

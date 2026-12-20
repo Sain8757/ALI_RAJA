@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.48.0';
+const CACHE_NAME = 'ali-raja-jmi-v3.55.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -78,8 +78,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html'))

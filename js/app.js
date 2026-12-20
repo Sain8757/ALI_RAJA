@@ -279,6 +279,7 @@
   async function navigate(route, params = {}, options = {}) {
     currentRouteState = { route, params: params || {} };
     if (!options.isLiveSyncRefresh) {
+      pendingStudentLiveRefresh = false;
       closeDialog();
       if (global.ARSpeech) global.ARSpeech.stop();
       global.ARExamination.stopExamTimer();
@@ -527,8 +528,8 @@
   let telemetryTimerId = null;
   let telemetryBound = false;
   let telemetryLastInteractMs = Date.now();
-  let telemetryLocalBuf = { activeSec: 0, idleSec: 0 };
-  let telemetryServerBuf = { activeSec: 0, idleSec: 0 };
+  let telemetryLocalBuf = { activeSec: 0, idleSec: 0, areaSecDeltas: {} };
+  let telemetryServerBuf = { activeSec: 0, idleSec: 0, areaSecDeltas: {} };
   let studentLiveSyncTimerId = null;
   let studentLiveSyncBound = false;
   let studentLiveSyncRunning = false;
@@ -536,21 +537,32 @@
   let knownParentUpdatedAt = 0;
   let pendingStudentLiveRefresh = false;
 
+  function getActiveTelemetryAreaKey() {
+    const r = currentRouteState?.route || (history.state && history.state.route) || 'dashboard';
+    if (r === 'chapter') {
+      const tab = global.ARPractice?.getActiveChapterTab?.() || currentRouteState?.params?.tab || 'video';
+      return `chapter:${tab}`;
+    }
+    return r || 'dashboard';
+  }
+
   function canSafelyAutoRefreshStudentView() {
     if (!global.ARAuth?.isStudent?.()) return false;
     const route = currentRouteState.route;
     if (route === 'exam') return false;
-    const dlg = document.getElementById('app-dialog');
-    const dialogOpen = Boolean(dlg && (dlg.open || dlg.hasAttribute('open')));
-    if (dialogOpen) return false;
+    const dlg = document.querySelector('dialog[open]');
+    if (dlg) return false;
     const activeEl = document.activeElement;
     if (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) return false;
-    if (route === 'practice' && !document.getElementById('prac-hub-root') && document.querySelector('#main-content .option-btn')) {
-      // Mid-question practice session — avoid interrupting active MCQ solve
+    if (document.querySelector('#main-content .option-btn')) {
+      // Mid-question session (Chapter practice, Daily Challenge, Speed Sprint, or Practice Hub quiz)
       return false;
     }
-    if (route === 'chapter' && (document.querySelector('#cv-player-body iframe') || document.getElementById('ar-pdf-reader-shell'))) {
-      // Watching video or reading/annotating NCERT PDF — defer DOM refresh
+    if (route === 'chapter') {
+      // Defer DOM refresh while student is inside a chapter (video, NCERT PDF, notes, timer, or quiz)
+      return false;
+    }
+    if (document.querySelector('#main-content [data-rough-canvas], #cv-player-body iframe, #ar-pdf-reader-shell')) {
       return false;
     }
     return true;
@@ -561,8 +573,13 @@
     knownParentUpdatedAt = remoteParentTs;
     const synced = await global.ARStorage.hydrateFromServer();
     if (!synced) return false;
+    global.ARPractice?.resetChapterRemoteSyncCache?.();
     if (actionLabel === 'send_custom_push' || !actionLabel) {
       global.ARSchedule?.checkParentAlert?.(true);
+    }
+    // Acknowledge delivery back to server right away
+    if (navigator.onLine && global.ARApi?.getCsrfToken?.()) {
+      global.ARApi.fetchSyncPulse?.(knownParentUpdatedAt).catch(() => {});
     }
     if (canSafelyAutoRefreshStudentView()) {
       pendingStudentLiveRefresh = false;
@@ -570,6 +587,7 @@
       showToast('Parent ne naya task / update bheja — live synced ✓', 'info');
     } else {
       pendingStudentLiveRefresh = true;
+      await global.ARPractice?.refreshActiveChapter?.();
       showToast('Parent update synced (current kaam ke baad dikhega) ✓', 'info');
     }
     return true;
@@ -584,7 +602,7 @@
     lastLiveSyncCheckMs = now;
     studentLiveSyncRunning = true;
     try {
-      const pulse = await global.ARApi.fetchSyncPulse();
+      const pulse = await global.ARApi.fetchSyncPulse(knownParentUpdatedAt);
       if (pulse?.activeVcCall && pulse.activeVcCall.status === 'ringing') {
         global.ARVc?.handleIncomingSignal?.(pulse.activeVcCall);
       }
@@ -647,24 +665,30 @@
   function flushAppTelemetry(syncRemote = false) {
     const locA = telemetryLocalBuf.activeSec;
     const locI = telemetryLocalBuf.idleSec;
+    const locAreas = telemetryLocalBuf.areaSecDeltas;
     if (locA > 0 || locI > 0) {
       telemetryLocalBuf.activeSec = 0;
       telemetryLocalBuf.idleSec = 0;
-      global.ARStorage?.recordAppActivity?.({ activeSec: locA, idleSec: locI }).catch(() => {});
+      telemetryLocalBuf.areaSecDeltas = {};
+      global.ARStorage?.recordAppActivity?.({ activeSec: locA, idleSec: locI, areaSecDeltas: locAreas }).catch(() => {});
     }
     if (syncRemote && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
       const srvA = telemetryServerBuf.activeSec;
       const srvI = telemetryServerBuf.idleSec;
+      const srvAreas = telemetryServerBuf.areaSecDeltas;
       if (srvA > 0 || srvI > 0) {
         telemetryServerBuf.activeSec = 0;
         telemetryServerBuf.idleSec = 0;
+        telemetryServerBuf.areaSecDeltas = {};
         const hState = history.state || {};
         global.ARApi.postTelemetry({
           dateKey: global.ARStorage?.todayKey?.(),
           activeSecDelta: srvA,
           idleSecDelta: srvI,
-          route: hState.route || 'dashboard',
-          chapterId: hState.params?.chapterId || null
+          areaSecDeltas: srvAreas,
+          seenParentAt: knownParentUpdatedAt || 0,
+          route: getActiveTelemetryAreaKey(),
+          chapterId: hState.params?.chapterId || currentRouteState?.params?.chapterId || null
         }).then((res) => {
           const remoteParentTs = Number(res?.parentUpdatedAt || 0);
           if (remoteParentTs > knownParentUpdatedAt && knownParentUpdatedAt > 0) {
@@ -675,6 +699,9 @@
         }).catch(() => {
           telemetryServerBuf.activeSec += srvA;
           telemetryServerBuf.idleSec += srvI;
+          for (const [k, v] of Object.entries(srvAreas || {})) {
+            telemetryServerBuf.areaSecDeltas[k] = (telemetryServerBuf.areaSecDeltas[k] || 0) + v;
+          }
         });
       }
     }
@@ -699,8 +726,11 @@
       if (!global.ARAuth?.isStudent?.() || document.visibilityState !== 'visible') return;
       const isActive = (Date.now() - telemetryLastInteractMs) <= 90000;
       if (isActive) {
+        const areaKey = getActiveTelemetryAreaKey();
         telemetryLocalBuf.activeSec += 1;
         telemetryServerBuf.activeSec += 1;
+        telemetryLocalBuf.areaSecDeltas[areaKey] = (telemetryLocalBuf.areaSecDeltas[areaKey] || 0) + 1;
+        telemetryServerBuf.areaSecDeltas[areaKey] = (telemetryServerBuf.areaSecDeltas[areaKey] || 0) + 1;
       } else {
         telemetryLocalBuf.idleSec += 1;
         telemetryServerBuf.idleSec += 1;
@@ -833,7 +863,19 @@
     updateConnectionUI();
     window.addEventListener('online', async () => {
       updateConnectionUI();
-      const flushed = await global.ARStorage.flushSyncQueue();
+      if (global.ARAuth?.getCurrentUser?.() && !global.ARApi?.getCsrfToken?.()) {
+        const authRes = await global.ARAuth.initSession().catch(() => null);
+        if (authRes && !authRes.authenticated && !authRes.offline) {
+          showToast('Session expired — please sign in again to sync offline work.', 'warning');
+          navigate('dashboard');
+          return;
+        }
+      }
+      const flushed = await (global.ARStorage.flushAllPending ? global.ARStorage.flushAllPending() : global.ARStorage.flushSyncQueue());
+      const synced = await global.ARStorage.hydrateFromServer();
+      if (synced && canSafelyAutoRefreshStudentView()) {
+        await navigate(currentRouteState.route || 'dashboard', currentRouteState.params || {}, { isLiveSyncRefresh: true });
+      }
       if (flushed > 0) {
         showToast(`Back online — ${flushed} offline update(s) synced to MongoDB!`, 'success');
       } else {
@@ -921,10 +963,19 @@
   const TTS_CACHE_NAME = 'ar-tts-audio-v1';
   const ttsMemCache = new Map();
   let speechSeq = 0;
+  let activeSpeechOnEnd = null;
   let aiAudioUnlocked = false;
   const aiAudioEl = typeof Audio !== 'undefined' ? new Audio() : null;
   if (aiAudioEl) {
     aiAudioEl.setAttribute('playsinline', '');
+  }
+
+  function flushActiveSpeechOnEnd() {
+    const cb = activeSpeechOnEnd;
+    activeSpeechOnEnd = null;
+    if (typeof cb === 'function') {
+      try { cb(); } catch (_err) {}
+    }
   }
 
   // Unlock iPad Safari HTMLAudioElement on first user tap so timed alerts can play Neural AI audio
@@ -979,21 +1030,29 @@
     } catch (_err) {}
   }
 
-  function speakNativeFallback(text, lang = 'en-IN', customRate = null) {
+  function speakNativeFallback(text, lang = 'en-IN', customRate = null, mySeq = speechSeq) {
     if (typeof global.speechSynthesis === 'undefined' || typeof global.SpeechSynthesisUtterance === 'undefined') {
+      if (mySeq === speechSeq) flushActiveSpeechOnEnd();
       return false;
     }
     try {
       global.speechSynthesis.cancel();
-      global.speechSynthesis.speak(buildUtterance(text, lang, customRate));
+      const utter = buildUtterance(text, lang, customRate);
+      const done = () => {
+        if (mySeq === speechSeq) flushActiveSpeechOnEnd();
+      };
+      utter.onend = done;
+      utter.onerror = done;
+      global.speechSynthesis.speak(utter);
       return true;
     } catch (_err) {
+      if (mySeq === speechSeq) flushActiveSpeechOnEnd();
       return false;
     }
   }
 
   async function playAiSpeech(text, lang = 'hi-IN', voiceName = 'Aoede', mySeq = 0, fallbackRate = null) {
-    if (!aiAudioEl) return speakNativeFallback(text, lang, fallbackRate);
+    if (!aiAudioEl) return speakNativeFallback(text, lang, fallbackRate, mySeq);
     const clean = String(text || '').trim().slice(0, 550);
     const key = ttsCacheKey(clean, lang, voiceName);
 
@@ -1012,13 +1071,18 @@
 
     if (mySeq !== speechSeq) return false;
     if (!dataUrl) {
-      return speakNativeFallback(clean, lang, fallbackRate);
+      return speakNativeFallback(clean, lang, fallbackRate, mySeq);
     }
 
     try {
       aiAudioEl.pause();
       aiAudioEl.src = dataUrl;
       aiAudioEl.currentTime = 0;
+      const onFinish = () => {
+        if (mySeq === speechSeq) flushActiveSpeechOnEnd();
+      };
+      aiAudioEl.addEventListener('ended', onFinish, { once: true });
+      aiAudioEl.addEventListener('error', onFinish, { once: true });
       await aiAudioEl.play();
       return true;
     } catch (_playErr) {
@@ -1034,7 +1098,7 @@
         document.addEventListener('pointerdown', retryOnTap, { once: true, passive: true });
         document.addEventListener('keydown', retryOnTap, { once: true, passive: true });
       }
-      return speakNativeFallback(clean, lang, fallbackRate);
+      return speakNativeFallback(clean, lang, fallbackRate, mySeq);
     }
   }
 
@@ -1058,6 +1122,7 @@
     },
     stop: () => {
       speechSeq += 1;
+      flushActiveSpeechOnEnd();
       try {
         if (aiAudioEl) {
           aiAudioEl.pause();
@@ -1070,9 +1135,16 @@
     },
     speak: (text, lang = 'en-IN', customRate = null, opts = {}) => {
       const clean = String(text || '').trim();
-      if (!clean) return false;
+      if (!clean) {
+        if (typeof opts?.onEnd === 'function') {
+          try { opts.onEnd(); } catch (_err) {}
+        }
+        return false;
+      }
       speechSeq += 1;
+      flushActiveSpeechOnEnd();
       const mySeq = speechSeq;
+      activeSpeechOnEnd = typeof opts?.onEnd === 'function' ? opts.onEnd : null;
       try {
         if (aiAudioEl) aiAudioEl.pause();
         if (typeof global.speechSynthesis !== 'undefined') global.speechSynthesis.cancel();
@@ -1086,7 +1158,7 @@
         playAiSpeech(clean, lang, opts.voiceName || 'Aoede', mySeq, customRate);
         return true;
       }
-      if (!speakNativeFallback(clean, lang, customRate)) {
+      if (!speakNativeFallback(clean, lang, customRate, mySeq)) {
         showToast('Audio read-aloud is not supported in this browser.', 'warning');
         return false;
       }
@@ -1097,6 +1169,7 @@
       const hiClean = String(hindiText || '').trim();
       if (!enClean && !hiClean) return false;
       speechSeq += 1;
+      flushActiveSpeechOnEnd();
       const mySeq = speechSeq;
       try {
         if (aiAudioEl) aiAudioEl.pause();
@@ -1571,8 +1644,121 @@
       try { global.localStorage?.setItem('ar_pdf_eyecare', eyeCareOn ? '1' : '0'); } catch (_e) {}
     });
 
+    const inAppDialog = Boolean(shell.closest('#app-dialog'));
+
+    function closeReaderInlineDrawer() {
+      if (!inlineDrawerEl) return;
+      inlineDrawerEl.classList.add('hidden');
+      inlineDrawerEl.dataset.drawerMode = '';
+      inlineDrawerEl.innerHTML = '';
+    }
+
+    function openReaderModalOrDrawer(mode, titleText, innerHtml) {
+      if (!inAppDialog) {
+        return openCustomDialog(titleText, innerHtml, [{ label: 'Close', className: 'btn btn-secondary', close: true }]);
+      }
+      if (!inlineDrawerEl) return null;
+      inlineDrawerEl.dataset.drawerMode = mode;
+      inlineDrawerEl.classList.remove('hidden');
+      inlineDrawerEl.style.maxHeight = '52vh';
+      inlineDrawerEl.style.overflowY = 'auto';
+      inlineDrawerEl.innerHTML = `
+        <div class="stack" style="gap:8px;">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+            <strong>${esc(titleText)}</strong>
+            <button type="button" class="btn btn-subtle btn-sm" data-drawer-close>&times; Close</button>
+          </div>
+          <div>${innerHtml}</div>
+        </div>
+      `;
+      inlineDrawerEl.querySelector('[data-drawer-close]')?.addEventListener('click', closeReaderInlineDrawer);
+      return inlineDrawerEl;
+    }
+
+    async function openInlineWordLookupInReader(rawWord, onBackFn = null) {
+      const term = String(rawWord || '').trim().replace(/^[^a-zA-Z]+|[^a-zA-Z'-]+$/g, '');
+      if (!inlineDrawerEl || !term) return;
+      inlineDrawerEl.dataset.drawerMode = `dict:${term.toLowerCase()}`;
+      inlineDrawerEl.classList.remove('hidden');
+      inlineDrawerEl.style.maxHeight = '52vh';
+      inlineDrawerEl.style.overflowY = 'auto';
+      const renderCard = (entry, loading = false, errMsg = '') => {
+        const hiList = [];
+        if (entry?.hindiMeaning) hiList.push(entry.hindiMeaning);
+        if (Array.isArray(entry?.hindiMeanings)) {
+          entry.hindiMeanings.forEach((m) => { if (m && !hiList.includes(m)) hiList.push(m); });
+        }
+        inlineDrawerEl.innerHTML = `
+          <div class="stack" style="gap:8px;">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+              <div class="row-wrap" style="gap:6px;align-items:center;">
+                ${onBackFn ? '<button type="button" class="btn btn-secondary btn-sm" data-drawer-back>&larr; Back</button>' : ''}
+                <strong>📖 ${esc(term)}</strong>
+              </div>
+              <button type="button" class="btn btn-subtle btn-sm" data-drawer-close>&times; Close</button>
+            </div>
+            ${loading ? '<div class="small-note" style="color:#cbd5e1;">Hindi meaning dhoondh rahe hain...</div>' : errMsg ? `<div class="notice-banner is-warning">${esc(errMsg)}</div>` : entry ? `
+              <div class="stack" style="gap:6px;background:rgba(255,255,255,0.06);padding:10px;border-radius:10px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+                  <strong>${esc(entry.word || term)}${entry.partOfSpeech ? ` <span class="badge badge-sky">${esc(entry.partOfSpeech)}</span>` : ''}</strong>
+                  ${global.ARSpeech?.isSupported?.() ? '<button type="button" class="btn btn-sky btn-sm" data-drawer-speak>&#128266; Listen</button>' : ''}
+                </div>
+                ${hiList.length ? `<div style="color:#7dd3fc;"><strong>हिन्दी:</strong> ${esc(hiList.join(' / '))}</div>` : ''}
+                ${(entry.hindiDefinition || entry.englishMeaning) ? `<div class="small-note" style="color:#e2e8f0;">${esc(entry.hindiDefinition || entry.englishMeaning)}</div>` : ''}
+                ${entry.englishMeaning && entry.hindiDefinition ? `<div class="small-note" style="color:#cbd5e1;">${esc(entry.englishMeaning)}</div>` : ''}
+                ${entry.exampleSentence ? `<div class="small-note" style="color:#94a3b8;">Ex: ${esc(entry.exampleSentence)}</div>` : ''}
+              </div>
+            ` : '<div class="small-note" style="color:#cbd5e1;">Offline word bank me nahi mila. Online hone par AI meaning milega.</div>'}
+          </div>
+        `;
+        inlineDrawerEl.querySelector('[data-drawer-close]')?.addEventListener('click', closeReaderInlineDrawer);
+        inlineDrawerEl.querySelector('[data-drawer-back]')?.addEventListener('click', () => {
+          if (typeof onBackFn === 'function') onBackFn();
+        });
+        inlineDrawerEl.querySelector('[data-drawer-speak]')?.addEventListener('click', () => {
+          global.ARSpeech?.primeForGesture?.();
+          const spoken = [entry?.word || term, ...hiList.slice(0, 2)].filter(Boolean).join('. ');
+          global.ARSpeech?.speak?.(spoken, hiList.length ? 'hi-IN' : 'en-IN');
+        });
+      };
+
+      const savedVocab = (await global.ARStorage.getAllVocabulary()) || [];
+      const localHit = savedVocab.find((v) => String(v?.word || '').trim().toLowerCase() === term.toLowerCase());
+      if (localHit && (localHit.hindiMeaning || localHit.englishMeaning)) {
+        renderCard(localHit, false, '');
+        return;
+      }
+      if (!navigator.onLine || !global.ARApi?.getCsrfToken?.()) {
+        renderCard(null, false, 'Offline Mode: Naya word meaning dekhne ke liye internet zaroori hai.');
+        return;
+      }
+      renderCard(null, true, '');
+      try {
+        const res = await global.ARApi.aiRequest({
+          action: 'dictionary',
+          word: term,
+          requireHindiMeanings: true
+        });
+        if (res && res.entry) {
+          renderCard(res.entry, false, '');
+        } else {
+          renderCard(null, false, 'Meaning load nahi ho paayi.');
+        }
+      } catch (err) {
+        renderCard(null, false, err?.message || 'Could not look up this word.');
+      }
+    }
+
     dictQuickBtn?.addEventListener('click', () => {
       const sel = typeof window.getSelection === 'function' ? String(window.getSelection().toString() || '').trim() : '';
+      if (inAppDialog) {
+        if (sel && sel.length <= 80) {
+          openInlineWordLookupInReader(sel);
+        } else if (pageWordsBtn) {
+          pageWordsBtn.click();
+        }
+        return;
+      }
       global.ARDictionary?.openFloatingDictionary?.(sel.length <= 80 ? sel : '');
     });
 
@@ -2177,28 +2363,29 @@
           return;
         }
         const showExplanation = (exp) => {
-          const dlg = openCustomDialog(
-            `Page ${targetPage} — ${esc(exp.pageTitle || 'AI Summary')}`,
-            `
-              <div class="stack" style="gap:10px;">
-                <div class="row-wrap" style="justify-content:space-between;">
-                  <span class="badge badge-navy">${esc(exp.model || 'Gemini AI')}</span>
-                  ${exp.simpleHindi ? `<button type="button" class="btn btn-sky btn-sm" id="pdf-exp-speak">&#128266; Listen Hindi</button>` : ''}
-                </div>
-                ${exp.simpleEnglish ? `<div><strong>Simple English:</strong><p style="margin:4px 0 0;">${esc(exp.simpleEnglish)}</p></div>` : ''}
-                ${exp.simpleHindi ? `<div class="card card-compact" style="background:var(--sky-50);"><strong>आसान हिन्दी में:</strong><p style="margin:4px 0 0;">${esc(exp.simpleHindi)}</p></div>` : ''}
-                ${Array.isArray(exp.keyPoints) && exp.keyPoints.length > 0 ? `
-                  <div>
-                    <strong>Key Points:</strong>
-                    <ul class="clean-list" style="margin-top:4px;">
-                      ${exp.keyPoints.map((pt) => `<li>${esc(pt)}</li>`).join('')}
-                    </ul>
-                  </div>
-                ` : ''}
-                ${exp.examTip ? `<div class="notice-banner is-info"><div><strong>JMI Exam Tip:</strong> ${esc(exp.examTip)}</div></div>` : ''}
+          const expHtml = `
+            <div class="stack" style="gap:10px;">
+              <div class="row-wrap" style="justify-content:space-between;">
+                <span class="badge badge-navy">${esc(exp.model || 'Gemini AI')}</span>
+                ${exp.simpleHindi ? `<button type="button" class="btn btn-sky btn-sm" id="pdf-exp-speak">&#128266; Listen Hindi</button>` : ''}
               </div>
-            `,
-            [{ label: 'Close', className: 'btn btn-secondary', close: true }]
+              ${exp.simpleEnglish ? `<div><strong>Simple English:</strong><p style="margin:4px 0 0;">${esc(exp.simpleEnglish)}</p></div>` : ''}
+              ${exp.simpleHindi ? `<div class="card card-compact" style="background:var(--sky-50);color:#0f172a;"><strong>आसान हिन्दी में:</strong><p style="margin:4px 0 0;">${esc(exp.simpleHindi)}</p></div>` : ''}
+              ${Array.isArray(exp.keyPoints) && exp.keyPoints.length > 0 ? `
+                <div>
+                  <strong>Key Points:</strong>
+                  <ul class="clean-list" style="margin-top:4px;">
+                    ${exp.keyPoints.map((pt) => `<li>${esc(pt)}</li>`).join('')}
+                  </ul>
+                </div>
+              ` : ''}
+              ${exp.examTip ? `<div class="notice-banner is-info"><div><strong>JMI Exam Tip:</strong> ${esc(exp.examTip)}</div></div>` : ''}
+            </div>
+          `;
+          const dlg = openReaderModalOrDrawer(
+            `explain:${targetPage}`,
+            `Page ${targetPage} — ${exp.pageTitle || 'AI Summary'}`,
+            expHtml
           );
           dlg?.querySelector('#pdf-exp-speak')?.addEventListener('click', () => {
             global.ARSpeech?.speak(exp.simpleHindi, 'hi-IN');
@@ -2245,11 +2432,16 @@
       }
 
       let isReadingAloud = false;
+      const resetReadAloudBtn = () => {
+        isReadingAloud = false;
+        if (speakPageBtn && speakPageBtn.isConnected) {
+          speakPageBtn.innerHTML = '&#128266; Read Page';
+        }
+      };
       speakPageBtn?.addEventListener('click', async () => {
         if (isReadingAloud) {
           global.ARSpeech?.stop?.();
-          isReadingAloud = false;
-          speakPageBtn.innerHTML = '&#128266; Read Page';
+          resetReadAloudBtn();
           return;
         }
         try {
@@ -2261,28 +2453,19 @@
           }
           isReadingAloud = true;
           speakPageBtn.innerHTML = '&#9209; Stop';
-          const started = global.ARSpeech?.speak?.(txt.slice(0, 1200), 'en-IN', null);
+          const started = global.ARSpeech?.speak?.(txt.slice(0, 1200), 'en-IN', null, { onEnd: resetReadAloudBtn });
           if (!started) {
-            isReadingAloud = false;
-            speakPageBtn.innerHTML = '&#128266; Read Page';
-            return;
-          }
-          if (aiAudioEl) {
-            const resetBtn = () => {
-              isReadingAloud = false;
-              if (speakPageBtn) speakPageBtn.innerHTML = '&#128266; Read Page';
-            };
-            aiAudioEl.addEventListener('ended', resetBtn, { once: true });
+            resetReadAloudBtn();
           }
         } catch (_err) {
-          isReadingAloud = false;
-          speakPageBtn.innerHTML = '&#128266; Read Page';
+          resetReadAloudBtn();
         }
       });
 
       pageWordsBtn?.addEventListener('click', async () => {
         try {
-          const txt = await getPagePlainText(currentPage);
+          const targetPage = currentPage;
+          const txt = await getPagePlainText(targetPage);
           const hardWords = global.ARDictionary?.extractWordsFromText
             ? global.ARDictionary.extractWordsFromText(txt, 24)
             : [];
@@ -2292,35 +2475,43 @@
           }
           const savedVocab = await global.ARStorage.getAllVocabulary();
           const vocabMap = new Map((savedVocab || []).map((v) => [String(v.word || '').toLowerCase(), v]));
-          const body = openCustomDialog(
-            `Page ${currentPage} — Key Words (${hardWords.length})`,
-            `
-              <p class="small-note" style="margin-top:0;">Kisi bhi word par tap karein uska Hindi meaning, definition &amp; pronunciation sunne ke liye:</p>
-              <div class="stack" style="gap:8px;max-height:55vh;overflow-y:auto;">
+          const renderWordsPanel = () => {
+            const wordsHtml = `
+              <p class="small-note" style="margin-top:0;${inAppDialog ? 'color:#cbd5e1;' : ''}">Kisi bhi word par tap karein uska Hindi meaning, definition &amp; pronunciation sunne ke liye:</p>
+              <div class="stack" style="gap:8px;max-height:42vh;overflow-y:auto;">
                 ${hardWords.map((w, idx) => {
                   const hit = vocabMap.get(w.toLowerCase());
                   const hi = hit?.hindiMeaning || (Array.isArray(hit?.hindiMeanings) ? hit.hindiMeanings[0] : '') || '';
                   return `
-                    <div class="card card-compact row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                    <div class="card card-compact row-wrap" style="justify-content:space-between;align-items:center;gap:8px;${inAppDialog ? 'background:rgba(255,255,255,0.06);color:#f8fafc;' : ''}">
                       <div style="min-width:0;flex:1;">
                         <strong>${idx + 1}. ${esc(w)}</strong>
-                        ${hi ? `<div class="small-note" style="color:var(--sky-700);">${esc(hi)}</div>` : '<div class="small-note">Tap Define for Hindi meaning &amp; audio</div>'}
+                        ${hi ? `<div class="small-note" style="color:${inAppDialog ? '#7dd3fc' : 'var(--sky-700)'};">${esc(hi)}</div>` : `<div class="small-note" ${inAppDialog ? 'style="color:#cbd5e1;"' : ''}>Tap Define for Hindi meaning &amp; audio</div>`}
                       </div>
                       <button type="button" class="btn btn-primary btn-sm" data-pg-word="${esc(w)}">&#128266; Define</button>
                     </div>
                   `;
                 }).join('')}
               </div>
-            `,
-            [{ label: 'Close', className: 'btn btn-secondary', close: true }]
-          );
-          body?.querySelectorAll('[data-pg-word]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const w = btn.getAttribute('data-pg-word');
-              document.getElementById('app-dialog')?.close();
-              global.ARDictionary?.openFloatingDictionary?.(w);
+            `;
+            const body = openReaderModalOrDrawer(
+              `words:${targetPage}`,
+              `Page ${targetPage} — Key Words (${hardWords.length})`,
+              wordsHtml
+            );
+            body?.querySelectorAll('[data-pg-word]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const w = btn.getAttribute('data-pg-word');
+                if (inAppDialog) {
+                  openInlineWordLookupInReader(w, renderWordsPanel);
+                } else {
+                  closeDialog();
+                  global.ARDictionary?.openFloatingDictionary?.(w);
+                }
+              });
             });
-          });
+          };
+          renderWordsPanel();
         } catch (_err) {
           showToast('Page words load nahi ho paaye.', 'warning');
         }
@@ -2355,6 +2546,7 @@
       }
     };
     closeBtn?.addEventListener('click', cleanupUrl, { once: true });
+    document.getElementById('app-dialog')?.addEventListener('close', cleanupUrl, { once: true });
     document.getElementById('dialog-footer')?.querySelector('button')?.addEventListener('click', cleanupUrl, { once: true });
 
     try {

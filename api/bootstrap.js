@@ -99,7 +99,7 @@ module.exports = async function handler(req, res) {
             examDurationMinutes: 120,
             marksPerQuestion: 1,
             negativeMarking: false,
-            negativeMarkValue: 0.25,
+            negativeMarkValue: 0,
             excessiveTimeThresholdSec: 105
           },
           updatedAt: now

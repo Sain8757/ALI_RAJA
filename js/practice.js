@@ -61,7 +61,8 @@
     label,
     subHint,
     doneLabel,
-    idleLabel
+    idleLabel,
+    isDone
   }) {
     stopActiveSectionTimer();
     const esc = global.ARAnalytics.escapeHtml;
@@ -96,6 +97,7 @@
     const fillEl = host?.querySelector('[data-timer-fill]');
 
     function isSectionDoneNow() {
+      if (typeof isDone === 'function') return Boolean(isDone());
       if (doneField === 'aiNotesDone') return Boolean(chState?.aiNotesDone || chState?.notesRead);
       return Boolean(chState?.[doneField]);
     }
@@ -104,7 +106,7 @@
       const done = isSectionDoneNow();
       const byParent = Boolean(parentOverrideField && chState?.[parentOverrideField]);
       const metTarget = reqSec === 0 || totalSec >= reqSec;
-      const unlocked = metTarget || byParent || done;
+      const unlocked = metTarget || byParent || done || Boolean(chState?.[doneField]);
       const remSec = Math.max(0, reqSec - totalSec);
       const pct = reqSec > 0 ? Math.min(100, Math.round((totalSec / reqSec) * 100)) : 100;
 
@@ -856,7 +858,7 @@
                   const q = e.question;
                   const chosenTxt = e.selectedIndex !== null ? `${LETTERS[e.selectedIndex] || '?'}. ${q.options?.[e.selectedIndex] || ''}` : 'Unattempted';
                   const corrTxt = `${LETTERS[q.correctIndex] || 'A'}. ${q.options?.[q.correctIndex] || ''}`;
-                  const histEvents = Array.isArray(e.mistakeRecord?.history) ? e.mistakeRecord.history.slice(-3) : [];
+                  const histEvents = Array.isArray(e.mistakeRecord?.revisionHistory) ? e.mistakeRecord.revisionHistory.slice(-3) : [];
                   return `
                     <div class="card card-compact" style="border-left:4px solid ${e.isRevised ? 'var(--success-border, #16a34a)' : 'var(--warning-border, #d97706)'};">
                       <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:4px;">
@@ -869,9 +871,18 @@
                       ${histEvents.length > 0 ? `
                         <div class="row-wrap" style="gap:6px;margin-top:6px;">
                           ${histEvents.map((ev) => {
-                            const lbl = ev.action === 'retried_pass' ? '✓ Retried & Solved' : (ev.action === 'marked_revised' ? '✓ Marked Revised' : 'Missed');
+                            const lbl = ev.action === 'retried_pass'
+                              ? '✓ Retried & Solved'
+                              : (ev.action === 'marked_revised'
+                                ? '✓ Marked Revised'
+                                : (ev.action === 'ai_remedy'
+                                  ? '✨ AI Remedy'
+                                  : (ev.action === 'reopened' ? '↺ Reopened' : 'Missed')));
+                            const badgeCls = ev.action === 'missed'
+                              ? 'badge-danger'
+                              : (ev.action === 'ai_remedy' ? 'badge-sky' : (ev.action === 'reopened' ? 'badge-warning' : 'badge-success'));
                             const dt = ev.at ? new Date(ev.at).toLocaleDateString() : '';
-                            return `<span class="badge ${ev.action === 'missed' ? 'badge-danger' : 'badge-success'}" style="font-size:0.7rem;">${lbl}${dt ? ` (${dt})` : ''}</span>`;
+                            return `<span class="badge ${badgeCls}" style="font-size:0.7rem;">${lbl}${dt ? ` (${dt})` : ''}</span>`;
                           }).join('')}
                         </div>
                       ` : ''}
@@ -970,7 +981,12 @@
         ));
         const prevSig = `${(ctx.chMistakes || []).length}:${(ctx.chMistakes || []).filter((m) => m.revised).length}`;
         const nextSig = `${nextMistakes.length}:${nextMistakes.filter((m) => m.revised).length}`;
-        const stateSig = JSON.stringify(freshChState) !== JSON.stringify(ctx.chState);
+        const normState = (s) => JSON.stringify({
+          ...(s || {}),
+          lastVisitedAt: 0,
+          updatedAt: 0
+        });
+        const stateSig = normState(freshChState) !== normState(ctx.chState);
         if (prevSig !== nextSig || stateSig) {
           ctx.chMistakes = nextMistakes;
           ctx.chState = { ...ctx.chState, ...freshChState };
@@ -1320,7 +1336,11 @@
         ? `Video dhyaan se dekhein — ${Math.round(videoReqSec / 60)} min active watch ke baad Mark Watched ✓ unlock hoga (tab switch/90s idle par pause).`
         : '',
       doneLabel: '✓ Watched',
-      idleLabel: 'Mark Watched ✓'
+      idleLabel: 'Mark Watched ✓',
+      isDone: () => {
+        const cur = videos[selectedIdx] || videos[0];
+        return Boolean(cur && watchedMap[cur.videoId]);
+      }
     });
 
     function fmtMmSs(totalSec) {
@@ -3487,15 +3507,31 @@
   }
 
   async function renderTestsHub(container) {
-    const [mockExams, chapterTests, dailyChapterExams, activeExam, pyqPapersList, allQuestions] = await Promise.all([
+    const [mockExams, chapterTests, dailyChapterExams, activeExam, pyqPapersList, allQuestions, subjects, attempts, mistakes, chapterStates] = await Promise.all([
       global.ARStorage.getAllMockResults(),
       global.ARStorage.getChapterTestResults(),
       global.ARStorage.getDailyChapterExamResults(),
       global.ARStorage.getActiveExam(),
       global.ARStorage.getPyqPapers ? global.ARStorage.getPyqPapers() : [],
-      global.ARStorage.getQuestions()
+      global.ARStorage.getQuestions(),
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getAllAttempts(),
+      global.ARStorage.getAllMistakes(),
+      global.ARStorage.getAllChapterStates()
     ]);
     const esc = global.ARAnalytics.escapeHtml;
+    const chSummary = global.ARAnalytics.buildChapterAndSubjectStats({
+      subjects,
+      questions: allQuestions,
+      attempts,
+      mockExams,
+      mistakes,
+      chapterStates,
+      chapterTests,
+      dailyChapterExams
+    });
+    const mockLock = global.ARAnalytics.getFullMockUnlockStatus(chSummary);
+    const showActiveResume = Boolean(activeExam && !(mockLock.locked && activeExam.examType === 'mock_exam'));
     const pyqYears = global.ARApp?.PYQ_YEARS || [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
     const pyqByYear = new Map((pyqPapersList || []).map((p) => [Number(p.year), p]));
     const allPyqQuestions = (allQuestions || []).filter((q) => q && !q.disabledByParent && (q.isPyq || String(q.chapterId || '').startsWith('pyq-')));
@@ -3540,7 +3576,7 @@
         </div>
       </div>
 
-      ${activeExam ? `
+      ${showActiveResume ? `
         <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;">
           <div><strong>Active Exam Saved:</strong> ${esc(activeExam.title)}</div>
           <button type="button" class="btn btn-primary btn-sm" id="th-resume">Resume Now</button>
@@ -3548,13 +3584,29 @@
       ` : ''}
 
       <div class="grid-3" style="margin-bottom:24px;">
-        <button type="button" class="action-card action-card-featured" id="th-mock">
+        <button type="button" class="action-card ${mockLock.locked ? 'action-card-locked' : 'action-card-featured'}" id="th-mock" ${mockLock.locked ? 'disabled aria-disabled="true"' : ''}>
           <div>
-            <span class="badge badge-sky">100 Qs • 70s/Q • Locked Option</span>
+            <span class="badge ${mockLock.locked ? 'badge-warning' : 'badge-sky'}">
+              ${mockLock.locked
+                ? `🔒 Locked • ${mockLock.chaptersCompleted}/${mockLock.totalChapters} Chapters`
+                : '100 Qs • 70s/Q • Locked Option'}
+            </span>
             <h2 class="action-card-title" style="margin-top:10px;">Full JMI Mock Exam</h2>
-            <p class="action-card-desc">Mixed subjects &amp; difficulty, validated before start, works offline.</p>
+            <p class="action-card-desc">
+              ${mockLock.locked
+                ? `Har chapter (5/5 sections) complete hone ke baad hi khulega. Abhi ${mockLock.remainingChapters} chapters baaki hain.`
+                : 'Mixed subjects &amp; difficulty, validated before start, works offline.'}
+            </p>
+            ${mockLock.locked ? `
+              <div class="progress-track" style="height:6px;margin-top:10px;">
+                <div class="progress-fill" style="width:${mockLock.progressPct}%;"></div>
+              </div>
+            ` : ''}
           </div>
-          <div class="action-card-meta"><span>${mockExams.length} completed</span><span>Launch &rarr;</span></div>
+          <div class="action-card-meta">
+            <span>${mockLock.locked ? `${mockLock.progressPct}% complete` : `${mockExams.length} completed`}</span>
+            <span>${mockLock.locked ? 'Locked 🔒' : 'Launch &rarr;'}</span>
+          </div>
         </button>
 
         <button type="button" class="action-card" id="th-chapter-test">
@@ -3639,7 +3691,13 @@
     `;
 
     container.querySelector('#th-resume')?.addEventListener('click', () => global.ARApp.navigate('exam', { autoResume: true }));
-    container.querySelector('#th-mock').addEventListener('click', () => global.ARApp.navigate('exam'));
+    container.querySelector('#th-mock')?.addEventListener('click', () => {
+      if (mockLock.locked) {
+        global.ARApp.showToast(`Full JMI Mock Test locked! Complete all ${mockLock.totalChapters} chapters (${mockLock.chaptersCompleted}/${mockLock.totalChapters} done).`, 'warning');
+        return;
+      }
+      global.ARApp.navigate('exam');
+    });
     container.querySelector('#th-chapter-test').addEventListener('click', () => global.ARApp.navigate('learn'));
     container.querySelector('#th-results').addEventListener('click', () => global.ARApp.navigate('performance'));
 
@@ -3856,11 +3914,17 @@
   }
 
   // ---------------- Untimed MCQ Practice Mode ----------------
+  function practiceRotationKey(chapterId, difficulty = 'All') {
+    const norm = String(difficulty || 'All').trim();
+    return (!norm || norm === 'All') ? chapterId : `${chapterId}::${norm}`;
+  }
+
   async function startChapterPractice(container, chapterId, difficulty = 'All', customQuestions = null, customTitle = null, onReassessComplete = null, navOpts = {}) {
+    const rotKey = practiceRotationKey(chapterId, difficulty);
     const [{ section, chapter }, allQuestions, practiceRotation] = await Promise.all([
       findChapterAndSection(chapterId),
       global.ARStorage.getQuestions(),
-      global.ARStorage.getChapterPracticeRotation(chapterId)
+      global.ARStorage.getChapterPracticeRotation(rotKey)
     ]);
 
     let pool = customQuestions || getChapterFullPool(chapterId, section ? section.id : '', allQuestions);
@@ -3884,7 +3948,7 @@
         : { questions: shuffleArray(pool).slice(0, PRACTICE_BATCH_SIZE), cycleNumber: 1, nextUsedQuestionIds: [] };
       sessionQuestions = batch.questions;
       roundLabel = ` • Round #${batch.cycleNumber}`;
-      await global.ARStorage.saveChapterPracticeRotation(chapterId, {
+      await global.ARStorage.saveChapterPracticeRotation(rotKey, {
         cycleNumber: batch.cycleNumber,
         usedQuestionIds: batch.nextUsedQuestionIds
       });
@@ -4128,10 +4192,41 @@
     container.querySelector('#prac-back-chapters').addEventListener('click', () => navigateBackFromPractice(container, s));
   }
 
+  async function refreshActiveChapterFromStorage() {
+    const ctx = activeChapterCtx;
+    if (!ctx || !ctx.container || !ctx.chapter || !document.body.contains(ctx.container)) return false;
+    try {
+      const chId = ctx.chapter.id;
+      const [subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams] = await Promise.all([
+        global.ARStorage.getSubjects(),
+        global.ARStorage.getQuestions(),
+        global.ARStorage.getAllAttempts(),
+        global.ARStorage.getAllMockResults(),
+        global.ARStorage.getAllMistakes(),
+        global.ARStorage.getAllChapterStates(),
+        global.ARStorage.getChapterTestResults(chId),
+        global.ARStorage.getDailyChapterExamResults(chId)
+      ]);
+      const stats = global.ARAnalytics.buildChapterAndSubjectStats({
+        subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams
+      });
+      ctx.chapterStates = chapterStates;
+      ctx.chState = chapterStates[chId] || {};
+      ctx.chStat = stats?.chapterStats?.[chId] || {};
+      refreshChapterHeaderIndicators(ctx);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   global.ARPractice = {
     renderSubjectsAndChapters,
     renderChapterPage,
     trySwitchChapterTab,
+    getActiveChapterTab: () => activeChapterCtx?.activeTab || 'video',
+    refreshActiveChapter: refreshActiveChapterFromStorage,
+    resetChapterRemoteSyncCache: () => { chapterRemoteSyncAt.clear(); },
     renderPracticeHub,
     renderTestsHub,
     startChapterPractice,

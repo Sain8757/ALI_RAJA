@@ -12,6 +12,7 @@ const {
   isActionableBlock,
   getChapterSectionProgress,
   getOrderedChaptersForTrack,
+  getNextIncompleteTab,
   pickTrackMissionChapter,
   getAlertStage,
   buildReminderMessage
@@ -65,28 +66,32 @@ async function dispatchToSubscriptions(db, studentUserId, subscriptions, payload
   };
 }
 
-async function resolveTodayLockedMission(db, studentUserId, ist) {
-  const [subjects, chapters, progressDocs] = await Promise.all([
+async function resolveTodayLockedMission(db, studentUserId, ist, settingsVal = null) {
+  const [subjects, chapters, progressDocs, studyPlanDoc] = await Promise.all([
     db.collection('subjects').find({}).toArray(),
     db.collection('chapters').find({}).toArray(),
-    db.collection('studentProgress').find({ userId: studentUserId, recordType: 'chapter_state' }).toArray()
+    db.collection('studentProgress').find({ userId: studentUserId, recordType: { $in: ['chapter_state', 'settings', 'daily_mission'] } }).toArray(),
+    db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: ist.dateKey })
   ]);
 
   const stateByChapterId = {};
+  let cfgSettings = settingsVal;
+  let existingLock = {};
+  const lockKey = `dailyMission:${ist.dateKey}`;
   for (const doc of progressDocs) {
-    if (doc.chapterId && doc.value) {
+    if (doc.recordType === 'chapter_state' && doc.chapterId && doc.value) {
       stateByChapterId[doc.chapterId] = doc.value;
+    } else if (!cfgSettings && doc.recordType === 'settings' && doc.value) {
+      cfgSettings = doc.value;
+    } else if (doc.recordKey === lockKey && doc.value && typeof doc.value === 'object') {
+      existingLock = doc.value;
     }
   }
 
-  const lockKey = `dailyMission:${ist.dateKey}`;
-  const existingLockDoc = await db.collection('studentProgress').findOne({
-    userId: studentUserId,
-    recordKey: lockKey
-  });
-  const existingLock = (existingLockDoc && existingLockDoc.value && typeof existingLockDoc.value === 'object')
-    ? existingLockDoc.value
-    : {};
+  const pickOpts = {
+    priorityChapterId: cfgSettings?.priorityChapterId || null,
+    targetChapterIds: Array.isArray(studyPlanDoc?.targetChapterIds) ? studyPlanDoc.targetChapterIds : []
+  };
 
   const mission = {};
   const nextLock = {};
@@ -94,7 +99,7 @@ async function resolveTodayLockedMission(db, studentUserId, ist) {
 
   for (const track of SYLLABUS_TRACKS) {
     const ordered = getOrderedChaptersForTrack(subjects, chapters, track.key);
-    const ch = pickTrackMissionChapter(ordered, stateByChapterId, existingLock[track.key] || null);
+    const ch = pickTrackMissionChapter(ordered, stateByChapterId, existingLock[track.key] || null, pickOpts);
     if (ch) {
       nextLock[track.key] = ch.id;
       if (existingLock[track.key] !== ch.id) lockChanged = true;
@@ -165,7 +170,7 @@ async function runTimetablePushCheck(db, now = new Date()) {
     }
   }
 
-  const mission = block.kind === 'wakeup' ? {} : await resolveTodayLockedMission(db, student.userId, ist);
+  const mission = block.kind === 'wakeup' ? {} : await resolveTodayLockedMission(db, student.userId, ist, settingsDoc?.value || null);
   const slotStartMs = ist.slotStartUtcMs(block.start);
 
   // Respect active study: if Ali is actively studying (heartbeat or any chapter visit in last 35 min), stay silent!
@@ -257,8 +262,13 @@ async function runTimetablePushCheck(db, now = new Date()) {
     dailyDoneCount,
     pendingLabels
   });
+  const strictOrderOn = Boolean(settingsDoc?.value?.strictStudyOrder);
+  const targetEntry = targetChapter ? Object.values(mission).find((e) => e.chapter?.id === targetChapter.id) : null;
+  const resolvedTab = targetChapter
+    ? getNextIncompleteTab(targetEntry?.state || {}, { strictStudyOrder: strictOrderOn }).tab
+    : (block.tab || 'notes');
   const targetUrl = targetChapter
-    ? `./?openChapter=${encodeURIComponent(targetChapter.id)}&tab=${encodeURIComponent(block.tab || 'notes')}`
+    ? `./?openChapter=${encodeURIComponent(targetChapter.id)}&tab=${encodeURIComponent(resolvedTab)}`
     : (block.route ? `./?openRoute=${encodeURIComponent(block.route)}` : './');
 
   const delivery = await dispatchToSubscriptions(db, student.userId, subs, {

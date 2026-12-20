@@ -688,6 +688,71 @@
       };
     },
 
+    'sci-old-11': (rng, v) => {
+      if (v % 2 === 0) {
+        const rate = randInt(rng, 2, 24);
+        const t1 = randInt(rng, 2, 15);
+        const mult = randInt(rng, 2, 7);
+        const m1 = rate * t1;
+        const t2 = t1 * mult;
+        const ans = m1 * mult;
+        const { options, correctIndex } = buildUniqueOptions(ans, [m1 + mult, ans + rate, Math.max(2, ans - rate), m1 * (mult + 1)], rng, (val) => `${val} mg`);
+        return {
+          topic: 'Electroplating & Chemical Effects',
+          difficulty: 'Moderate',
+          question: `In an electroplating cell, a steady current deposits ${m1} mg of copper on a cathode in ${t1} minutes. How much copper will be deposited in ${t2} minutes with the same current?`,
+          options,
+          correctIndex,
+          explanation: `Time increases by a factor of ${t2} / ${t1} = ${mult}, so mass deposited = ${m1} x ${mult} = ${ans} mg.`,
+          concept: 'Mass deposited during electroplating is directly proportional to time for steady current.'
+        };
+      }
+      const current = randInt(rng, 2, 28);
+      const sec = randInt(rng, 5, 95);
+      const charge = current * sec;
+      const { options, correctIndex } = buildUniqueOptions(charge, [charge + current, Math.max(2, charge - sec), current + sec, charge * 2], rng, (val) => `${val} C`);
+      return {
+        topic: 'Electric Conduction in Liquids',
+        difficulty: 'Moderate',
+        question: `Through an acidic copper sulphate electrolyte, a steady current of ${current} A flows for ${sec} seconds. How much electric charge passes through the solution?`,
+        options,
+        correctIndex,
+        explanation: `Charge Q = Current x Time = ${current} A x ${sec} s = ${charge} C.`,
+        concept: 'Electrolytes conduct electricity via moving ions; Q = I x t.'
+      };
+    },
+
+    'sci-new-04': (rng, v) => {
+      if (v % 2 === 0) {
+        const power = randInt(rng, 10, 95);
+        const sec = randInt(rng, 4, 55);
+        const heat = power * sec;
+        const { options, correctIndex } = buildUniqueOptions(heat, [heat + power, Math.max(10, heat - sec), power + sec, heat * 2], rng, (val) => `${val} J`);
+        return {
+          topic: 'Heating Effect of Electric Current',
+          difficulty: 'Moderate',
+          question: `A nichrome heating coil produces heat energy at the steady rate of ${power} J every second. How much total heat is produced in ${sec} seconds?`,
+          options,
+          correctIndex,
+          explanation: `Heat energy = Power x Time = ${power} J/s x ${sec} s = ${heat} J.`,
+          concept: 'Electric current flowing through a high-resistance wire produces heat (heating effect).'
+        };
+      }
+      const current = randInt(rng, 2, 32);
+      const resistance = randInt(rng, 2, 42);
+      const voltage = current * resistance;
+      const { options, correctIndex } = buildUniqueOptions(voltage, [voltage + current, Math.max(2, voltage - resistance), current + resistance, voltage * 2], rng, (val) => `${val} V`);
+      return {
+        topic: 'Electromagnet & Circuit Voltage',
+        difficulty: 'Moderate',
+        question: `An insulated copper coil (electromagnet) has resistance ${resistance} ohms and carries a current of ${current} A. What voltage is supplied across the coil?`,
+        options,
+        correctIndex,
+        explanation: `Voltage V = Current x Resistance = ${current} x ${resistance} = ${voltage} V.`,
+        concept: 'A current-carrying coil acts as an electromagnet whose strength grows with current and coil turns.'
+      };
+    },
+
     'sci-new-11': (rng) => {
       const speed = randInt(rng, 20, 115);
       const hrs = randInt(rng, 2, 14);
@@ -721,8 +786,6 @@
     'math-new-12': 'math-old-05',
     'math-new-13': 'math-old-02',
     'sci-old-09': 'sci-old-08',
-    'sci-old-11': 'sci-old-10',
-    'sci-new-04': 'sci-old-10',
     'sci-new-05': 'sci-old-08',
     'sci-new-06': 'sci-old-08',
     'sci-new-10': 'sci-old-13'
@@ -770,13 +833,13 @@
   }
 
   function buildChapterRotationalPool(chapterId, subjectId, curatedQuestions, targetCount = 500) {
-    const curated = (curatedQuestions || []).filter((q) => q.chapter === chapterId);
+    const curated = (curatedQuestions || []).filter((q) => (q.chapter || q.chapterId) === chapterId);
     if (!hasProceduralGenerator(chapterId)) {
       return curated;
     }
 
     const pool = [...curated];
-    const seenTexts = new Set(curated.map((q) => q.question.trim().toLowerCase()));
+    const seenTexts = new Set(curated.map((q) => String(q.question || '').trim().toLowerCase()));
     let variantIndex = 1;
     let attempts = 0;
 

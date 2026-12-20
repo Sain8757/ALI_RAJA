@@ -147,12 +147,24 @@
 
       // 5 core sections (20% each) + Video & NCERT Book tracking across all 7 tabs
       const aiNotesDone = Boolean(cState.aiNotesDone || cState.notesRead);
-      const dailyMcqDone = Boolean(cState.dailyMcqDone || ch.dailyChapterAttempts.length > 0);
-      const chapterTestDone = Boolean(cState.chapterTestDone || ch.chapterTestAttempts.length > 0);
+      const dailyResetAt = Number(cState.dailyMcqResetAt || 0);
+      const hasDailyAfterReset = ch.dailyChapterAttempts.some((a) => Number(a.submittedAt || 0) > dailyResetAt);
+      const dailyMcqDone = Boolean(
+        cState.dailyMcqDone ||
+        (cState.dailyMcqDone !== false && ch.dailyChapterAttempts.length > 0) ||
+        hasDailyAfterReset
+      );
+      const ctResetAt = Number(cState.chapterTestResetAt || 0);
+      const hasCtAfterReset = ch.chapterTestAttempts.some((a) => Number(a.submittedAt || 0) > ctResetAt);
+      const chapterTestDone = Boolean(
+        cState.chapterTestDone ||
+        (cState.chapterTestDone !== false && ch.chapterTestAttempts.length > 0) ||
+        hasCtAfterReset
+      );
       const revisionDone = Boolean(cState.revisionDone || cState.revisionMarked);
       const vocabDone = Boolean(cState.vocabDone);
-      const videoDone = Boolean(cState.videoDone || (cState.watchedVideos && Object.values(cState.watchedVideos).some(Boolean)));
-      const ncertDone = Boolean(cState.ncertDone);
+      const videoDone = Boolean(cState.videoDone || cState.videoDoneByParent || (cState.watchedVideos && Object.values(cState.watchedVideos).some(Boolean)));
+      const ncertDone = Boolean(cState.ncertDone || cState.ncertDoneByParent);
 
       const sectionsCompletedCount = [aiNotesDone, dailyMcqDone, chapterTestDone, revisionDone, vocabDone].filter(Boolean).length;
       const allTabsCompletedCount = [videoDone, aiNotesDone, chapterTestDone, revisionDone, vocabDone, ncertDone, dailyMcqDone].filter(Boolean).length;
@@ -508,6 +520,27 @@
     `;
   }
 
+  function getFullMockUnlockStatus(statsOrInputs = {}) {
+    const stats = (statsOrInputs && typeof statsOrInputs.totalChapters === 'number')
+      ? statsOrInputs
+      : buildChapterAndSubjectStats(statsOrInputs);
+    const totalChapters = Number(stats?.totalChapters || 0);
+    const chaptersCompleted = Number(stats?.chaptersCompleted || 0);
+    const remainingChapters = Math.max(0, totalChapters - chaptersCompleted);
+    const locked = totalChapters > 0 && chaptersCompleted < totalChapters;
+    const subjectStats = Array.isArray(stats?.subjectStats) ? stats.subjectStats : [];
+    const pendingSubjects = subjectStats.filter((s) => (s.completedChapters || 0) < (s.totalChapters || 0));
+    return {
+      unlocked: !locked,
+      locked,
+      chaptersCompleted,
+      totalChapters,
+      remainingChapters,
+      progressPct: totalChapters > 0 ? Math.round((chaptersCompleted / totalChapters) * 100) : 100,
+      pendingSubjects
+    };
+  }
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -520,6 +553,7 @@
   global.ARAnalytics = {
     computeStreak,
     buildChapterAndSubjectStats,
+    getFullMockUnlockStatus,
     computeDashboardSummary,
     analyzeMockTest,
     renderBarList,

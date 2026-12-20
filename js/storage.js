@@ -25,7 +25,7 @@
     examDurationMinutes: 120,
     marksPerQuestion: 1,
     negativeMarking: false,
-    negativeMarkValue: 0.25,
+    negativeMarkValue: 0,
     excessiveTimeThresholdSec: 105,
     notesMinMinutes: 35,
     vocabSecPerWord: 60,
@@ -41,7 +41,7 @@
   const pendingRemoteSaves = new Set();
   let instantSyncTimer = null;
   const CH_STATE_LS_BACKUP_KEY = 'ar_chapter_states_backup_v1';
-  const LARGE_KV_KEYS = new Set(['questions', 'subjects', 'pyqPapers', 'chapterTests', 'dailyChapterExams', 'chapterPracticeRotation', 'chapterQuestionRotation']);
+  const LARGE_KV_KEYS = new Set(['questions', 'subjects', 'pyqPapers', 'chapterTests', 'dailyChapterExams', 'chapterPracticeRotation']);
 
   function trackRemoteSave(promise) {
     if (!promise || typeof promise.then !== 'function') return promise;
@@ -453,9 +453,10 @@
       if (data.settings) {
         await setKV('settings', { ...DEFAULT_SETTINGS, ...data.settings });
       }
+      const queueItems = await idbGetAll('syncQueue');
+
       if (data.chapterStates) {
         const localStates = await getAllChapterStates();
-        const queueItems = await idbGetAll('syncQueue');
         const pendingChSet = new Set(
           (queueItems || [])
             .filter((q) => !q.synced && q.type === 'chapter_state' && q.payload?.chapterId)
@@ -470,6 +471,16 @@
             mergedStates[chId] = rem;
           } else if (!rem) {
             mergedStates[chId] = loc;
+          } else if (Number(rem.parentUpdatedAt || 0) > Number(loc.parentUpdatedAt || 0)) {
+            // Parent's explicit Book Matrix Mark/Unmark overrides older student flags
+            mergedStates[chId] = {
+              ...loc,
+              ...rem,
+              notesTimeSec: Math.max(Number(loc.notesTimeSec || 0), Number(rem.notesTimeSec || 0)),
+              vocabTimeSec: Math.max(Number(loc.vocabTimeSec || 0), Number(rem.vocabTimeSec || 0)),
+              ncertTimeSec: Math.max(Number(loc.ncertTimeSec || 0), Number(rem.ncertTimeSec || 0)),
+              videoTimeSec: Math.max(Number(loc.videoTimeSec || 0), Number(rem.videoTimeSec || 0))
+            };
           } else if (pendingChSet.has(chId) || Number(loc.updatedAt || 0) > Number(rem.updatedAt || 0)) {
             mergedStates[chId] = { ...rem, ...loc };
           } else {
@@ -484,8 +495,29 @@
         await setKV('geminiLocks', { ...localLocks, ...data.geminiLocks });
       }
       if (Array.isArray(data.mistakes)) {
+        const pendingMistakeUpdates = (queueItems || []).filter((q) => !q.synced && q.type === 'mistake_update' && q.payload?.questionId);
         const validMistakes = data.mistakes.filter((m) => m && m.questionId);
-        await idbPutMany('mistakes', validMistakes);
+        if (pendingMistakeUpdates.length > 0) {
+          const byQId = new Map(validMistakes.map((m) => [m.questionId, m]));
+          for (const evt of pendingMistakeUpdates) {
+            const p = evt.payload;
+            const cur = byQId.get(p.questionId);
+            if (!cur) continue;
+            const prevHist = Array.isArray(cur.revisionHistory) ? cur.revisionHistory : [];
+            const nextHist = p.historyEntry ? [...prevHist, p.historyEntry].slice(-20) : prevHist;
+            byQId.set(p.questionId, {
+              ...cur,
+              revised: typeof p.revised === 'boolean' ? p.revised : cur.revised,
+              revisedAt: typeof p.revised === 'boolean' ? (p.revised ? Number(p.revisedAt || Date.now()) : null) : cur.revisedAt,
+              revisedSuccessCount: Math.max(Number(cur.revisedSuccessCount || 0), Number(p.revisedSuccessCount || 0)),
+              ...(p.aiRemediation ? { aiRemediation: p.aiRemediation } : {}),
+              revisionHistory: nextHist
+            });
+          }
+          await idbPutMany('mistakes', Array.from(byQId.values()));
+        } else {
+          await idbPutMany('mistakes', validMistakes);
+        }
       }
       if (Array.isArray(data.practiceAttempts)) {
         const validAttempts = data.practiceAttempts.filter((pa) => pa && pa.id);
@@ -541,10 +573,43 @@
           ...localDictWords.filter((lw) => !serverWordIds.has(lw.wordId)),
           ...data.vocabulary.filter((w) => w && w.wordId)
         ];
-        await idbPutMany('vocabulary', mergedVocab, { clearFirst: true });
+        const pendingVocabFlags = (queueItems || []).filter((q) => !q.synced && q.type === 'vocab_flag' && q.payload?.wordId && q.payload?.field);
+        if (pendingVocabFlags.length > 0) {
+          const vocabMap = new Map(mergedVocab.map((w) => [w.wordId, w]));
+          const uid = global.ARAuth?.getCurrentUser?.()?.userId || 'ali.raja';
+          for (const evt of pendingVocabFlags) {
+            const p = evt.payload;
+            const w = vocabMap.get(p.wordId);
+            if (!w || !['savedByUsers', 'favouriteByUsers', 'masteredByUsers'].includes(p.field)) continue;
+            const arr = Array.isArray(w[p.field]) ? [...w[p.field]] : [];
+            const hasUid = arr.includes(uid);
+            if (p.active && !hasUid) arr.push(uid);
+            else if (!p.active && hasUid) arr.splice(arr.indexOf(uid), 1);
+            vocabMap.set(p.wordId, { ...w, [p.field]: arr });
+          }
+          await idbPutMany('vocabulary', Array.from(vocabMap.values()), { clearFirst: true });
+        } else {
+          await idbPutMany('vocabulary', mergedVocab, { clearFirst: true });
+        }
       }
       if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
-      if (Array.isArray(data.parentAssignedTests)) await setKV('parentAssignedTests', data.parentAssignedTests);
+      if (data.dailyMission && data.dailyMission.dateKey && data.dailyMission.chapters) {
+        const localMission = await getKV('dailyMissionLock', {});
+        if (!localMission || localMission.dateKey !== data.dailyMission.dateKey) {
+          await setKV('dailyMissionLock', data.dailyMission);
+        }
+      }
+      if (Array.isArray(data.parentAssignedTests)) {
+        const pendingAssignedIds = new Set(
+          (queueItems || [])
+            .filter((q) => !q.synced && q.type === 'exam_attempt' && q.payload?.examType === 'parent_assigned_test' && q.payload?.assignedTestId)
+            .map((q) => q.payload.assignedTestId)
+        );
+        const syncedAssigned = pendingAssignedIds.size > 0
+          ? data.parentAssignedTests.map((t) => (t && pendingAssignedIds.has(t.testId) ? { ...t, status: 'completed' } : t))
+          : data.parentAssignedTests;
+        await setKV('parentAssignedTests', syncedAssigned);
+      }
       if (Array.isArray(data.vocabTestHistory)) await setKV('vocabTestHistory', data.vocabTestHistory);
       if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
       if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
@@ -559,7 +624,7 @@
 
   async function getSettings() {
     const saved = await getKV('settings', {});
-    return { ...DEFAULT_SETTINGS, ...saved };
+    return { ...DEFAULT_SETTINGS, ...saved, negativeMarking: false, negativeMarkValue: 0 };
   }
 
   async function saveSettings(partial) {
@@ -719,14 +784,19 @@
     const revisedAt = typeof updates.revised === 'boolean'
       ? (updates.revised ? (updates.revisedAt || nowMs) : null)
       : existing.revisedAt;
+    const nextRevisedSuccessCount = updates.incrementSuccess
+      ? (Number(existing.revisedSuccessCount) || 0) + 1
+      : (typeof updates.revisedSuccessCount === 'number' ? updates.revisedSuccessCount : (existing.revisedSuccessCount || 0));
     const next = {
       ...existing,
       ...updates,
       revisedAt,
+      revisedSuccessCount: nextRevisedSuccessCount,
       revisionHistory: nextHist,
       updatedAt: nowMs
     };
     delete next.historyEntry;
+    delete next.incrementSuccess;
     await idbPut('mistakes', next);
 
     let syncedRemote = false;
@@ -778,7 +848,7 @@
     return existing;
   }
 
-  async function recordAppActivity({ activeSec = 0, idleSec = 0, focusSec = 0, focusSessions = 0, dateKey = todayKey() } = {}) {
+  async function recordAppActivity({ activeSec = 0, idleSec = 0, focusSec = 0, focusSessions = 0, areaSecDeltas = null, dateKey = todayKey() } = {}) {
     const existing = (await idbGet('studyLog', dateKey)) || {
       dateKey,
       seconds: 0,
@@ -788,16 +858,26 @@
       idleAppSec: 0,
       focusSec: 0,
       focusSessions: 0,
+      areaSeconds: {},
       updatedAt: Date.now()
     };
     const act = Math.max(0, Math.round(Number(activeSec) || 0));
     const idl = Math.max(0, Math.round(Number(idleSec) || 0));
     const foc = Math.max(0, Math.round(Number(focusSec) || 0));
     const fs = Math.max(0, Math.round(Number(focusSessions) || 0));
+    const nextAreas = { ...(existing.areaSeconds && typeof existing.areaSeconds === 'object' ? existing.areaSeconds : {}) };
+    if (areaSecDeltas && typeof areaSecDeltas === 'object') {
+      for (const [k, v] of Object.entries(areaSecDeltas)) {
+        const clean = String(k || '').trim();
+        const d = Math.max(0, Math.round(Number(v) || 0));
+        if (clean && d > 0) nextAreas[clean] = Number(nextAreas[clean] || 0) + d;
+      }
+    }
     existing.activeAppSec = Number(existing.activeAppSec || 0) + act;
     existing.idleAppSec = Number(existing.idleAppSec || 0) + idl;
     existing.focusSec = Number(existing.focusSec || 0) + foc;
     existing.focusSessions = Number(existing.focusSessions || 0) + fs;
+    existing.areaSeconds = nextAreas;
     existing.seconds = Math.max(Number(existing.seconds || 0), existing.activeAppSec);
     existing.updatedAt = Date.now();
     await idbPut('studyLog', existing);
@@ -933,57 +1013,92 @@
     return entry;
   }
 
+  let activeFlushPromise = null;
+
   async function flushSyncQueue() {
     if (!navigator.onLine || !global.ARApi || !global.ARApi.getCsrfToken()) return 0;
     if (global.ARAuth && !global.ARAuth.isStudent()) return 0;
+    if (activeFlushPromise) return activeFlushPromise;
 
-    const items = await idbGetAll('syncQueue');
-    const pending = items.filter((i) => !i.synced);
-    if (pending.length === 0) return 0;
+    activeFlushPromise = (async () => {
+      const items = await idbGetAll('syncQueue');
+      const pending = items.filter((i) => !i.synced);
+      if (pending.length === 0) return 0;
+
+      // Chunk events so large exam_attempt questionSnapshots never exceed the 2MB API limit
+      const batches = [];
+      let curBatch = [];
+      for (const evt of pending) {
+        if (evt.type === 'exam_attempt') {
+          if (curBatch.length > 0) {
+            batches.push(curBatch);
+            curBatch = [];
+          }
+          batches.push([evt]);
+        } else {
+          curBatch.push(evt);
+          if (curBatch.length >= 20) {
+            batches.push(curBatch);
+            curBatch = [];
+          }
+        }
+      }
+      if (curBatch.length > 0) batches.push(curBatch);
+
+      let totalCount = 0;
+      const allSyncedAttemptIds = new Set();
+
+      try {
+        for (const batch of batches) {
+          const res = await global.ARApi.syncEvents(batch);
+          const doneSet = new Set([...(res.syncedIds || []), ...(res.skippedDuplicateIds || [])]);
+          const syncedQueueItems = [];
+          for (const item of batch) {
+            if (doneSet.has(item.id)) {
+              item.synced = true;
+              item.syncedAt = Date.now();
+              syncedQueueItems.push(item);
+              totalCount++;
+              if (item.type === 'exam_attempt' && item.payload && item.payload.attemptId) {
+                allSyncedAttemptIds.add(item.payload.attemptId);
+              }
+            }
+          }
+          if (syncedQueueItems.length > 0) await idbPutMany('syncQueue', syncedQueueItems);
+        }
+
+        if (allSyncedAttemptIds.size > 0) {
+          for (const aid of allSyncedAttemptIds) {
+            const mock = await idbGet('mockExams', aid);
+            if (mock) {
+              mock.syncStatus = 'synced';
+              await idbPut('mockExams', mock);
+            }
+          }
+          for (const kvKey of ['chapterTests', 'dailyChapterExams']) {
+            const list = (await getKV(kvKey, [])) || [];
+            let changed = false;
+            const nextList = list.map((x) => {
+              if (x && allSyncedAttemptIds.has(x.id) && x.syncStatus !== 'synced') {
+                changed = true;
+                return { ...x, syncStatus: 'synced' };
+              }
+              return x;
+            });
+            if (changed) await setKV(kvKey, nextList);
+          }
+        }
+        if (totalCount > 0) await setKV('lastSyncedAt', Date.now());
+        return totalCount;
+      } catch (_err) {
+        return totalCount;
+      }
+    })();
 
     try {
-      const res = await global.ARApi.syncEvents(pending);
-      const doneSet = new Set([...(res.syncedIds || []), ...(res.skippedDuplicateIds || [])]);
-      let count = 0;
-      const syncedQueueItems = [];
-      const syncedAttemptIds = new Set();
-      for (const item of pending) {
-        if (doneSet.has(item.id)) {
-          item.synced = true;
-          item.syncedAt = Date.now();
-          syncedQueueItems.push(item);
-          count++;
-          if (item.type === 'exam_attempt' && item.payload && item.payload.attemptId) {
-            syncedAttemptIds.add(item.payload.attemptId);
-          }
-        }
-      }
-      if (syncedQueueItems.length > 0) await idbPutMany('syncQueue', syncedQueueItems);
-      if (syncedAttemptIds.size > 0) {
-        for (const aid of syncedAttemptIds) {
-          const mock = await idbGet('mockExams', aid);
-          if (mock) {
-            mock.syncStatus = 'synced';
-            await idbPut('mockExams', mock);
-          }
-        }
-        for (const kvKey of ['chapterTests', 'dailyChapterExams']) {
-          const list = (await getKV(kvKey, [])) || [];
-          let changed = false;
-          const nextList = list.map((x) => {
-            if (x && syncedAttemptIds.has(x.id) && x.syncStatus !== 'synced') {
-              changed = true;
-              return { ...x, syncStatus: 'synced' };
-            }
-            return x;
-          });
-          if (changed) await setKV(kvKey, nextList);
-        }
-      }
-      await setKV('lastSyncedAt', Date.now());
-      return count;
-    } catch (_err) {
-      return 0;
+      return await activeFlushPromise;
+    } finally {
+      activeFlushPromise = null;
     }
   }
 
@@ -1074,7 +1189,13 @@
       customNotes: '',
       lastVisitedAt: null
     };
-    const next = { ...current, ...partial, updatedAt: Date.now() };
+    const nowMs = Date.now();
+    const next = {
+      ...current,
+      ...partial,
+      firstStartedAt: current.firstStartedAt || partial.lastVisitedAt || current.lastVisitedAt || nowMs,
+      updatedAt: nowMs
+    };
     if (typeof partial.aiNotesDone === 'boolean') next.notesRead = partial.aiNotesDone;
     if (typeof partial.revisionDone === 'boolean') next.revisionMarked = partial.revisionDone;
     all[chapterId] = next;
@@ -1133,9 +1254,9 @@
       }
     }
 
-    if (rec.chapterId) {
+    if (rec.chapterId && (rec.examType === 'daily_chapter' || rec.examType === 'chapter_test')) {
       await saveChapterState(rec.chapterId, isDailyChapter ? { dailyMcqDone: true } : { chapterTestDone: true });
-      if (!rec.usedParentDoc && (rec.examType === 'daily_chapter' || rec.examType === 'chapter_test')) {
+      if (!rec.usedParentDoc) {
         await updateGeminiLock({
           examType: rec.examType,
           chapterId: rec.chapterId,
@@ -1151,6 +1272,27 @@
       }
     }
 
+    if (rec.examType === 'parent_assigned_test' && rec.assignedTestId) {
+      const assignedList = (await getKV('parentAssignedTests', [])) || [];
+      let changed = false;
+      const nextAssigned = assignedList.map((t) => {
+        if (t && t.testId === rec.assignedTestId) {
+          changed = true;
+          return {
+            ...t,
+            status: 'completed',
+            completedAt: Date.now(),
+            lastAttemptId: rec.id,
+            lastScore: rec.correctCount,
+            lastTotal: rec.totalQuestions,
+            lastPercentage: rec.percentage
+          };
+        }
+        return t;
+      });
+      if (changed) await setKV('parentAssignedTests', nextAssigned);
+    }
+
     if (!alreadySynced) {
       await enqueueSync('exam_attempt', {
         attemptId: rec.id,
@@ -1158,6 +1300,8 @@
         examType: rec.examType || 'chapter_test',
         chapterId: rec.chapterId,
         subjectId: rec.subjectId,
+        assignedTestId: rec.assignedTestId || null,
+        usedGemini: Boolean(rec.usedGemini),
         title: rec.title,
         usedParentDoc: Boolean(rec.usedParentDoc),
         parentDocBatchId: rec.parentDocBatchId || null,
@@ -1169,8 +1313,8 @@
         autoSubmitted: rec.autoSubmitted,
         durationSec: rec.durationSec,
         marksPerQuestion: rec.marksPerQuestion || 1,
-        negativeMarking: false,
-        negativeMarkValue: 0,
+        negativeMarking: Boolean(rec.negativeMarkingApplied ?? rec.negativeMarking),
+        negativeMarkValue: Number(rec.negativeMarkValue || 0),
         answers: rec.rawAnswers || {},
         questionTimes: rec.rawQuestionTimes || {},
         markedReview: rec.rawMarkedReview || {},
@@ -1195,21 +1339,6 @@
     return all[chapterId];
   }
 
-  async function getChapterQuestionRotation(chapterId) {
-    const all = (await getKV('chapterQuestionRotation', {})) || {};
-    return all[chapterId] || { cycleNumber: 1, usedQuestionIds: [] };
-  }
-
-  async function saveChapterQuestionRotation(chapterId, rotation) {
-    const all = (await getKV('chapterQuestionRotation', {})) || {};
-    all[chapterId] = {
-      cycleNumber: Math.max(1, Number(rotation.cycleNumber) || 1),
-      usedQuestionIds: [...new Set(rotation.usedQuestionIds || [])]
-    };
-    await setKV('chapterQuestionRotation', all);
-    return all[chapterId];
-  }
-
   async function saveDownloadedAiNotes(chapterId, aiNotesDoc) {
     const rec = { ...aiNotesDoc, chapterId, downloadedOffline: true, savedAt: Date.now() };
     await idbPut('aiNotes', rec);
@@ -1222,6 +1351,20 @@
 
   async function getAllDownloadedAiNotes() {
     return idbGetAll('aiNotes');
+  }
+
+  async function syncVocabularyFlag(wordId, action, active, field) {
+    if (navigator.onLine && global.ARApi?.getCsrfToken?.() && global.ARAuth?.isStudent?.()) {
+      try {
+        await global.ARApi.updateVocabularyFlag(wordId, action);
+        return true;
+      } catch (_err) {
+        await enqueueSync('vocab_flag', { wordId, action, active: Boolean(active), field });
+        return false;
+      }
+    }
+    await enqueueSync('vocab_flag', { wordId, action, active: Boolean(active), field });
+    return false;
   }
 
   async function saveVocabularyList(words) {
@@ -1516,8 +1659,6 @@
     saveChapterState,
     getChapterTestResults,
     getDailyChapterExamResults,
-    getChapterQuestionRotation,
-    saveChapterQuestionRotation,
     getChapterPracticeRotation,
     saveChapterPracticeRotation,
     saveChapterTestResult,
@@ -1525,6 +1666,7 @@
     getDownloadedAiNotes,
     getAllDownloadedAiNotes,
     saveVocabularyList,
+    syncVocabularyFlag,
     getAllVocabulary,
     getChapterPdf,
     saveChapterPdf,

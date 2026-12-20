@@ -217,6 +217,477 @@
     };
   }
 
+  function buildPeriodQuestionReport({ periodMode = 'today', targetDateKey, validDateSet = null, attempts, allExams, chapterMap, subjectMap, questionMap }) {
+    const matchesDate = (dateKey, ts) => {
+      if (periodMode === 'all') return true;
+      const dKey = dateKey || (ts ? global.ARStorage.todayKey(new Date(ts)) : '');
+      if (!dKey) return false;
+      if (periodMode === '7d' && validDateSet) return validDateSet.has(dKey);
+      return dKey === targetDateKey;
+    };
+
+    const entries = [];
+    const seenExamItemKeys = new Set();
+    const chapterSessionKeys = new Map();
+
+    const addSessionKey = (chKey, sessKey) => {
+      if (!chKey || !sessKey) return;
+      if (!chapterSessionKeys.has(chKey)) chapterSessionKeys.set(chKey, new Set());
+      chapterSessionKeys.get(chKey).add(sessKey);
+    };
+
+    for (const exam of allExams) {
+      if (!exam || !exam.submittedAt) continue;
+      const examDateKey = global.ARStorage.todayKey(new Date(exam.submittedAt));
+      if (!matchesDate(examDateKey, exam.submittedAt)) continue;
+      const items = Array.isArray(exam.items) ? exam.items : [];
+      const examSessId = `ex:${exam.id || exam.attemptId || exam.submittedAt}`;
+      for (const it of items) {
+        const snap = it.questionSnapshot || questionMap.get(it.questionId) || {};
+        const chId = it.chapter || snap.chapterId || snap.chapter || exam.chapterId || '';
+        const chObj = chapterMap.get(chId);
+        const subId = it.subject || snap.subjectId || snap.subject || chObj?.subjectId || exam.subjectId || '';
+        const subObj = subjectMap.get(subId);
+        const qKey = `${exam.id || exam.attemptId}:${it.questionId}:${it.number || ''}`;
+        if (seenExamItemKeys.has(qKey)) continue;
+        seenExamItemKeys.add(qKey);
+
+        const attempted = it.selectedIndex !== null && it.selectedIndex !== undefined;
+        const cAggKey = chId || `sub:${subObj?.shortName || subObj?.name || 'General'}`;
+        addSessionKey(cAggKey, examSessId);
+        entries.push({
+          source: exam.title || 'Timed Exam',
+          examType: exam.examType || 'exam',
+          timestamp: exam.submittedAt,
+          dateKey: examDateKey,
+          chapterId: chId,
+          chapterTitle: chObj?.title || 'Mixed / Syllabus',
+          subjectName: subObj?.shortName || subObj?.name || 'General',
+          questionId: it.questionId,
+          questionText: snap.question || `(Question #${it.number || ''} — ID: ${it.questionId})`,
+          options: Array.isArray(snap.options) ? snap.options : [],
+          topic: it.topic || snap.topic || 'Core Concept',
+          difficulty: it.difficulty || snap.difficulty || 'Moderate',
+          selectedIndex: attempted ? Number(it.selectedIndex) : null,
+          correctIndex: Number(it.correctIndex ?? snap.correctIndex ?? 0),
+          isCorrect: Boolean(it.isCorrect),
+          isAttempted: attempted,
+          timeSpentSec: Math.max(0, Number(it.timeSpentSec || 0))
+        });
+      }
+    }
+
+    for (const att of attempts) {
+      if (!att) continue;
+      const attDateKey = att.dateKey || (att.timestamp ? global.ARStorage.todayKey(new Date(att.timestamp)) : '');
+      if (!matchesDate(attDateKey, att.timestamp)) continue;
+      const snap = att.questionSnapshot || questionMap.get(att.questionId) || {};
+      const chId = att.chapter || snap.chapterId || snap.chapter || '';
+      const chObj = chapterMap.get(chId);
+      const subId = att.subject || snap.subjectId || snap.subject || chObj?.subjectId || '';
+      const subObj = subjectMap.get(subId);
+      const attempted = att.selectedIndex !== null && att.selectedIndex !== undefined;
+      const cAggKey = chId || `sub:${subObj?.shortName || subObj?.name || 'General'}`;
+      addSessionKey(cAggKey, `pr:${attDateKey}:${att.mode || 'practice'}`);
+      entries.push({
+        source: att.mode ? `Practice (${att.mode})` : 'Practice',
+        examType: 'practice',
+        timestamp: att.timestamp || Date.now(),
+        dateKey: attDateKey,
+        chapterId: chId,
+        chapterTitle: chObj?.title || 'Chapter Practice',
+        subjectName: subObj?.shortName || subObj?.name || 'General',
+        questionId: att.questionId,
+        questionText: snap.question || `(Question ID: ${att.questionId})`,
+        options: Array.isArray(snap.options) ? snap.options : [],
+        topic: att.topic || snap.topic || 'Core Concept',
+        difficulty: snap.difficulty || 'Moderate',
+        selectedIndex: attempted ? Number(att.selectedIndex) : null,
+        correctIndex: Number(att.correctIndex ?? snap.correctIndex ?? 0),
+        isCorrect: Boolean(att.isCorrect),
+        isAttempted: attempted,
+        timeSpentSec: Math.max(0, Number(att.timeSpentSec || 0))
+      });
+    }
+
+    entries.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+    const chapterAgg = new Map();
+    let totalCorrect = 0;
+    let totalWrong = 0;
+    let totalSkipped = 0;
+    let totalSec = 0;
+    let fastWrongCount = 0;
+    let slowWrongCount = 0;
+    let slowRightCount = 0;
+
+    for (const e of entries) {
+      totalSec += e.timeSpentSec;
+      const isFastGuess = Boolean(e.isAttempted && !e.isCorrect && e.timeSpentSec > 0 && e.timeSpentSec < 15);
+      const isSlowWrong = Boolean(e.isAttempted && !e.isCorrect && e.timeSpentSec > 70);
+      const isSlowRight = Boolean(e.isCorrect && e.timeSpentSec > 70);
+      e.isFastGuess = isFastGuess;
+      if (!e.isAttempted) totalSkipped++;
+      else if (e.isCorrect) totalCorrect++;
+      else totalWrong++;
+      if (isFastGuess) fastWrongCount++;
+      if (isSlowWrong) slowWrongCount++;
+      if (isSlowRight) slowRightCount++;
+
+      const key = e.chapterId || `sub:${e.subjectName}`;
+      if (!chapterAgg.has(key)) {
+        chapterAgg.set(key, {
+          chapterId: e.chapterId,
+          chapterTitle: e.chapterTitle,
+          subjectName: e.subjectName,
+          total: 0,
+          correct: 0,
+          wrong: 0,
+          skipped: 0,
+          timeSec: 0,
+          sessionsCount: chapterSessionKeys.get(key)?.size || 1
+        });
+      }
+      const c = chapterAgg.get(key);
+      c.total++;
+      c.timeSec += e.timeSpentSec;
+      if (!e.isAttempted) c.skipped++;
+      else if (e.isCorrect) c.correct++;
+      else c.wrong++;
+    }
+
+    const attemptedTotal = totalCorrect + totalWrong;
+    return {
+      entries,
+      chapterRows: Array.from(chapterAgg.values()).sort((a, b) => b.total - a.total),
+      totalQuestions: entries.length,
+      totalCorrect,
+      totalWrong,
+      totalSkipped,
+      totalSec,
+      fastWrongCount,
+      slowWrongCount,
+      slowRightCount,
+      accuracy: attemptedTotal > 0 ? Math.round((totalCorrect / attemptedTotal) * 100) : 0
+    };
+  }
+
+  function buildParentAppTimeBreakdown({ periodMode = 'today', targetDateKey, validDateSet = null, studyLogs = [], allExams = [], attempts = [], chapterStates = {} }) {
+    const matchesKey = (dKey, ts) => {
+      if (periodMode === 'all') return true;
+      const k = dKey || (ts ? global.ARStorage.todayKey(new Date(ts)) : '');
+      if (!k) return false;
+      if (periodMode === '7d' && validDateSet) return validDateSet.has(k);
+      return k === targetDateKey;
+    };
+
+    const buckets = {
+      video: 0,
+      notes: 0,
+      ncert: 0,
+      tests: 0,
+      practice: 0,
+      mockPyq: 0,
+      vocabDict: 0,
+      mistakesRev: 0,
+      browseOther: 0
+    };
+
+    let hasLoggedAreaData = false;
+    let totalActiveSec = 0;
+    let totalIdleSec = 0;
+    let totalFocusSec = 0;
+    let totalFocusSessions = 0;
+
+    for (const log of (studyLogs || [])) {
+      if (!log || !matchesKey(log.dateKey)) continue;
+      totalActiveSec += Math.max(0, Number(log.activeAppSec || log.seconds || 0));
+      totalIdleSec += Math.max(0, Number(log.idleAppSec || 0));
+      totalFocusSec += Math.max(0, Number(log.focusSec || 0));
+      totalFocusSessions += Math.max(0, Number(log.focusSessions || 0));
+      const area = log.areaSeconds && typeof log.areaSeconds === 'object' ? log.areaSeconds : null;
+      if (!area) continue;
+      for (const [k, rawSec] of Object.entries(area)) {
+        const sec = Math.max(0, Number(rawSec || 0));
+        if (sec <= 0) continue;
+        hasLoggedAreaData = true;
+        if (k === 'chapter:video') buckets.video += sec;
+        else if (k === 'chapter:notes') buckets.notes += sec;
+        else if (k === 'chapter:ncert') buckets.ncert += sec;
+        else if (k === 'chapter:daily_mcq' || k === 'chapter:test') buckets.tests += sec;
+        else if (k === 'practice' || k === 'sprint' || k === 'daily') buckets.practice += sec;
+        else if (k === 'exam' || k === 'tests') buckets.mockPyq += sec;
+        else if (k === 'chapter:vocab' || k === 'vocab' || k === 'dictionary') buckets.vocabDict += sec;
+        else if (k === 'mistakes' || k === 'chapter:revision') buckets.mistakesRev += sec;
+        else buckets.browseOther += sec;
+      }
+    }
+
+    // Reconcile exam & practice timestamps when route telemetry wasn't yet captured
+    let examTestsSec = 0;
+    let examMockPyqSec = 0;
+    for (const ex of (allExams || [])) {
+      if (!ex || !ex.submittedAt) continue;
+      if (!matchesKey(null, ex.submittedAt)) continue;
+      const t = Math.max(0, Number(ex.timeUsedSec || 0));
+      if (ex.examType === 'mock_exam' || ex.examType === 'pyq_paper') examMockPyqSec += t;
+      else examTestsSec += t;
+    }
+    let attPracticeSec = 0;
+    for (const att of (attempts || [])) {
+      if (!att) continue;
+      if (!matchesKey(att.dateKey, att.timestamp)) continue;
+      attPracticeSec += Math.max(0, Number(att.timeSpentSec || 0));
+    }
+
+    buckets.tests = Math.max(buckets.tests, examTestsSec);
+    buckets.mockPyq = Math.max(buckets.mockPyq, examMockPyqSec);
+    buckets.practice = Math.max(buckets.practice, attPracticeSec);
+
+    if (periodMode === 'all') {
+      let chVid = 0; let chNotes = 0; let chNcert = 0; let chVocab = 0;
+      for (const st of Object.values(chapterStates || {})) {
+        if (!st) continue;
+        chVid += Math.max(0, Number(st.videoTimeSec || 0));
+        chNotes += Math.max(0, Number(st.notesTimeSec || 0));
+        chNcert += Math.max(0, Number(st.ncertTimeSec || 0));
+        chVocab += Math.max(0, Number(st.vocabTimeSec || 0));
+      }
+      buckets.video = Math.max(buckets.video, chVid);
+      buckets.notes = Math.max(buckets.notes, chNotes);
+      buckets.ncert = Math.max(buckets.ncert, chNcert);
+      buckets.vocabDict = Math.max(buckets.vocabDict, chVocab);
+    }
+
+    const rows = [
+      { key: 'video', label: 'Video Classes', sec: buckets.video, tone: 'is-sky' },
+      { key: 'notes', label: 'AI Notes Reading', sec: buckets.notes, tone: 'is-indigo' },
+      { key: 'ncert', label: 'NCERT Book PDF', sec: buckets.ncert, tone: 'is-green' },
+      { key: 'tests', label: 'Chapter & Daily 100Q Tests', sec: buckets.tests, tone: 'is-navy' },
+      { key: 'practice', label: 'Practice, Sprint & Daily Challenge', sec: buckets.practice, tone: 'is-teal' },
+      { key: 'vocabDict', label: 'Vocabulary & Dictionary', sec: buckets.vocabDict, tone: 'is-amber' },
+      { key: 'mistakesRev', label: 'Mistakes & Revision', sec: buckets.mistakesRev, tone: 'is-rose' },
+      { key: 'mockPyq', label: 'PYQ & Mock Screen', sec: buckets.mockPyq, tone: 'is-navy' },
+      { key: 'browseOther', label: 'Home, Formula Vault & Browse', sec: buckets.browseOther, tone: 'is-neutral' }
+    ].filter((r) => r.sec > 0 || (periodMode === 'all' && ['video', 'notes', 'tests', 'practice'].includes(r.key)))
+      .sort((a, b) => b.sec - a.sec);
+
+    const accountedSec = rows.reduce((s, r) => s + r.sec, 0);
+    return {
+      rows,
+      hasLoggedAreaData,
+      totalActiveSec,
+      totalIdleSec,
+      totalFocusSec,
+      totalFocusSessions,
+      accountedSec
+    };
+  }
+
+  function toEpochMs(val) {
+    if (typeof val === 'number') return Number.isFinite(val) && val > 0 ? val : 0;
+    if (typeof val === 'string' && val.trim()) {
+      const n = Number(val);
+      if (Number.isFinite(n) && n > 0) return n;
+      const p = Date.parse(val);
+      return Number.isFinite(p) && p > 0 ? p : 0;
+    }
+    if (val instanceof Date) return Number.isFinite(val.getTime()) ? val.getTime() : 0;
+    return 0;
+  }
+
+  function buildParentChapterInsights({ allChapterEntries, chapterStats, chapterStates, questions, attempts, allExams, mistakes, geminiLocks, studyPlan }) {
+    const nowMs = Date.now();
+    const assignedSet = new Set(Array.isArray(studyPlan?.targetChapterIds) ? studyPlan.targetChapterIds : []);
+
+    // Pre-index earliest/latest attempts & exams per chapter
+    const attemptsByCh = new Map();
+    for (const att of (attempts || [])) {
+      const chId = att?.chapter || att?.chapterId;
+      if (!chId) continue;
+      if (!attemptsByCh.has(chId)) attemptsByCh.set(chId, { total: 0, correct: 0, earliestTs: Infinity, sessions: new Set() });
+      const b = attemptsByCh.get(chId);
+      b.total += 1;
+      if (att.isCorrect) b.correct += 1;
+      if (att.timestamp && att.timestamp < b.earliestTs) b.earliestTs = att.timestamp;
+      b.sessions.add(`${att.dateKey || ''}:${att.mode || 'practice'}`);
+    }
+
+    const examsByCh = new Map();
+    for (const ex of (allExams || [])) {
+      const chIds = new Set([...(Array.isArray(ex.chapterIds) ? ex.chapterIds : []), ...(ex.chapterId ? [ex.chapterId] : [])]);
+      for (const chId of chIds) {
+        if (!chId) continue;
+        if (!examsByCh.has(chId)) examsByCh.set(chId, { count: 0, earliestTs: Infinity, latestPct: null, bestPct: 0 });
+        const b = examsByCh.get(chId);
+        b.count += 1;
+        const pct = Number(ex.accuracy ?? ex.percentage ?? 0);
+        if (b.latestPct === null) b.latestPct = pct;
+        if (pct > b.bestPct) b.bestPct = pct;
+        if (ex.submittedAt && ex.submittedAt < b.earliestTs) b.earliestTs = ex.submittedAt;
+      }
+    }
+
+    const parentQCountByCh = new Map();
+    for (const q of (questions || [])) {
+      if (!q || q.disabledByParent) continue;
+      const chId = q.chapterId || q.chapter;
+      if (!chId) continue;
+      if (q.isParentDoc || q.isCustomByParent || String(q.id || '').startsWith('par_')) {
+        parentQCountByCh.set(chId, (parentQCountByCh.get(chId) || 0) + 1);
+      }
+    }
+
+    const locksByCh = new Map();
+    for (const lk of Object.values(geminiLocks || {})) {
+      if (!lk || !lk.chapterId) continue;
+      const cur = locksByCh.get(lk.chapterId) || { locked: false, tries: 0, bestPct: 0, lastPct: 0 };
+      const tot = Math.max(1, Number(lk.totalQuestions || 1));
+      const bestP = Math.round((Number(lk.bestCorrectCount || 0) / tot) * 100);
+      const lastP = Math.round((Number(lk.lastCorrectCount || 0) / tot) * 100);
+      locksByCh.set(lk.chapterId, {
+        locked: cur.locked || Boolean(lk.locked),
+        tries: cur.tries + Number(lk.attemptsOnPaper || 0),
+        bestPct: Math.max(cur.bestPct, bestP),
+        lastPct: lastP
+      });
+    }
+
+    const pendingChapters = [];
+    const repeatLowAccChapters = [];
+
+    for (const ch of (allChapterEntries || [])) {
+      const stat = chapterStats?.[ch.id] || {};
+      const cState = chapterStates?.[ch.id] || {};
+      const attInfo = attemptsByCh.get(ch.id) || { total: 0, correct: 0, earliestTs: Infinity, sessions: new Set() };
+      const exInfo = examsByCh.get(ch.id) || { count: 0, earliestTs: Infinity, latestPct: null, bestPct: 0 };
+      const lockInfo = locksByCh.get(ch.id) || { locked: false, tries: 0, bestPct: 0, lastPct: 0 };
+      const parentQs = Math.max(Number(ch.parentDocMeta?.count || 0), parentQCountByCh.get(ch.id) || 0);
+      const hasNcertPdf = Boolean(ch.ncertPdf && ch.ncertPdf.uploadId);
+
+      const missing = [];
+      if (!stat.aiNotesDone) missing.push('AI Notes');
+      if (!stat.dailyMcqDone) missing.push('Daily MCQ');
+      if (!stat.chapterTestDone) missing.push('Chapter Test');
+      if (!stat.revisionDone) missing.push('Revision');
+      if (!stat.vocabDone) missing.push('Vocab');
+
+      if (!stat.isCompleted) {
+        const startCandidates = [
+          toEpochMs(cState.firstStartedAt),
+          toEpochMs(cState.lastVisitedAt),
+          attInfo.earliestTs < Infinity ? attInfo.earliestTs : 0,
+          exInfo.earliestTs < Infinity ? exInfo.earliestTs : 0
+        ].filter((v) => v > 0);
+        const startedAt = startCandidates.length > 0 ? Math.min(...startCandidates) : 0;
+        const parentUploadedAt = Math.max(
+          toEpochMs(ch.parentDocMeta?.updatedAt),
+          toEpochMs(ch.ncertPdf?.uploadedAt)
+        );
+        const pendingSinceTs = startedAt || (assignedSet.has(ch.id) ? nowMs : parentUploadedAt);
+        const pendingDays = pendingSinceTs > 0 ? Math.max(0, Math.floor((nowMs - pendingSinceTs) / 86400000)) : null;
+        const lastVisitMs = toEpochMs(cState.lastVisitedAt);
+        const lastVisitDays = lastVisitMs > 0 ? Math.max(0, Math.floor((nowMs - lastVisitMs) / 86400000)) : null;
+        const inProgress = Boolean(startedAt > 0 || (stat.sectionsCompletedCount || 0) > 0);
+
+        pendingChapters.push({
+          chapterId: ch.id,
+          title: ch.title,
+          subjectName: ch.subjectName,
+          completionPct: (stat.sectionsCompletedCount || 0) * 20,
+          sectionsDone: stat.sectionsCompletedCount || 0,
+          missing,
+          inProgress,
+          isAssigned: assignedSet.has(ch.id),
+          hasParentContent: parentQs > 0 || hasNcertPdf,
+          parentQs,
+          pendingDays,
+          lastVisitDays,
+          lastVisitedAt: Number(cState.lastVisitedAt || 0),
+          startedAt
+        });
+      }
+
+      const sessionsCount = exInfo.count + attInfo.sessions.size + lockInfo.tries;
+      const totalQAttempted = Number(stat.attemptsCount || 0);
+      const overallAcc = Number(stat.accuracy || 0);
+      const repeatedAndNotFull = (
+        sessionsCount >= 2 ||
+        totalQAttempted >= 20 ||
+        lockInfo.tries >= 2 ||
+        (parentQs > 0 && sessionsCount >= 1)
+      ) && totalQAttempted > 0 && overallAcc < 100;
+
+      if (repeatedAndNotFull) {
+        repeatLowAccChapters.push({
+          chapterId: ch.id,
+          title: ch.title,
+          subjectName: ch.subjectName,
+          parentQs,
+          hasParentContent: parentQs > 0 || hasNcertPdf,
+          sessionsCount,
+          examsCount: exInfo.count,
+          practiceQCount: attInfo.total,
+          totalQAttempted,
+          overallAcc,
+          latestExamAcc: exInfo.latestPct,
+          bestExamAcc: exInfo.bestPct,
+          lockTries: lockInfo.tries,
+          isLocked: lockInfo.locked,
+          completionPct: (stat.sectionsCompletedCount || 0) * 20
+        });
+      }
+    }
+
+    pendingChapters.sort((a, b) => {
+      if (a.inProgress !== b.inProgress) return a.inProgress ? -1 : 1;
+      const da = a.pendingDays ?? -1;
+      const db = b.pendingDays ?? -1;
+      if (db !== da) return db - da;
+      return b.sectionsDone - a.sectionsDone;
+    });
+
+    repeatLowAccChapters.sort((a, b) => {
+      if (a.hasParentContent !== b.hasParentContent) return a.hasParentContent ? -1 : 1;
+      if (b.sessionsCount !== a.sessionsCount) return b.sessionsCount - a.sessionsCount;
+      return a.overallAcc - b.overallAcc;
+    });
+
+    const mistakeByCh = new Map();
+    for (const m of (mistakes || [])) {
+      if (!m) continue;
+      const chId = m.chapter || m.chapterId || 'general';
+      const ch = allChapterEntries.find((c) => c.id === chId);
+      if (!mistakeByCh.has(chId)) {
+        mistakeByCh.set(chId, {
+          chapterId: chId,
+          title: ch?.title || m.sourceTitle || chId,
+          subjectName: ch?.subjectName || m.subject || 'General',
+          totalWrongEvents: 0,
+          uniqueQuestions: 0,
+          repeatedQuestions: 0,
+          pendingCount: 0,
+          revisedCount: 0,
+          lastMistakeAt: 0
+        });
+      }
+      const row = mistakeByCh.get(chId);
+      const wc = Math.max(1, Number(m.wrongCount || 1));
+      row.totalWrongEvents += wc;
+      row.uniqueQuestions += 1;
+      if (wc >= 2) row.repeatedQuestions += 1;
+      if (m.revised) row.revisedCount += 1;
+      else row.pendingCount += 1;
+      if (Number(m.lastAttemptAt || 0) > row.lastMistakeAt) {
+        row.lastMistakeAt = Number(m.lastAttemptAt || 0);
+      }
+    }
+    const mistakeChapterRows = Array.from(mistakeByCh.values())
+      .sort((a, b) => b.totalWrongEvents - a.totalWrongEvents || b.pendingCount - a.pendingCount);
+
+    return { pendingChapters, repeatLowAccChapters, mistakeChapterRows };
+  }
+
   function openExamInspectModal(exam, esc) {
     const items = Array.isArray(exam.items) ? exam.items : [];
     let filterMode = 'all';
@@ -291,13 +762,18 @@
   let parentLiveBound = false;
   let parentLiveInFlight = false;
   let lastParentPulseCheckMs = 0;
+  let lastParentScrollMs = 0;
+  let lastParentFullHydrateAt = 0;
   let knownStudentPulseAt = 0;
   let knownParentPulseAt = 0;
   let pendingParentLiveRefresh = false;
   let activeParentContainer = null;
+  let activeParentChapterMap = null;
 
   function canSafelyAutoRefreshParent(container) {
     if (!global.ARAuth?.isParent?.() || !container || !container.isConnected) return false;
+    // Never yank DOM while Parent recently scrolled or touched the page!
+    if ((Date.now() - lastParentScrollMs) < 2500) return false;
     const dlg = document.getElementById('app-dialog');
     if (dlg && (dlg.open || dlg.hasAttribute('open'))) return false;
     const activeEl = document.activeElement;
@@ -319,13 +795,80 @@
     if (txtEl) txtEl.textContent = statusText;
   }
 
+  function fmtLiveDurCompact(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const h = Math.floor(m / 60);
+    return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
+  }
+
+  function updateParentLivePresenceDom(container, pulse) {
+    if (!container || !pulse) return;
+    const log = pulse.todayStudyLog || {};
+    const hb = pulse.heartbeat || null;
+    const activeSec = Number(log.activeAppSec || 0);
+    const idleSec = Number(log.idleAppSec || 0);
+    const focusSec = Number(log.focusSec || 0);
+    const focusSessions = Number(log.focusSessions || 0);
+
+    const kpiVal = container.querySelector('#par-kpi-time-val');
+    if (kpiVal) kpiVal.textContent = fmtLiveDurCompact(Math.max(Number(log.seconds || 0), activeSec));
+    const kpiHint = container.querySelector('#par-kpi-time-hint');
+    if (kpiHint) kpiHint.textContent = `Active: ${fmtLiveDurCompact(activeSec)} • Idle: ${fmtLiveDurCompact(idleSec)}`;
+
+    const elAct = container.querySelector('#par-live-active-val');
+    if (elAct) elAct.textContent = fmtLiveDurCompact(activeSec);
+    const elIdle = container.querySelector('#par-live-idle-val');
+    if (elIdle) elIdle.textContent = fmtLiveDurCompact(idleSec);
+    const elFocus = container.querySelector('#par-live-focus-val');
+    if (elFocus) elFocus.textContent = `${focusSessions}x (${fmtLiveDurCompact(focusSec)})`;
+
+    const elBadge = container.querySelector('#par-live-status-badge');
+    if (elBadge && hb?.activeAt) {
+      const mins = Math.max(0, Math.round((Date.now() - Number(hb.activeAt)) / 60000));
+      elBadge.className = `badge ${mins <= 15 ? 'badge-success' : 'badge-neutral'}`;
+      elBadge.textContent = mins <= 15 ? '● Active Now' : `Last seen ${mins}m ago`;
+    }
+    const elScreen = container.querySelector('#par-live-screen-val');
+    if (elScreen && hb) {
+      const chObj = hb.chapterId && activeParentChapterMap ? activeParentChapterMap.get(hb.chapterId) : null;
+      elScreen.textContent = chObj?.title || hb.chapterId || hb.route || 'Dashboard';
+    }
+
+    const delivEl = container.querySelector('#par-sync-delivery-badge');
+    if (delivEl) {
+      const pAt = Number(pulse.parentUpdatedAt || 0);
+      const ackAt = Number(pulse.studentAckParentAt || 0);
+      const delivered = pAt === 0 || ackAt >= pAt;
+      delivEl.className = `badge ${delivered ? 'badge-success' : 'badge-warning'}`;
+      delivEl.textContent = delivered ? '✓ Ali App Synced' : '🔄 Sending to Ali (≤5s)';
+    }
+  }
+
+  async function rerenderParentPreservingScroll(container) {
+    if (!container) return;
+    const preserveScrollY = global.scrollY || 0;
+    const openAccIndices = [...container.querySelectorAll('details.par-acc')].map((el) => el.hasAttribute('open'));
+    const curHeight = container.offsetHeight || 0;
+    if (curHeight > 0) container.style.minHeight = `${curHeight}px`;
+    try {
+      await renderParentDashboard(container, { preserveScrollY, openAccIndices, skipSync: true });
+    } finally {
+      container.style.minHeight = '';
+      if (preserveScrollY > 0) {
+        global.requestAnimationFrame(() => global.scrollTo({ top: preserveScrollY, behavior: 'instant' }));
+      }
+    }
+  }
+
   async function checkParentLiveSync(force = false) {
     if (parentLiveInFlight) return;
     if (!global.ARAuth?.isParent?.() || !navigator.onLine || !global.ARApi?.getCsrfToken?.()) return;
     if (document.visibilityState !== 'visible') return;
     if (!activeParentContainer || !activeParentContainer.isConnected) return;
     const now = Date.now();
-    if (!force && (now - lastParentPulseCheckMs) < 3000) return;
+    if (!force && (now - lastParentPulseCheckMs) < 3500) return;
     lastParentPulseCheckMs = now;
     parentLiveInFlight = true;
     try {
@@ -337,15 +880,25 @@
       if (knownStudentPulseAt === 0 && sAt > 0) knownStudentPulseAt = sAt;
       if (knownParentPulseAt === 0 && pAt > 0) knownParentPulseAt = pAt;
 
+      updateParentLivePresenceDom(activeParentContainer, pulse);
+
+      const actName = String(pulse?.lastStudentAction || '');
+      const isLightweightTelemetry = Boolean(
+        hasNewStudent && !hasNewParent &&
+        !['exam_submit', 'chapterState', 'offline_sync', 'vocabulary', 'mistake', 'vocabTestHistory', 'studentDoubt'].some((tag) => actName.includes(tag))
+      );
+
       if (hasNewStudent || hasNewParent || pendingParentLiveRefresh) {
         knownStudentPulseAt = Math.max(knownStudentPulseAt, sAt);
         knownParentPulseAt = Math.max(knownParentPulseAt, pAt);
-        if (canSafelyAutoRefreshParent(activeParentContainer)) {
+        if (isLightweightTelemetry && (now - lastParentFullHydrateAt) < 45000) {
+          // Only telemetry ping arrived — DOM counters already updated in-place above with zero scroll jump!
+          updateParentSyncPill(`Live ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, false);
+        } else if (canSafelyAutoRefreshParent(activeParentContainer)) {
           pendingParentLiveRefresh = false;
-          const preserveScrollY = global.scrollY || 0;
-          const openAccIndices = [...activeParentContainer.querySelectorAll('details.par-acc')].map((el) => el.hasAttribute('open'));
+          lastParentFullHydrateAt = now;
           await global.ARStorage.hydrateFromServer();
-          await renderParentDashboard(activeParentContainer, { preserveScrollY, openAccIndices });
+          await rerenderParentPreservingScroll(activeParentContainer);
           updateParentSyncPill(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, false);
         } else {
           pendingParentLiveRefresh = true;
@@ -368,6 +921,9 @@
     }).catch(() => {});
     if (!parentLiveBound) {
       parentLiveBound = true;
+      const markScroll = () => { lastParentScrollMs = Date.now(); };
+      global.addEventListener('scroll', markScroll, { passive: true });
+      global.addEventListener('touchmove', markScroll, { passive: true });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') checkParentLiveSync(true);
       });
@@ -474,7 +1030,33 @@
     })));
     const subjectMap = new Map(subjects.map((s) => [s.id, s]));
     const chapterMap = new Map(allChapterEntries.map((c) => [c.id, c]));
+    activeParentChapterMap = chapterMap;
     const questionMap = new Map(questions.map((q) => [q.id, q]));
+
+    // Merge freshest server todayStudyLog (activeAppSec, idleAppSec, focusSec, areaSeconds) into studyLogs
+    const remoteTodayLog = serverMeta.disciplineLog?.todayStudyLog;
+    const effectiveStudyLogs = (() => {
+      const base = Array.isArray(studyLogs) ? studyLogs.map((l) => ({ ...l })) : [];
+      if (!remoteTodayLog || !remoteTodayLog.dateKey) return base;
+      const idx = base.findIndex((l) => l.dateKey === remoteTodayLog.dateKey);
+      if (idx < 0) return [...base, remoteTodayLog];
+      const cur = base[idx];
+      const mergedAreas = { ...(cur.areaSeconds || {}) };
+      for (const [ak, av] of Object.entries(remoteTodayLog.areaSeconds || {})) {
+        mergedAreas[ak] = Math.max(Number(mergedAreas[ak] || 0), Number(av || 0));
+      }
+      base[idx] = {
+        ...cur,
+        ...remoteTodayLog,
+        seconds: Math.max(Number(cur.seconds || 0), Number(remoteTodayLog.seconds || 0)),
+        activeAppSec: Math.max(Number(cur.activeAppSec || 0), Number(remoteTodayLog.activeAppSec || 0)),
+        idleAppSec: Math.max(Number(cur.idleAppSec || 0), Number(remoteTodayLog.idleAppSec || 0)),
+        focusSec: Math.max(Number(cur.focusSec || 0), Number(remoteTodayLog.focusSec || 0)),
+        focusSessions: Math.max(Number(cur.focusSessions || 0), Number(remoteTodayLog.focusSessions || 0)),
+        areaSeconds: mergedAreas
+      };
+      return base;
+    })();
 
     const selectedMediaChapterId = global._parentMediaChapterId && allChapterEntries.some((c) => c.id === global._parentMediaChapterId)
       ? global._parentMediaChapterId
@@ -482,13 +1064,30 @@
 
     const esc = global.ARAnalytics.escapeHtml;
     const summary = global.ARAnalytics.computeDashboardSummary({
-      subjects, questions, attempts, mockExams, studyLogs, mistakes, settings, chapterStates, chapterTests, dailyChapterExams
+      subjects, questions, attempts, mockExams, studyLogs: effectiveStudyLogs, mistakes, settings: effectiveSettings, chapterStates, chapterTests, dailyChapterExams
     });
     const dailyMission = global.ARSchedule?.getDailyFourChapterMission
-      ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats)
+      ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats, new Date(), {
+          settings: effectiveSettings,
+          studyPlan: serverMeta.studyPlan || null,
+          chapterStates
+        })
       : null;
+    const allExams = [...mockExams, ...dailyChapterExams, ...chapterTests]
+      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+    const chapterInsights = buildParentChapterInsights({
+      allChapterEntries,
+      chapterStats: summary.chapterStats,
+      chapterStates,
+      questions,
+      attempts,
+      allExams,
+      mistakes,
+      geminiLocks,
+      studyPlan: serverMeta.studyPlan || null
+    });
 
-    const todayTelemetry = serverMeta.disciplineLog?.todayStudyLog || studyLogs.find((l) => l.dateKey === (serverMeta.todayDateKey || global.ARStorage.todayKey())) || {};
+    const todayTelemetry = effectiveStudyLogs.find((l) => l.dateKey === (serverMeta.todayDateKey || global.ARStorage.todayKey())) || serverMeta.disciplineLog?.todayStudyLog || {};
     const todayActiveSec = Number(todayTelemetry.activeAppSec || 0);
     const todayIdleSec = Number(todayTelemetry.idleAppSec || 0);
     const todayFocusSec = Number(todayTelemetry.focusSec || 0);
@@ -577,9 +1176,6 @@
       ? global.ARStudentTools.computeJmiEntranceScoreboard(summary, effectiveSettings.targetExamDate || '2027-05-15')
       : null;
 
-    const allExams = [...mockExams, ...dailyChapterExams, ...chapterTests]
-      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
-
     const last7 = [];
     let weeklyQuestions = 0;
     let weeklySeconds = 0;
@@ -587,7 +1183,7 @@
       const d = new Date();
       d.setDate(d.getDate() - i);
       const key = global.ARStorage.todayKey(d);
-      const found = studyLogs.find((l) => l.dateKey === key) || { questionsPracticed: 0, seconds: 0, mockTestsCompleted: 0 };
+      const found = effectiveStudyLogs.find((l) => l.dateKey === key) || { questionsPracticed: 0, seconds: 0, mockTestsCompleted: 0 };
       weeklyQuestions += found.questionsPracticed || 0;
       weeklySeconds += found.seconds || 0;
       last7.push({
@@ -620,7 +1216,15 @@
     const validTabs = new Set(['overview', 'history', 'media', 'pyq', 'settings']);
     let activeTab = validTabs.has(global._parentActiveTab) ? global._parentActiveTab : 'overview';
     let selectedReportDateKey = global._parentReportDateKey || global.ARStorage.todayKey();
-    let historyFilter = 'all';
+    let selectedReportPeriod = global._parentReportPeriod || 'today';
+    let pendingChFilter = global._parentPendingFilter || 'started';
+    let pendingChSearch = global._parentPendingSearch || '';
+    let historyFilter = global._parentHistoryFilter || 'all';
+    let historyDateMode = global._parentHistoryDateMode || 'all';
+    let historyCustomDate = global._parentHistoryCustomDate || global.ARStorage.todayKey();
+    let mistakeChapterId = global._parentMistakeChapterId || '';
+    let mistakeStatusFilter = global._parentMistakeStatusFilter || 'pending';
+    let mistakeSearch = global._parentMistakeSearch || '';
     let testsSubView = global._parentTestsSub || 'history';
     let mediaSubView = global._parentMediaSub || 'editor';
     let docImportKind = global._parentDocImportKind || 'mcq';
@@ -635,7 +1239,7 @@
       chapterTests,
       dailyChapterExams,
       allExams,
-      studyLogs,
+      studyLogs: effectiveStudyLogs,
       mistakes,
       chapterStates,
       allChapterEntries,
@@ -644,6 +1248,7 @@
       questionMap,
       summary,
       dailyMission,
+      chapterInsights,
       last7,
       weeklyQuestions,
       weeklySeconds,
@@ -675,6 +1280,12 @@
                   <span class="par-live-dot" aria-hidden="true"></span>
                   <span class="par-live-txt">LIVE SYNC</span>
                 </button>
+                ${(() => {
+                  const pAt = Number(serverMeta.syncPulse?.parentUpdatedAt || 0);
+                  const ackAt = Number(serverMeta.syncPulse?.studentAckParentAt || 0);
+                  const delivered = pAt === 0 || ackAt >= pAt;
+                  return `<span id="par-sync-delivery-badge" class="badge ${delivered ? 'badge-success' : 'badge-warning'}" style="font-size:0.68rem;">${delivered ? '✓ Ali App Synced' : '🔄 Sending to Ali (≤5s)'}</span>`;
+                })()}
                 ${activeLocks.length > 0 ? `<span class="badge badge-warning" style="font-size:0.68rem;">${activeLocks.length} Lock</span>` : ''}
               </div>
               <h1 class="par-hero-title">${esc(settings.studentName)} &bull; Command Center</h1>
@@ -718,9 +1329,9 @@
               <span class="par-kpi-label">Today App Time</span>
               <span class="par-kpi-ico is-green">${ico('clock', 18)}</span>
             </div>
-            <div class="par-kpi-val">${fmtCompactDur(Math.max(Number(todayTelemetry.seconds || 0), todayActiveSec))}</div>
+            <div class="par-kpi-val" id="par-kpi-time-val">${fmtCompactDur(Math.max(Number(todayTelemetry.seconds || 0), todayActiveSec))}</div>
             <div class="par-kpi-bar is-green"><span style="width:${Math.min(100, Math.round((todayActiveSec / Math.max(1, (effectiveSettings.dailyMinutesGoal || 45) * 60)) * 100))}%;"></span></div>
-            <div class="par-kpi-hint">Active: ${fmtCompactDur(todayActiveSec)} • Idle: ${fmtCompactDur(todayIdleSec)}</div>
+            <div class="par-kpi-hint" id="par-kpi-time-hint">Active: ${fmtCompactDur(todayActiveSec)} • Idle: ${fmtCompactDur(todayIdleSec)}</div>
           </div>
           <div class="par-kpi-card is-kpi-questions">
             <div class="par-kpi-top">
@@ -798,7 +1409,7 @@
       pendingParentLiveRefresh = false;
       updateParentSyncPill('Syncing...', false);
       await global.ARStorage.hydrateFromServer();
-      await renderParentDashboard(container);
+      await rerenderParentPreservingScroll(container);
     };
     container.querySelector('#par-refresh-btn')?.addEventListener('click', triggerManualSync);
     container.querySelector('#par-live-sync-pill')?.addEventListener('click', triggerManualSync);
@@ -815,6 +1426,7 @@
     });
 
     function switchParentTab(nextTab, opts = {}) {
+      const prevTab = activeTab;
       activeTab = validTabs.has(nextTab) ? nextTab : 'overview';
       global._parentActiveTab = activeTab;
       container.querySelectorAll('[data-par-tab]').forEach((btn) => {
@@ -837,16 +1449,13 @@
           });
         }
         global.scrollTo({ top: opts.preserveScrollY, behavior: 'instant' });
-      } else {
+      } else if (opts.scrollToTop && prevTab !== activeTab) {
         global.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-      if (!opts.skipSync && (pendingParentLiveRefresh || activeTab === 'overview' || activeTab === 'history')) {
-        checkParentLiveSync(false);
       }
     }
 
     container.querySelectorAll('[data-par-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => switchParentTab(btn.getAttribute('data-par-tab')));
+      btn.addEventListener('click', () => switchParentTab(btn.getAttribute('data-par-tab'), { scrollToTop: true }));
     });
 
     container.querySelector('#par-banner-autofill-all')?.addEventListener('click', () => {
@@ -860,17 +1469,41 @@
     });
 
     // =====================================================
-    // TAB 1: Today's Report, Speed Radar, Wake-Up Log & AI Summary
+    // TAB 1: Today's Report, App Time Map, Mission %, Pending Aging & Mistakes
     // =====================================================
     function renderOverviewTab(panel) {
-      const report = buildDateQuestionReport({
-        targetDateKey: selectedReportDateKey,
+      const todayIso = global.ARStorage.todayKey();
+      const yestDate = new Date();
+      yestDate.setDate(yestDate.getDate() - 1);
+      const yestIso = global.ARStorage.todayKey(yestDate);
+      const valid7dSet = new Set(last7.map((d) => d.dateKey));
+
+      const effectiveDateKey = selectedReportPeriod === 'yesterday'
+        ? yestIso
+        : (selectedReportPeriod === 'today' ? todayIso : selectedReportDateKey);
+
+      const report = buildPeriodQuestionReport({
+        periodMode: selectedReportPeriod,
+        targetDateKey: effectiveDateKey,
+        validDateSet: valid7dSet,
         attempts,
         allExams,
         chapterMap,
         subjectMap,
         questionMap
       });
+      const todaySnap = buildPeriodQuestionReport({ periodMode: 'today', targetDateKey: todayIso, attempts, allExams, chapterMap, subjectMap, questionMap });
+      const yestSnap = buildPeriodQuestionReport({ periodMode: 'yesterday', targetDateKey: yestIso, attempts, allExams, chapterMap, subjectMap, questionMap });
+      const appTimeMap = buildParentAppTimeBreakdown({
+        periodMode: selectedReportPeriod,
+        targetDateKey: effectiveDateKey,
+        validDateSet: valid7dSet,
+        studyLogs: effectiveStudyLogs,
+        allExams,
+        attempts,
+        chapterStates
+      });
+
       let qFilterStatus = 'all';
       let qFilterChapter = 'all';
       let visibleLimit = 20;
@@ -890,16 +1523,102 @@
       const allDoubts = Array.isArray(serverMeta.studentDoubts) ? serverMeta.studentDoubts : [];
       const pendingDoubts = allDoubts.filter((d) => !d.resolvedAt);
 
+      const { pendingChapters, repeatLowAccChapters, mistakeChapterRows } = chapterInsights;
+      const startedPendingCount = pendingChapters.filter((c) => c.inProgress).length;
+      const parentWaitingCount = pendingChapters.filter((c) => c.hasParentContent).length;
+
+      const missionAvgPct = dailyMission && dailyMission.items?.length > 0
+        ? Math.round(dailyMission.items.reduce((acc, it) => acc + ((it.sectionsCompletedCount || 0) * 20), 0) / dailyMission.items.length)
+        : 0;
+
+      const periodLabelMap = {
+        today: 'Aaj (Today)',
+        yesterday: 'Kal (Yesterday)',
+        '7d': 'Last 7 Days',
+        all: 'All Time',
+        custom: selectedReportDateKey
+      };
+      const periodHeadingLabel = periodLabelMap[selectedReportPeriod] || selectedReportDateKey;
+
+      const assignChapterMistakeTest = async (chId, chTitle, countHint = 25) => {
+        try {
+          const res = await global.ARApi.parentAction('assign_custom_test', {
+            title: `Mistake Fix: ${String(chTitle || chId).slice(0, 55)}`,
+            questionCount: Math.min(25, Math.max(10, Number(countHint) || 10)),
+            difficultyMode: 'Mixed',
+            mistakesOnly: true,
+            chapterIds: [chId]
+          });
+          if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+          global.ARApp.showToast(`Revision test assigned for "${chTitle}" ✓`, 'success');
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not assign test.', 'danger');
+        }
+      };
+
+      const renderPendingChaptersListHtml = () => {
+        const q = pendingChSearch.trim().toLowerCase();
+        const filtered = pendingChapters.filter((c) => {
+          if (pendingChFilter === 'started' && !c.inProgress) return false;
+          if (pendingChFilter === 'parent_ready' && !c.hasParentContent) return false;
+          if (q && !(`${c.subjectName} ${c.title}`.toLowerCase()).includes(q)) return false;
+          return true;
+        });
+        if (filtered.length === 0) {
+          return '<div class="notice-banner is-info">Is filter mein koi pending chapter nahi mila ✓</div>';
+        }
+        return `
+          <div class="par-item-grid">
+            ${filtered.slice(0, 24).map((c) => {
+              const ageBadge = c.pendingDays !== null
+                ? (c.pendingDays === 0 ? 'Today started' : `${c.pendingDays} din se pending`)
+                : 'Abhi start nahi hua';
+              const isQueued = tmSet.has(c.chapterId);
+              const isPriority = effectiveSettings.priorityChapterId === c.chapterId;
+              return `
+                <div class="par-item-card">
+                  <div class="par-item-head">
+                    <div style="min-width:0;">
+                      <div class="small-note" style="font-weight:700;">${esc(c.subjectName)}</div>
+                      <strong style="color:var(--navy-900);">${esc(c.title)}</strong>
+                    </div>
+                    <span class="badge ${c.completionPct >= 60 ? 'badge-warning' : 'badge-danger'}">${c.completionPct}% (${c.sectionsDone}/5)</span>
+                  </div>
+                  <div class="progress-track" style="height:6px;margin:4px 0 6px;">
+                    <div class="progress-fill" style="width:${c.completionPct}%;"></div>
+                  </div>
+                  <div class="par-item-metrics" style="margin-bottom:4px;">
+                    <span class="par-metric-chip ${c.pendingDays >= 3 ? 'is-wrong' : 'is-warn'}">⏳ ${esc(ageBadge)}</span>
+                    ${c.lastVisitDays !== null ? `<span class="par-metric-chip">Last seen: ${c.lastVisitDays === 0 ? 'Today' : `${c.lastVisitDays}d ago`}</span>` : ''}
+                    ${c.parentQs > 0 ? `<span class="par-metric-chip is-right">Parent Qs: ${c.parentQs}</span>` : ''}
+                  </div>
+                  <div class="small-note" style="margin-bottom:6px;">Baaki: <strong>${esc(c.missing.join(', '))}</strong></div>
+                  <div class="row-wrap" style="gap:6px;">
+                    <button type="button" class="btn ${isPriority ? 'btn-success' : 'btn-secondary'} btn-sm" data-pin-priority="${esc(c.chapterId)}" ${!navigator.onLine ? 'disabled' : ''}>
+                      ${isPriority ? '★ Priority ✓' : '★ Pin Priority'}
+                    </button>
+                    <button type="button" class="btn ${isQueued ? 'btn-success' : 'btn-subtle'} btn-sm" data-tm-toggle="${esc(c.chapterId)}" data-tm-queued="${isQueued}" ${!navigator.onLine ? 'disabled' : ''}>
+                      ${isQueued ? 'Kal Queued ✓' : 'Repeat Kal'}
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          ${filtered.length > 24 ? `<div class="small-note" style="margin-top:8px;">Showing top 24 of ${filtered.length} chapters. Use search box to filter specific chapter.</div>` : ''}
+        `;
+      };
+
       panel.innerHTML = `
         <div class="stack" style="gap:14px;">
           <div class="card par-mod-card is-mod-live" style="border-radius:18px;">
             <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
               <div>
                 <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('clock', 16)}</span> Live App Presence &amp; Focus</h2>
-                <p class="small-note" style="margin:2px 0 0;">Ali app par kitna time actively padha vs idle raha, aur Focus Sessions</p>
+                <p class="small-note" style="margin:2px 0 0;">Ali app par kitna time actively padha vs idle raha, aur updates sync status</p>
               </div>
               <div class="row-wrap" style="gap:6px;align-items:center;">
-                <span class="badge ${hbMins !== null && hbMins <= 15 ? 'badge-success' : 'badge-neutral'}">
+                <span id="par-live-status-badge" class="badge ${hbMins !== null && hbMins <= 15 ? 'badge-success' : 'badge-neutral'}">
                   ${hbMins !== null ? (hbMins <= 15 ? '● Active Now' : `Last seen ${hbMins}m ago`) : 'Offline'}
                 </span>
                 <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
@@ -916,19 +1635,19 @@
             <div class="par-live-grid">
               <div class="par-live-stat is-green">
                 <span class="small-note">✓ Effective Study</span>
-                <strong>${fmtCompactDur(todayActiveSec)}</strong>
+                <strong id="par-live-active-val">${fmtCompactDur(todayActiveSec)}</strong>
               </div>
               <div class="par-live-stat is-amber">
                 <span class="small-note">⏸ App Idle Time</span>
-                <strong>${fmtCompactDur(todayIdleSec)}</strong>
+                <strong id="par-live-idle-val">${fmtCompactDur(todayIdleSec)}</strong>
               </div>
               <div class="par-live-stat is-sky">
                 <span class="small-note">🎯 Focus Timer</span>
-                <strong>${todayFocusSessions}x (${fmtCompactDur(todayFocusSec)})</strong>
+                <strong id="par-live-focus-val">${todayFocusSessions}x (${fmtCompactDur(todayFocusSec)})</strong>
               </div>
               <div class="par-live-stat">
                 <span class="small-note">📍 Current Screen</span>
-                <strong style="font-size:0.86rem;">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : (hb?.route || 'Dashboard'))}</strong>
+                <strong id="par-live-screen-val" style="font-size:0.86rem;">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : (hb?.route || 'Dashboard'))}</strong>
               </div>
             </div>
             ${pushEntries.length > 0 || (disc.recentWakeups || []).length > 0 ? `
@@ -981,17 +1700,67 @@
             </div>
           ` : ''}
 
+          ${dailyMission ? `
+            <details class="card par-acc par-mod-card is-mod-daily" open style="border-radius:18px;">
+              <summary>
+                <span>Today&rsquo;s 4-Chapter Goal (${missionAvgPct}% Avg Progress)</span>
+                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Completed</span>
+              </summary>
+              <div class="par-acc-body">
+                <div class="progress-track" style="height:8px;margin-bottom:12px;">
+                  <div class="progress-fill" style="width:${missionAvgPct}%;"></div>
+                </div>
+                <div class="par-item-grid">
+                  ${dailyMission.items.map((item) => {
+                    const ch = item.chapter;
+                    const st = ch ? (summary.chapterStats[ch.id] || {}) : {};
+                    const secCount = Number(item.sectionsCompletedCount || st.sectionsCompletedCount || 0);
+                    const chPct = secCount * 20;
+                    const chTodayRow = todaySnap.chapterRows.find((r) => r.chapterId === ch?.id);
+                    const secBadges = [
+                      { label: 'Notes', done: Boolean(st.aiNotesDone) },
+                      { label: 'Daily MCQ', done: Boolean(st.dailyMcqDone) },
+                      { label: 'Test', done: Boolean(st.chapterTestDone) },
+                      { label: 'Revision', done: Boolean(st.revisionDone) },
+                      { label: 'Vocab', done: Boolean(st.vocabDone) }
+                    ];
+                    return `
+                      <div class="par-item-card">
+                        <div class="par-item-head">
+                          <div>
+                            <div class="small-note" style="font-weight:700;">${esc(item.label)} &bull; ${esc(ch?.subjectName || '')}</div>
+                            <strong style="color:var(--navy-900);">${esc(ch?.title || '—')}</strong>
+                          </div>
+                          <span class="badge ${item.completed ? 'badge-success' : (chPct > 0 ? 'badge-warning' : 'badge-danger')}">${chPct}% (${secCount}/5)</span>
+                        </div>
+                        <div class="progress-track" style="height:6px;margin:4px 0 6px;">
+                          <div class="progress-fill" style="width:${chPct}%;"></div>
+                        </div>
+                        <div class="row-wrap" style="gap:4px;margin-bottom:6px;">
+                          ${secBadges.map((sb) => `<span class="badge ${sb.done ? 'badge-success' : 'badge-neutral'}" style="font-size:0.68rem;padding:2px 6px;">${sb.done ? '✓' : '○'} ${sb.label}</span>`).join('')}
+                        </div>
+                        <div class="small-note">
+                          ${chTodayRow ? `Aaj: <strong>${chTodayRow.total} Qs</strong> (${chTodayRow.correct} ✓, ${chTodayRow.wrong} ✗)` : (item.completed ? 'Aaj ka chapter complete ✓' : `Baaki: ${esc(item.missing.join(', '))}`)}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </details>
+          ` : ''}
+
           <div class="card par-mod-card is-mod-report" style="border-radius:18px;">
-            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
               <div>
-                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('tests', 16)}</span> Daily Study &amp; Q&amp;A Report</h2>
-                <p class="small-note" style="margin:3px 0 0;">Chapter, right/wrong, question text &amp; per-question time</p>
+                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('tests', 16)}</span> Question Activity, Time &amp; Chapter Filter</h2>
+                <p class="small-note" style="margin:3px 0 0;">Aaj vs Kal comparison, har chapter ke attempts &amp; app pe kahan kitna time diya</p>
               </div>
               <div class="row-wrap" style="gap:8px;align-items:center;">
                 <button type="button" class="btn btn-primary btn-sm" id="par-ai-report-btn" ${!navigator.onLine ? 'disabled' : ''}>
                   ${ico('sparkles', 15)} AI Summary
                 </button>
-                <select id="par-day-select" class="select" style="min-width:165px;background:var(--white);">
+                <select id="par-day-select" class="select" style="min-width:155px;background:var(--white);">
                   ${[...last7].reverse().map((d) => `
                     <option value="${esc(d.dateKey)}" ${d.dateKey === selectedReportDateKey ? 'selected' : ''}>${esc(d.dayLabel)}</option>
                   `).join('')}
@@ -999,15 +1768,69 @@
               </div>
             </div>
 
+            <div class="par-item-card" style="margin-bottom:10px;padding:10px 12px;background:var(--sky-50);">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                <div class="row-wrap" style="gap:8px;align-items:center;">
+                  <span class="badge badge-navy">Aaj (Today): ${todaySnap.totalQuestions} Qs (${todaySnap.accuracy}% acc)</span>
+                  <span class="badge badge-sky">Kal (Yesterday): ${yestSnap.totalQuestions} Qs (${yestSnap.accuracy}% acc)</span>
+                </div>
+                <span class="small-note" style="font-weight:700;">
+                  ${todaySnap.totalQuestions >= yestSnap.totalQuestions
+                    ? `📈 Aaj +${todaySnap.totalQuestions - yestSnap.totalQuestions} zyada vs Kal`
+                    : `📉 Aaj ${yestSnap.totalQuestions - todaySnap.totalQuestions} kam vs Kal`}
+                </span>
+              </div>
+            </div>
+
+            <div class="par-subpills" style="margin-bottom:12px;">
+              <button type="button" class="par-subpill ${selectedReportPeriod === 'today' ? 'active' : ''}" data-par-period="today">Aaj (${todaySnap.totalQuestions} Qs)</button>
+              <button type="button" class="par-subpill ${selectedReportPeriod === 'yesterday' ? 'active' : ''}" data-par-period="yesterday">Kal (${yestSnap.totalQuestions} Qs)</button>
+              <button type="button" class="par-subpill ${selectedReportPeriod === '7d' ? 'active' : ''}" data-par-period="7d">Last 7 Days</button>
+              <button type="button" class="par-subpill ${selectedReportPeriod === 'all' ? 'active' : ''}" data-par-period="all">All Time (${summary.totalQuestionsPracticed} Qs)</button>
+              ${selectedReportPeriod === 'custom' ? `<span class="badge badge-navy">${esc(selectedReportDateKey)}</span>` : ''}
+            </div>
+
             <div id="par-ai-report-box" class="hidden" style="margin-bottom:12px;"></div>
 
             <div class="par-item-metrics" style="margin-bottom:12px;">
-              <span class="par-metric-chip">${ico('tests', 14)} Solved: ${report.totalQuestions}</span>
+              <span class="par-metric-chip">${ico('tests', 14)} ${esc(periodHeadingLabel)}: ${report.totalQuestions} Qs</span>
               <span class="par-metric-chip is-right">Right: ${report.totalCorrect}</span>
               <span class="par-metric-chip is-wrong">Wrong: ${report.totalWrong}</span>
               <span class="par-metric-chip">Acc: ${report.accuracy}%</span>
-              <span class="par-metric-chip">${ico('clock', 14)} ${global.ARTimer.formatHumanDuration(report.totalSec)}</span>
+              <span class="par-metric-chip">${ico('clock', 14)} Q-Time: ${global.ARTimer.formatHumanDuration(report.totalSec)}</span>
             </div>
+
+            ${appTimeMap.rows.length > 0 || appTimeMap.totalActiveSec > 0 ? `
+              <div class="par-item-card" style="margin-bottom:12px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                  <strong style="font-size:0.9rem;color:var(--navy-900);display:inline-flex;align-items:center;gap:6px;">${ico('clock', 15)} App Pe Kahan Kitna Time Diya (${esc(periodHeadingLabel)})</strong>
+                  <div class="par-item-metrics">
+                    <span class="par-metric-chip is-right">Active: ${fmtCompactDur(appTimeMap.totalActiveSec)}</span>
+                    <span class="par-metric-chip is-warn">Idle: ${fmtCompactDur(appTimeMap.totalIdleSec)}</span>
+                    <span class="par-metric-chip">Focus: ${appTimeMap.totalFocusSessions}x (${fmtCompactDur(appTimeMap.totalFocusSec)})</span>
+                  </div>
+                </div>
+                ${appTimeMap.rows.length > 0 ? `
+                  <div class="stack" style="gap:7px;">
+                    ${appTimeMap.rows.map((r) => {
+                      const base = Math.max(1, appTimeMap.accountedSec);
+                      const pct = Math.max(2, Math.round((r.sec / base) * 100));
+                      return `
+                        <div>
+                          <div class="row-wrap" style="justify-content:space-between;font-size:0.82rem;margin-bottom:3px;">
+                            <span style="font-weight:700;color:var(--navy-900);">${esc(r.label)}</span>
+                            <span class="small-note"><strong>${global.ARTimer.formatHumanDuration(r.sec)}</strong> (${pct}%)</span>
+                          </div>
+                          <div class="progress-track" style="height:6px;">
+                            <div class="progress-fill" style="width:${pct}%;"></div>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : '<div class="small-note">App sections open karne par live breakdown yahan dikhega.</div>'}
+              </div>
+            ` : ''}
 
             ${report.totalQuestions > 0 ? `
               <div class="par-item-card" style="margin-bottom:12px;">
@@ -1044,7 +1867,7 @@
 
             ${report.chapterRows.length > 0 ? `
               <div class="row-wrap" style="justify-content:space-between;align-items:center;margin:0 0 8px;gap:8px;">
-                <h3 style="margin:0;font-size:0.95rem;color:var(--navy-900);">Chapters Studied (${report.chapterRows.length})</h3>
+                <h3 style="margin:0;font-size:0.95rem;color:var(--navy-900);">Chapter-Wise Attempts (${report.chapterRows.length} Chapters)</h3>
                 ${weakTodayIds.length > 0 ? `
                   <button type="button" class="btn btn-warning btn-sm" id="par-assign-weak-tm" ${!navigator.onLine ? 'disabled' : ''}>
                     ${ico('repeat', 14)} Repeat All Weak Kal (${weakTodayIds.length})
@@ -1069,6 +1892,7 @@
                       </div>
                       <div class="par-item-metrics">
                         <span class="par-metric-chip">${c.total} Qs</span>
+                        <span class="par-metric-chip">${c.sessionsCount || 1}x Attempts</span>
                         <span class="par-metric-chip is-right">${c.correct} ✓</span>
                         <span class="par-metric-chip is-wrong">${c.wrong} ✗</span>
                         <span class="par-metric-chip">${ico('clock', 12)} ${global.ARTimer.formatHumanDuration(c.timeSec)}</span>
@@ -1100,8 +1924,104 @@
                   <div id="par-day-q-list" class="stack" style="gap:8px;"></div>
                 </div>
               </details>
-            ` : '<div class="notice-banner is-info">Is din Ali ne abhi tak koi question solve nahi kiya hai.</div>'}
+            ` : `<div class="notice-banner is-info">${esc(periodHeadingLabel)} me Ali ne abhi tak koi question solve nahi kiya hai.</div>`}
           </div>
+
+          <details class="card par-acc par-mod-card is-mod-locks" ${repeatLowAccChapters.length > 0 ? 'open' : ''} style="border-radius:18px;">
+            <summary>
+              <span>⚠ Repeated Attempts, Low Accuracy (&lt;100%) Watchlist</span>
+              <span class="badge ${repeatLowAccChapters.length > 0 ? 'badge-warning' : 'badge-success'}">${repeatLowAccChapters.length} Chapters</span>
+            </summary>
+            <div class="par-acc-body">
+              <p class="small-note" style="margin-top:0;">Wo chapters (khaaskar Parent-uploaded MCQs/PDF wale) jahan Ali baar-baar test/practice de raha hai par abhi tak 100% accuracy nahi laaya:</p>
+              ${repeatLowAccChapters.length > 0 ? `
+                <div class="par-item-grid">
+                  ${repeatLowAccChapters.slice(0, 18).map((c) => `
+                    <div class="par-item-card">
+                      <div class="par-item-head">
+                        <div style="min-width:0;">
+                          <div class="small-note" style="font-weight:700;">
+                            ${esc(c.subjectName)}
+                            ${c.parentQs > 0 ? ` • <span style="color:var(--sky-700);">Parent Qs: ${c.parentQs}</span>` : ''}
+                          </div>
+                          <strong style="color:var(--navy-900);">${esc(c.title)}</strong>
+                        </div>
+                        <span class="badge ${c.overallAcc < 60 ? 'badge-danger' : 'badge-warning'}">${c.overallAcc}% Acc</span>
+                      </div>
+                      <div class="par-item-metrics">
+                        <span class="par-metric-chip">${c.sessionsCount}x Sessions</span>
+                        <span class="par-metric-chip">${c.totalQAttempted} Qs Tried</span>
+                        ${c.latestExamAcc !== null ? `<span class="par-metric-chip">Latest: ${c.latestExamAcc}%</span>` : ''}
+                        ${c.bestExamAcc > 0 ? `<span class="par-metric-chip is-right">Best: ${c.bestExamAcc}%</span>` : ''}
+                        ${c.isLocked ? `<span class="par-metric-chip is-wrong">🔒 Lock (${c.lockTries}x)</span>` : ''}
+                      </div>
+                      <div class="row-wrap" style="gap:6px;">
+                        <button type="button" class="btn btn-secondary btn-sm" data-pin-priority="${esc(c.chapterId)}" ${!navigator.onLine ? 'disabled' : ''}>★ Pin Priority</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-assign-ch-fix="${esc(c.chapterId)}" data-assign-ch-title="${esc(c.title)}" ${!navigator.onLine ? 'disabled' : ''}>Assign Revision Test</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : '<div class="notice-banner is-info">Abhi koi aisa repeated low-accuracy chapter nahi mila ✓</div>'}
+            </div>
+          </details>
+
+          <details class="card par-acc par-mod-card is-mod-alert" ${mistakeChapterRows.length > 0 ? 'open' : ''} style="border-radius:18px;">
+            <summary>
+              <span>❌ Chapter-Wise Mistakes Frequency (${mistakeChapterRows.length} Chapters)</span>
+              <span class="badge ${pendingMistakeCount > 0 ? 'badge-danger' : 'badge-success'}">${pendingMistakeCount} Pending</span>
+            </summary>
+            <div class="par-acc-body">
+              <p class="small-note" style="margin-top:0;">Kis chapter me Ali ne kul kitni baar galtiyan ki hain, repeated wrong questions, aur pending vs revised count:</p>
+              ${mistakeChapterRows.length > 0 ? `
+                <div class="par-item-grid">
+                  ${mistakeChapterRows.slice(0, 18).map((m) => `
+                    <div class="par-item-card">
+                      <div class="par-item-head">
+                        <div style="min-width:0;">
+                          <div class="small-note" style="font-weight:700;">${esc(m.subjectName)}</div>
+                          <strong style="color:var(--navy-900);">${esc(m.title)}</strong>
+                        </div>
+                        <span class="badge ${m.pendingCount > 0 ? 'badge-danger' : 'badge-success'}">${m.totalWrongEvents}x Galtiyan</span>
+                      </div>
+                      <div class="par-item-metrics">
+                        <span class="par-metric-chip is-wrong">${m.uniqueQuestions} Unique Qs</span>
+                        ${m.repeatedQuestions > 0 ? `<span class="par-metric-chip is-warn">Repeated ≥2x: ${m.repeatedQuestions}</span>` : ''}
+                        <span class="par-metric-chip">Pending: ${m.pendingCount}</span>
+                        <span class="par-metric-chip is-right">Revised: ${m.revisedCount}</span>
+                      </div>
+                      <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:6px;">
+                        <span class="small-note">${m.lastMistakeAt ? `Last: ${new Date(m.lastMistakeAt).toLocaleDateString()}` : ''}</span>
+                        ${m.pendingCount > 0 && chapterMap.has(m.chapterId) ? `
+                          <button type="button" class="btn btn-warning btn-sm" data-assign-ch-mistakes="${esc(m.chapterId)}" data-assign-ch-title="${esc(m.title)}" data-assign-ch-cnt="${m.pendingCount}" ${!navigator.onLine ? 'disabled' : ''}>
+                            Mistakes Test (${Math.min(25, m.pendingCount)})
+                          </button>
+                        ` : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : '<div class="notice-banner is-info">Abhi tak koi mistake record nahi hui hai ✓</div>'}
+            </div>
+          </details>
+
+          <details class="card par-acc par-mod-card is-mod-mission" style="border-radius:18px;">
+            <summary>
+              <span>⏳ Pending Chapters Aging (${pendingChapters.length}/${summary.totalChapters} Baaki)</span>
+              <span class="badge badge-warning">${startedPendingCount} Started</span>
+            </summary>
+            <div class="par-acc-body">
+              <div class="row-wrap" style="justify-content:space-between;gap:8px;margin-bottom:10px;align-items:center;">
+                <div class="par-subpills" style="padding:0;">
+                  <button type="button" class="par-subpill ${pendingChFilter === 'started' ? 'active' : ''}" data-pending-filter="started">Started &amp; Adhoora (${startedPendingCount})</button>
+                  <button type="button" class="par-subpill ${pendingChFilter === 'parent_ready' ? 'active' : ''}" data-pending-filter="parent_ready">Parent Content Ready (${parentWaitingCount})</button>
+                  <button type="button" class="par-subpill ${pendingChFilter === 'all' ? 'active' : ''}" data-pending-filter="all">All Pending (${pendingChapters.length})</button>
+                </div>
+                <input id="par-pending-search" type="search" class="input" style="max-width:220px;background:var(--white);" value="${esc(pendingChSearch)}" placeholder="Search chapter or book...">
+              </div>
+              <div id="par-pending-chapters-host">${renderPendingChaptersListHtml()}</div>
+            </div>
+          </details>
 
           ${jmiReadiness ? `
             <details class="card par-acc par-mod-card is-mod-mission" style="border-radius:18px;">
@@ -1115,31 +2035,6 @@
                     <div class="par-live-stat ${p.pct >= 75 ? 'is-green' : (p.pct >= 45 ? 'is-sky' : 'is-amber')}">
                       <span class="small-note">${esc(p.label)}</span>
                       <strong>${p.projectedMarks}/${p.maxMarks} <span class="small-note">(${p.avgAcc}% acc)</span></strong>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-            </details>
-          ` : ''}
-
-          ${dailyMission ? `
-            <details class="card par-acc par-mod-card is-mod-daily" open style="border-radius:18px;">
-              <summary>
-                <span>Today&rsquo;s 4-Chapter Mission (Maths, Science, SST, English)</span>
-                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Done</span>
-              </summary>
-              <div class="par-acc-body">
-                <div class="par-item-grid">
-                  ${dailyMission.items.map((item) => `
-                    <div class="par-item-card">
-                      <div class="par-item-head">
-                        <div>
-                          <div class="small-note" style="font-weight:700;">${esc(item.label)} &bull; ${esc(item.chapter?.subjectName || '')}</div>
-                          <strong style="color:var(--navy-900);">${esc(item.chapter?.title || '—')}</strong>
-                        </div>
-                        <span class="badge ${item.completed ? 'badge-success' : 'badge-warning'}">${item.completed ? '5/5 ✓' : `${item.sectionsCompletedCount}/5`}</span>
-                      </div>
-                      <div class="small-note">${item.completed ? 'Completed ✓' : `Left: ${esc(item.missing.join(', '))}`}</div>
                     </div>
                   `).join('')}
                 </div>
@@ -1256,7 +2151,44 @@
       panel.querySelector('#par-day-select')?.addEventListener('change', (ev) => {
         selectedReportDateKey = ev.target.value;
         global._parentReportDateKey = selectedReportDateKey;
+        selectedReportPeriod = 'custom';
+        global._parentReportPeriod = 'custom';
+        const y = global.scrollY || 0;
         renderOverviewTab(panel);
+        if (y > 0) global.requestAnimationFrame(() => global.scrollTo({ top: y, behavior: 'instant' }));
+      });
+
+      panel.querySelectorAll('[data-par-period]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedReportPeriod = btn.getAttribute('data-par-period') || 'today';
+          global._parentReportPeriod = selectedReportPeriod;
+          const y = global.scrollY || 0;
+          renderOverviewTab(panel);
+          if (y > 0) global.requestAnimationFrame(() => global.scrollTo({ top: y, behavior: 'instant' }));
+        });
+      });
+
+      panel.querySelectorAll('[data-pending-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pendingChFilter = btn.getAttribute('data-pending-filter') || 'started';
+          global._parentPendingFilter = pendingChFilter;
+          panel.querySelectorAll('[data-pending-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+          const host = panel.querySelector('#par-pending-chapters-host');
+          if (host) {
+            host.innerHTML = renderPendingChaptersListHtml();
+            bindOverviewDynamicChapterButtons(host);
+          }
+        });
+      });
+
+      panel.querySelector('#par-pending-search')?.addEventListener('input', (ev) => {
+        pendingChSearch = ev.target.value || '';
+        global._parentPendingSearch = pendingChSearch;
+        const host = panel.querySelector('#par-pending-chapters-host');
+        if (host) {
+          host.innerHTML = renderPendingChaptersListHtml();
+          bindOverviewDynamicChapterButtons(host);
+        }
       });
 
       panel.querySelector('#par-ai-report-btn')?.addEventListener('click', async () => {
@@ -1325,7 +2257,9 @@
           const res = await global.ARApi.parentAction('assign_tomorrow', { chapterIds, mode });
           if (res?.tomorrowPlan) serverMeta.tomorrowPlan = res.tomorrowPlan;
           global.ARApp.showToast(msg, 'success');
+          const y = global.scrollY || 0;
           renderOverviewTab(panel);
+          if (y > 0) global.requestAnimationFrame(() => global.scrollTo({ top: y, behavior: 'instant' }));
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not update tomorrow plan.', 'danger');
         }
@@ -1336,18 +2270,80 @@
         updateTomorrowChapters(weakTodayIds, 'append', `Assigned ${weakTodayIds.length} weak chapter(s) for tomorrow!`);
       });
 
-      panel.querySelectorAll('[data-tm-toggle]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const chId = btn.getAttribute('data-tm-toggle');
-          const queued = btn.getAttribute('data-tm-queued') === 'true';
-          const chTitle = chapterMap.get(chId)?.title || 'Chapter';
-          updateTomorrowChapters(
-            [chId],
-            queued ? 'remove' : 'append',
-            queued ? `Removed "${chTitle}" from tomorrow.` : `Assigned "${chTitle}" for tomorrow!`
-          );
+      function bindOverviewDynamicChapterButtons(scopeEl) {
+        scopeEl.querySelectorAll('[data-tm-toggle]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const chId = btn.getAttribute('data-tm-toggle');
+            const queued = btn.getAttribute('data-tm-queued') === 'true';
+            const chTitle = chapterMap.get(chId)?.title || 'Chapter';
+            updateTomorrowChapters(
+              [chId],
+              queued ? 'remove' : 'append',
+              queued ? `Removed "${chTitle}" from tomorrow.` : `Assigned "${chTitle}" for tomorrow!`
+            );
+          });
         });
-      });
+
+        scopeEl.querySelectorAll('[data-pin-priority]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chId = btn.getAttribute('data-pin-priority');
+            if (!chId) return;
+            btn.disabled = true;
+            try {
+              const res = await global.ARApi.parentAction('pin_priority_chapter', { chapterId: chId });
+              if (res?.settings) {
+                effectiveSettings.priorityChapterId = chId;
+                await global.ARStorage.saveSettings(res.settings);
+              }
+              global.ARApp.showToast(`Pinned "${chapterMap.get(chId)?.title || chId}" as Priority Chapter!`, 'success');
+              const y = global.scrollY || 0;
+              renderOverviewTab(panel);
+              if (y > 0) global.requestAnimationFrame(() => global.scrollTo({ top: y, behavior: 'instant' }));
+            } catch (err) {
+              global.ARApp.showToast(err.message || 'Could not pin chapter.', 'warning');
+              btn.disabled = false;
+            }
+          });
+        });
+
+        scopeEl.querySelectorAll('[data-assign-ch-fix]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chId = btn.getAttribute('data-assign-ch-fix');
+            const chTitle = btn.getAttribute('data-assign-ch-title') || chId;
+            if (!chId) return;
+            btn.disabled = true;
+            try {
+              const res = await global.ARApi.parentAction('assign_custom_test', {
+                title: `Repeat Practice: ${String(chTitle).slice(0, 55)}`,
+                questionCount: 25,
+                difficultyMode: 'Mixed',
+                mistakesOnly: false,
+                chapterIds: [chId]
+              });
+              if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+              global.ARApp.showToast(`25-Q Practice Test assigned for "${chTitle}" ✓`, 'success');
+            } catch (err) {
+              global.ARApp.showToast(err.message || 'Could not assign test.', 'danger');
+            } finally {
+              btn.disabled = !navigator.onLine;
+            }
+          });
+        });
+
+        scopeEl.querySelectorAll('[data-assign-ch-mistakes]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chId = btn.getAttribute('data-assign-ch-mistakes');
+            const chTitle = btn.getAttribute('data-assign-ch-title') || chId;
+            const cnt = btn.getAttribute('data-assign-ch-cnt') || 25;
+            if (!chId) return;
+            btn.disabled = true;
+            await assignChapterMistakeTest(chId, chTitle, cnt);
+            btn.disabled = !navigator.onLine;
+          });
+        });
+      }
+
+      bindOverviewDynamicChapterButtons(panel);
 
       panel.querySelectorAll('[data-resolve-doubt]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -1358,30 +2354,12 @@
             await global.ARApi.parentAction('resolve_doubt', { doubtId, resolved: true });
             serverMeta.studentDoubts = (serverMeta.studentDoubts || []).map((d) => (d.doubtId === doubtId ? { ...d, resolvedAt: Date.now() } : d));
             global.ARApp.showToast('Doubt marked explained ✓', 'success');
+            const y = global.scrollY || 0;
             renderOverviewTab(panel);
+            if (y > 0) global.requestAnimationFrame(() => global.scrollTo({ top: y, behavior: 'instant' }));
           } catch (err) {
             btn.disabled = false;
             global.ARApp.showToast(err.message || 'Could not update doubt.', 'warning');
-          }
-        });
-      });
-
-      panel.querySelectorAll('[data-pin-priority]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const chId = btn.getAttribute('data-pin-priority');
-          if (!chId) return;
-          btn.disabled = true;
-          try {
-            const res = await global.ARApi.parentAction('pin_priority_chapter', { chapterId: chId });
-            if (res?.settings) {
-              effectiveSettings.priorityChapterId = chId;
-              await global.ARStorage.saveSettings(res.settings);
-            }
-            global.ARApp.showToast(`Pinned "${chapterMap.get(chId)?.title || chId}" as Priority Chapter!`, 'success');
-          } catch (err) {
-            global.ARApp.showToast(err.message || 'Could not pin chapter.', 'warning');
-          } finally {
-            btn.disabled = false;
           }
         });
       });
@@ -1445,7 +2423,9 @@
             }
             global.ARApp.closeDialog();
             global.ARApp.showToast(`⭐ Star sent! Ali now has ${res?.rewardStars ?? 1} Stars!`, 'success');
+            const y = global.scrollY || 0;
             renderOverviewTab(panel);
+            if (y > 0) global.requestAnimationFrame(() => global.scrollTo({ top: y, behavior: 'instant' }));
           } catch (err) {
             global.ARApp.showToast(err.message || 'Could not send star.', 'danger');
           }
@@ -1535,6 +2515,89 @@
     // =====================================================
     function renderHistoryTab(panel) {
       const assignedTestsList = Array.isArray(serverMeta.assignedTests) ? serverMeta.assignedTests : [];
+      const todayKeyVal = last7[0]?.dateKey || global.ARStorage.todayKey();
+      const yesterdayKeyVal = last7[1]?.dateKey || global.ARStorage.todayKey(new Date(Date.now() - 86400000));
+      const last7Set = new Set(last7.map((d) => d.dateKey));
+      const exDateKey = (ex) => ex.dateKey || global.ARStorage.todayKey(new Date(ex.submittedAt || Date.now()));
+
+      const matchesDateScope = (ex) => {
+        const dk = exDateKey(ex);
+        if (historyDateMode === 'today') return dk === todayKeyVal;
+        if (historyDateMode === 'yesterday') return dk === yesterdayKeyVal;
+        if (historyDateMode === '7d') return last7Set.has(dk);
+        if (historyDateMode === 'custom') return dk === historyCustomDate;
+        return true;
+      };
+
+      const dateScopedExams = (allExams || []).filter(matchesDateScope);
+      const scopedMocks = dateScopedExams.filter((e) => e.examType === 'mock_exam');
+      const scopedDaily = dateScopedExams.filter((e) => e.examType === 'daily_chapter');
+      const scopedChapter = dateScopedExams.filter((e) => e.examType === 'chapter_test');
+      const scopedParent = dateScopedExams.filter((e) => e.examType === 'parent_assigned_test');
+      const scopedPyq = dateScopedExams.filter((e) => e.examType === 'pyq_paper');
+
+      const scopedChapterBreakdownMap = new Map();
+      dateScopedExams.forEach((ex) => {
+        const cids = [...new Set([ex.chapterId, ...(Array.isArray(ex.chapterIds) ? ex.chapterIds : [])].filter(Boolean))];
+        cids.forEach((cid) => {
+          const ch = chapterMap.get(cid);
+          const cur = scopedChapterBreakdownMap.get(cid) || {
+            chapterId: cid,
+            title: ch?.title || cid,
+            subjectName: ch?.subjectName || '',
+            count: 0,
+            dailyCount: 0,
+            chapterTestCount: 0,
+            bestPct: 0
+          };
+          cur.count += 1;
+          if (ex.examType === 'daily_chapter') cur.dailyCount += 1;
+          if (ex.examType === 'chapter_test') cur.chapterTestCount += 1;
+          if (Number(ex.percentage || 0) > cur.bestPct) cur.bestPct = Number(ex.percentage || 0);
+          scopedChapterBreakdownMap.set(cid, cur);
+        });
+      });
+      const scopedChapterBreakdown = [...scopedChapterBreakdownMap.values()]
+        .sort((a, b) => b.count - a.count || b.bestPct - a.bestPct);
+
+      // Group Mistakes Chapter-Wise for Drilldown
+      const mistakeChapterGroups = new Map();
+      (mistakes || []).forEach((m) => {
+        const cid = m.chapter || 'general';
+        const ch = chapterMap.get(cid);
+        const cur = mistakeChapterGroups.get(cid) || {
+          chapterId: cid,
+          title: ch?.title || cid,
+          subjectName: ch?.subjectName || m.subject || 'General',
+          pendingCount: 0,
+          revisedCount: 0,
+          totalWrongHits: 0,
+          lastAt: 0,
+          items: []
+        };
+        if (m.revised) cur.revisedCount += 1;
+        else cur.pendingCount += 1;
+        cur.totalWrongHits += Math.max(1, Number(m.wrongCount || 1));
+        cur.lastAt = Math.max(cur.lastAt, Number(m.lastAttemptAt || 0));
+        cur.items.push(m);
+        mistakeChapterGroups.set(cid, cur);
+      });
+      const sortedMistakeGroups = [...mistakeChapterGroups.values()]
+        .filter((g) => (mistakeStatusFilter === 'pending' ? g.pendingCount > 0 : true))
+        .filter((g) => {
+          const q = mistakeSearch.trim().toLowerCase();
+          if (!q) return true;
+          return `${g.title} ${g.subjectName}`.toLowerCase().includes(q);
+        })
+        .sort((a, b) => b.pendingCount - a.pendingCount || b.totalWrongHits - a.totalWrongHits || b.lastAt - a.lastAt);
+
+      const activeMistakeGroup = mistakeChapterId ? mistakeChapterGroups.get(mistakeChapterId) || null : null;
+      const activeGroupItems = activeMistakeGroup
+        ? [...activeMistakeGroup.items]
+            .filter((m) => (mistakeStatusFilter === 'pending' ? !m.revised : true))
+            .sort((a, b) => Number(Boolean(a.revised)) - Number(Boolean(b.revised)) || (b.wrongCount || 1) - (a.wrongCount || 1) || (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0))
+        : [];
+
       const pendingMistakesTop = [...(mistakes || [])]
         .filter((m) => !m.revised)
         .sort((a, b) => (b.wrongCount || 1) - (a.wrongCount || 1) || (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0))
@@ -1549,10 +2612,20 @@
         return '<span class="badge badge-neutral">Exam</span>';
       };
 
-      const filteredExams = allExams.filter((ex) => {
+      const filteredExams = dateScopedExams.filter((ex) => {
         if (historyFilter === 'all') return true;
         return (ex.examType || 'chapter_test') === historyFilter;
       });
+
+      const dateFilterLabel = historyDateMode === 'today'
+        ? `Aaj (${todayKeyVal})`
+        : historyDateMode === 'yesterday'
+          ? `Kal (${yesterdayKeyVal})`
+          : historyDateMode === '7d'
+            ? 'Last 7 Days'
+            : historyDateMode === 'custom'
+              ? `Date: ${historyCustomDate}`
+              : 'All Dates';
 
       panel.innerHTML = `
         <div class="stack" style="gap:14px;">
@@ -1566,14 +2639,14 @@
           ${testsSubView === 'assign' ? `
             <div class="card par-mod-card is-mod-assign" style="border-radius:18px;">
               <h2 class="section-heading" style="display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-assign">${ico('plus', 16)}</span> Assign Special Test to Ali</h2>
-              <p class="small-note" style="margin-top:0;">Weak ya selected chapters se custom test banakar seedhe Ali ke Home Dashboard par bhejein.</p>
+              <p class="small-note" style="margin-top:0;">Weak ya selected chapters se custom test banakar seedhe Ali ke Home Dashboard par bhejein. Aap chaho to apna MCQ JSON bhi upload kar sakte hain.</p>
               <form id="par-assign-test-form" class="form-grid" style="margin-bottom:14px;">
                 <div class="form-field">
                   <label class="form-label" for="pat-title">Test Title</label>
-                  <input id="pat-title" type="text" class="input" maxlength="100" placeholder="e.g. Maths & Science Revision" required>
+                  <input id="pat-title" type="text" class="input" maxlength="100" placeholder="e.g. Maths &amp; Science Revision" required>
                 </div>
                 <div class="form-field">
-                  <label class="form-label" for="pat-count">Questions</label>
+                  <label class="form-label" for="pat-count">Questions (from Bank)</label>
                   <select id="pat-count" class="select">
                     <option value="10">10 Questions (11m 40s)</option>
                     <option value="25" selected>25 Questions (29m 10s)</option>
@@ -1597,7 +2670,7 @@
                 </div>
                 <div class="form-field form-field-full">
                   <div class="row-wrap" style="justify-content:space-between;gap:8px;">
-                    <label class="form-label" style="margin:0;">Select Chapters (1–8, Categorized by Subject)</label>
+                    <label class="form-label" style="margin:0;">Select Chapters (1&ndash;8, Categorized by Subject) &bull; <span id="pat-sel-count" style="color:var(--sky-700);">0 selected</span></label>
                     <div class="row-wrap" style="gap:6px;">
                       <select id="pat-sub-filter" class="select" style="max-width:170px;">
                         ${buildSubjectOptions('all', true)}
@@ -1619,24 +2692,57 @@
                     `).join('')}
                   </div>
                 </div>
+                <div class="form-field form-field-full" style="background:rgba(14,165,233,0.06);border:1px dashed rgba(14,165,233,0.4);border-radius:14px;padding:12px;">
+                  <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                    <div>
+                      <strong style="font-size:0.88rem;color:var(--navy-900);">Optional: Upload / Paste Custom JSON Questions</strong>
+                      <div class="small-note" style="margin:2px 0 0;">Chapter JSON wala same format &mdash; JSON dalne par wahi questions directly test mein aayenge.</div>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="pat-copy-json-prompt">Copy Claude Prompt</button>
+                  </div>
+                  <div class="stack" style="gap:8px;">
+                    <input id="pat-json-file" type="file" accept=".json,application/json" class="input" style="padding:7px;">
+                    <textarea id="pat-json-paste" class="textarea" rows="3" placeholder='Optional: {"questions": [{"topic": "Concept", "difficulty": "Moderate", "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "explanation": "..."}]}'></textarea>
+                    <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                      <label class="row-wrap" style="gap:6px;font-size:0.82rem;font-weight:600;">
+                        <input type="checkbox" id="pat-save-bank">
+                        Also save JSON questions to 1st selected chapter&rsquo;s Q-Bank
+                      </label>
+                      <span id="pat-json-status" class="small-note" style="font-weight:700;"></span>
+                    </div>
+                  </div>
+                </div>
                 <div class="form-field form-field-full">
-                  <button type="submit" class="btn btn-primary" ${!navigator.onLine ? 'disabled' : ''}>Assign Special Test to Ali</button>
+                  <button type="submit" id="pat-submit-btn" class="btn btn-primary" ${!navigator.onLine ? 'disabled' : ''}>Assign Special Test to Ali</button>
                 </div>
               </form>
 
               ${assignedTestsList.length > 0 ? `
                 <h3 style="margin:0 0 8px;font-size:0.95rem;color:var(--navy-900);">Assigned Tests (${assignedTestsList.length})</h3>
                 <div class="par-item-grid">
-                  ${assignedTestsList.map((t) => `
+                  ${assignedTestsList.map((t) => {
+                    const chIds = Array.isArray(t.chapterIds) ? t.chapterIds : [];
+                    const chNames = Array.isArray(t.chapterNames) ? t.chapterNames : [];
+                    const chLabels = chIds.map((cid, idx) => chapterMap.get(cid)?.title || chNames[idx] || cid);
+                    const qCnt = t.customQuestionsCount || (Array.isArray(t.customQuestions) && t.customQuestions.length) || t.questionCount || 25;
+                    return `
                     <div class="par-item-card">
                       <div class="par-item-head">
                         <strong>${esc(t.title)}</strong>
                         <span class="badge ${t.status === 'completed' ? 'badge-success' : 'badge-warning'}">${t.status === 'completed' ? `${t.lastScore}/${t.lastTotal}` : 'Pending'}</span>
                       </div>
-                      <div class="small-note">${t.questionCount} Qs • ${esc(t.difficultyMode)}</div>
-                      <button type="button" class="btn btn-danger btn-sm" data-pat-del="${esc(t.testId)}" ${!navigator.onLine ? 'disabled' : ''}>Remove</button>
+                      <div class="small-note">${qCnt} Qs &bull; ${esc(t.difficultyMode || 'Mixed')}${t.hasCustomQuestions ? ' &bull; Custom JSON' : ''}${t.mistakesOnly ? ' &bull; Mistakes' : ''}</div>
+                      ${chLabels.length > 0 ? `
+                        <div class="row-wrap" style="gap:4px;margin-top:6px;">
+                          ${chLabels.map((lbl) => `<span class="badge badge-navy" style="font-size:0.72rem;padding:2px 7px;">${esc(lbl)}</span>`).join('')}
+                        </div>
+                      ` : ''}
+                      <div style="margin-top:8px;">
+                        <button type="button" class="btn btn-danger btn-sm" data-pat-del="${esc(t.testId)}" ${!navigator.onLine ? 'disabled' : ''}>Remove</button>
+                      </div>
                     </div>
-                  `).join('')}
+                    `;
+                  }).join('')}
                 </div>
               ` : ''}
             </div>
@@ -1668,49 +2774,143 @@
             </div>
           ` : testsSubView === 'mistakes' ? `
             <div class="card par-mod-card is-mod-alert" style="border-radius:18px;">
-              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-                <div>
-                  <h2 class="section-heading" style="margin:0;">Top Pending Mistakes (${pendingMistakeCount} Pending)</h2>
-                  <p class="small-note" style="margin:2px 0 0;">Sabse zyada baar galat hue questions — 1 tap me inka revision test Ali ko bhejein.</p>
+              ${activeMistakeGroup ? `
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                  <div class="row-wrap" style="align-items:center;gap:8px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="par-mis-back">&larr; All Chapters</button>
+                    <div>
+                      <h2 class="section-heading" style="margin:0;">${esc(activeMistakeGroup.title)}</h2>
+                      <p class="small-note" style="margin:2px 0 0;">${esc(activeMistakeGroup.subjectName)} &bull; Pending: <strong>${activeMistakeGroup.pendingCount}</strong> &bull; Revised: <strong>${activeMistakeGroup.revisedCount}</strong> &bull; Total Wrong Hits: <strong>${activeMistakeGroup.totalWrongHits}</strong></p>
+                    </div>
+                  </div>
+                  <div class="row-wrap" style="gap:6px;align-items:center;">
+                    <div class="par-subpills" style="padding:0;">
+                      <button type="button" class="par-subpill ${mistakeStatusFilter === 'pending' ? 'active' : ''}" data-mis-status="pending">Pending (${activeMistakeGroup.pendingCount})</button>
+                      <button type="button" class="par-subpill ${mistakeStatusFilter === 'all' ? 'active' : ''}" data-mis-status="all">All (${activeMistakeGroup.items.length})</button>
+                    </div>
+                    ${activeMistakeGroup.pendingCount > 0 ? `
+                      <button type="button" class="btn btn-primary btn-sm" id="par-mis-ch-assign" ${!navigator.onLine ? 'disabled' : ''}>&#9889; Assign Chapter Mistakes Test</button>
+                    ` : ''}
+                  </div>
                 </div>
-                ${pendingMistakesTop.length > 0 ? `
-                  <button type="button" class="btn btn-primary btn-sm" id="par-assign-mistakes-btn" ${!navigator.onLine ? 'disabled' : ''}>
-                    &#9889; 1-Tap Mistakes Cleanup Test
-                  </button>
-                ` : ''}
-              </div>
-              ${pendingMistakesTop.length > 0 ? `
-                <div class="par-item-grid">
-                  ${pendingMistakesTop.map((m) => {
-                    const ch = chapterMap.get(m.chapter);
-                    return `
+                ${activeGroupItems.length > 0 ? `
+                  <div class="par-item-grid">
+                    ${activeGroupItems.map((m) => `
                       <div class="par-item-card">
-                        <div class="row-wrap" style="justify-content:space-between;gap:6px;">
-                          <span class="badge badge-danger">Wrong ${m.wrongCount || 1}x</span>
-                          <span class="badge badge-navy">${esc(ch ? `${ch.subjectName}: ${ch.title}` : m.chapter)}</span>
+                        <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:6px;">
+                          <div class="row-wrap" style="gap:5px;">
+                            <span class="badge badge-danger">Wrong ${m.wrongCount || 1}x</span>
+                            <span class="badge ${m.revised ? 'badge-success' : 'badge-warning'}">${m.revised ? 'Revised ✓' : 'Pending'}</span>
+                          </div>
+                          <span class="badge badge-navy">${esc(m.difficulty || 'Moderate')}${m.topic ? ` &bull; ${esc(m.topic)}` : ''}</span>
                         </div>
-                        <div style="font-weight:700;color:var(--navy-900);">${esc(m.question)}</div>
-                        <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex]}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
+                        <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(m.question)}</div>
+                        ${Number.isInteger(m.lastSelectedIndex) && m.options?.[m.lastSelectedIndex] ? `
+                          <div class="small-note" style="color:#b91c1c;">Ali Selected: <strong>${LETTERS[m.lastSelectedIndex] || ''}. ${esc(m.options[m.lastSelectedIndex])}</strong></div>
+                        ` : ''}
+                        <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex] || ''}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
+                        ${m.explanation ? `<div class="small-note" style="margin-top:4px;opacity:0.88;"><em>${esc(m.explanation)}</em></div>` : ''}
                       </div>
-                    `;
-                  }).join('')}
+                    `).join('')}
+                  </div>
+                ` : '<div class="notice-banner is-info">Is chapter mein koi pending mistake nahi bachi!</div>'}
+              ` : `
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                  <div>
+                    <h2 class="section-heading" style="margin:0;">Chapter-Wise Mistakes (${pendingMistakeCount} Pending)</h2>
+                    <p class="small-note" style="margin:2px 0 0;">Kisi bhi chapter par tap karein taaki us chapter ke saare galat questions detail mein dikhein.</p>
+                  </div>
+                  ${pendingMistakesTop.length > 0 ? `
+                    <button type="button" class="btn btn-primary btn-sm" id="par-assign-mistakes-btn" ${!navigator.onLine ? 'disabled' : ''}>
+                      &#9889; 1-Tap Mistakes Cleanup Test
+                    </button>
+                  ` : ''}
                 </div>
-              ` : '<div class="notice-banner is-info">No pending mistakes right now!</div>'}
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+                  <div class="par-subpills" style="padding:0;">
+                    <button type="button" class="par-subpill ${mistakeStatusFilter === 'pending' ? 'active' : ''}" data-mis-status="pending">Pending Chapters</button>
+                    <button type="button" class="par-subpill ${mistakeStatusFilter === 'all' ? 'active' : ''}" data-mis-status="all">All Chapters (${mistakeChapterGroups.size})</button>
+                  </div>
+                  <input id="par-mis-search" type="search" class="input" style="max-width:260px;" value="${esc(mistakeSearch)}" placeholder="Search chapter or subject...">
+                </div>
+                ${sortedMistakeGroups.length > 0 ? `
+                  <div class="par-item-grid">
+                    ${sortedMistakeGroups.map((g) => `
+                      <div class="par-item-card" data-mis-ch="${esc(g.chapterId)}" style="cursor:pointer;border:1px solid ${g.pendingCount > 0 ? 'rgba(239,68,68,0.28)' : 'var(--border)'};">
+                        <div class="par-item-head">
+                          <div>
+                            <div class="small-note" style="font-weight:700;color:var(--sky-700);">${esc(g.subjectName)}</div>
+                            <strong style="color:var(--navy-900);">${esc(g.title)}</strong>
+                          </div>
+                          <span class="badge ${g.pendingCount > 0 ? 'badge-danger' : 'badge-success'}">${g.pendingCount} Pending</span>
+                        </div>
+                        <div class="par-item-metrics">
+                          <span class="par-metric-chip">Total Qs: ${g.items.length}</span>
+                          <span class="par-metric-chip is-right">Revised: ${g.revisedCount}</span>
+                          <span class="par-metric-chip">Wrong Hits: ${g.totalWrongHits}x</span>
+                        </div>
+                        <div style="margin-top:8px;">
+                          <button type="button" class="btn btn-secondary btn-sm" data-mis-ch="${esc(g.chapterId)}">View Wrong Questions (${g.items.length}) &rarr;</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : '<div class="notice-banner is-info">Is filter mein koi chapter mistakes nahi mili!</div>'}
+              `}
             </div>
           ` : `
             <div class="card par-mod-card is-mod-report" style="border-radius:18px;">
-              <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;">
+              <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:8px;align-items:center;">
                 <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('tests', 16)}</span> Exam History (${filteredExams.length})</h2>
-                <div class="par-subpills" style="padding:0;">
-                  <button type="button" class="par-subpill ${historyFilter === 'all' ? 'active' : ''}" data-par-hf="all">All (${allExams.length})</button>
-                  <button type="button" class="par-subpill ${historyFilter === 'mock_exam' ? 'active' : ''}" data-par-hf="mock_exam">Mocks (${mockExams.length})</button>
-                  <button type="button" class="par-subpill ${historyFilter === 'daily_chapter' ? 'active' : ''}" data-par-hf="daily_chapter">Daily 100Q (${dailyChapterExams.length})</button>
-                  <button type="button" class="par-subpill ${historyFilter === 'chapter_test' ? 'active' : ''}" data-par-hf="chapter_test">Chapter (${chapterTests.length})</button>
+                <div class="row-wrap" style="gap:6px;align-items:center;">
+                  <div class="par-subpills" style="padding:0;">
+                    <button type="button" class="par-subpill ${historyDateMode === 'all' ? 'active' : ''}" data-par-hd="all">All Dates</button>
+                    <button type="button" class="par-subpill ${historyDateMode === 'today' ? 'active' : ''}" data-par-hd="today">Aaj</button>
+                    <button type="button" class="par-subpill ${historyDateMode === 'yesterday' ? 'active' : ''}" data-par-hd="yesterday">Kal</button>
+                    <button type="button" class="par-subpill ${historyDateMode === '7d' ? 'active' : ''}" data-par-hd="7d">7 Days</button>
+                  </div>
+                  <input id="par-hist-date" type="date" class="input" style="max-width:165px;padding:6px 10px;" value="${esc(historyCustomDate)}" title="Pick specific date">
                 </div>
               </div>
+
+              <div class="card card-compact card-sky" style="margin-bottom:10px;">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                  <strong style="font-size:0.86rem;color:var(--navy-900);">Summary &mdash; ${esc(dateFilterLabel)}</strong>
+                  <span class="badge badge-navy">${dateScopedExams.length} Total Tests</span>
+                </div>
+                <div class="par-item-metrics">
+                  <span class="par-metric-chip">Daily 100Q: <strong>${scopedDaily.length}</strong></span>
+                  <span class="par-metric-chip">Chapter Tests: <strong>${scopedChapter.length}</strong></span>
+                  <span class="par-metric-chip">Full Mocks: <strong>${scopedMocks.length}</strong></span>
+                  <span class="par-metric-chip">Parent Tests: <strong>${scopedParent.length}</strong></span>
+                  <span class="par-metric-chip">PYQs: <strong>${scopedPyq.length}</strong></span>
+                </div>
+                ${scopedChapterBreakdown.length > 0 ? `
+                  <div style="margin-top:8px;">
+                    <div class="small-note" style="font-weight:700;margin-bottom:4px;">Chapters Tested (${scopedChapterBreakdown.length}):</div>
+                    <div class="row-wrap" style="gap:5px;">
+                      ${scopedChapterBreakdown.slice(0, 12).map((c) => `
+                        <span class="badge badge-neutral" style="background:var(--white);border:1px solid var(--border);font-size:0.74rem;">
+                          ${esc(c.title)} &bull; ${c.count}x${c.dailyCount > 0 ? ` (${c.dailyCount} Daily)` : ''} &bull; Best ${c.bestPct}%
+                        </span>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : '<div class="small-note" style="margin-top:6px;">Is date range mein koi test submit nahi hua hai.</div>'}
+              </div>
+
+              <div class="par-subpills" style="padding:0;margin-bottom:10px;">
+                <button type="button" class="par-subpill ${historyFilter === 'all' ? 'active' : ''}" data-par-hf="all">All (${dateScopedExams.length})</button>
+                <button type="button" class="par-subpill ${historyFilter === 'mock_exam' ? 'active' : ''}" data-par-hf="mock_exam">Mocks (${scopedMocks.length})</button>
+                <button type="button" class="par-subpill ${historyFilter === 'daily_chapter' ? 'active' : ''}" data-par-hf="daily_chapter">Daily 100Q (${scopedDaily.length})</button>
+                <button type="button" class="par-subpill ${historyFilter === 'chapter_test' ? 'active' : ''}" data-par-hf="chapter_test">Chapter (${scopedChapter.length})</button>
+                <button type="button" class="par-subpill ${historyFilter === 'parent_assigned_test' ? 'active' : ''}" data-par-hf="parent_assigned_test">Parent (${scopedParent.length})</button>
+                <button type="button" class="par-subpill ${historyFilter === 'pyq_paper' ? 'active' : ''}" data-par-hf="pyq_paper">PYQs (${scopedPyq.length})</button>
+              </div>
+
               ${filteredExams.length > 0 ? `
                 <div class="par-item-grid">
-                  ${filteredExams.slice(0, 30).map((ex) => `
+                  ${filteredExams.slice(0, 40).map((ex) => `
                     <div class="par-item-card">
                       <div class="par-item-head">
                         <div style="min-width:0;">
@@ -1729,7 +2929,7 @@
                     </div>
                   `).join('')}
                 </div>
-              ` : '<p class="small-note" style="margin:0;">Is category mein koi completed test nahi hai.</p>'}
+              ` : '<p class="small-note" style="margin:0;">Is date/category mein koi completed test nahi hai.</p>'}
             </div>
           `}
         </div>
@@ -1744,6 +2944,13 @@
       });
 
       const patChecks = [...panel.querySelectorAll('[data-pat-ch]')];
+      const updatePatSelectedCount = () => {
+        const cntEl = panel.querySelector('#pat-sel-count');
+        const cnt = patChecks.filter((c) => c.checked).length;
+        if (cntEl) cntEl.textContent = `${cnt} selected`;
+      };
+      patChecks.forEach((c) => c.addEventListener('change', updatePatSelectedCount));
+
       panel.querySelector('#pat-sub-filter')?.addEventListener('change', (ev) => {
         const subVal = ev.target.value || 'all';
         panel.querySelectorAll('[data-pat-group]').forEach((grp) => {
@@ -1754,6 +2961,126 @@
         const weakSet = new Set(weakChapters.slice(0, 6).map((c) => c.id));
         if (weakSet.size === 0) return global.ARApp.showToast('No weak chapters (<75%) right now.', 'info');
         patChecks.forEach((c) => { c.checked = weakSet.has(c.value); });
+        updatePatSelectedCount();
+      });
+
+      const updatePatJsonStatus = (rawStr) => {
+        const stEl = panel.querySelector('#pat-json-status');
+        if (!stEl) return;
+        const clean = String(rawStr || '').replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+        if (!clean) { stEl.textContent = ''; return; }
+        try {
+          const parsed = JSON.parse(clean);
+          const list = Array.isArray(parsed) ? parsed : (parsed?.questions || parsed?.mcqs || parsed?.data);
+          if (Array.isArray(list) && list.length > 0) {
+            stEl.style.color = 'var(--success-text)';
+            stEl.textContent = `Valid JSON: ${list.length} Qs ready`;
+          } else {
+            stEl.style.color = '#b45309';
+            stEl.textContent = 'JSON mein "questions" array chahiye';
+          }
+        } catch (_e) {
+          stEl.style.color = '#b91c1c';
+          stEl.textContent = 'Invalid JSON syntax';
+        }
+      };
+
+      panel.querySelector('#pat-json-file')?.addEventListener('change', async (ev) => {
+        const f = ev.target?.files?.[0];
+        if (!f) { updatePatJsonStatus(panel.querySelector('#pat-json-paste')?.value || ''); return; }
+        if (f.size > 3.1 * 1024 * 1024) {
+          global.ARApp.showToast('JSON file 3 MB se chhoti rakhein.', 'warning');
+          ev.target.value = '';
+          return;
+        }
+        try {
+          const txt = await f.text();
+          updatePatJsonStatus(txt);
+        } catch (_e) {}
+      });
+      panel.querySelector('#pat-json-paste')?.addEventListener('input', (ev) => {
+        updatePatJsonStatus(ev.target.value);
+      });
+      panel.querySelector('#pat-copy-json-prompt')?.addEventListener('click', async () => {
+        const selIds = patChecks.filter((c) => c.checked).map((c) => c.value);
+        const selNames = selIds.map((cid) => chapterMap.get(cid)?.title || cid).join(', ') || 'Selected JMI Chapters';
+        const qCnt = Number(panel.querySelector('#pat-count')?.value || 25);
+        const promptText = [
+          `Generate EXACTLY ${qCnt} unique, exam-ready MCQs for Class 8 NCERT / JMI Class 9 Entrance Test:`,
+          `Chapters: ${selNames}`,
+          `Return ONLY valid JSON matching this schema (no markdown explanation):`,
+          `{`,
+          `  "questions": [`,
+          `    {`,
+          `      "topic": "Specific concept name",`,
+          `      "difficulty": "Easy" | "Moderate" | "Hard",`,
+          `      "question": "Clear Class 8 level question text",`,
+          `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
+          `      "correctIndex": 0,`,
+          `      "explanation": "Clear 1-2 line solution/explanation"`,
+          `    }`,
+          `  ]`,
+          `}`
+        ].join('\n');
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(promptText);
+            global.ARApp.showToast(`Claude ${qCnt}-Q Test Prompt copied!`, 'success');
+            return;
+          }
+        } catch (_e) {}
+        const box = panel.querySelector('#pat-json-paste');
+        if (box) { box.value = promptText; box.focus(); box.select?.(); }
+        global.ARApp.showToast('Clipboard blocked — prompt neeche box mein daal diya gaya hai.', 'info');
+      });
+
+      // Mistakes tab listeners (chapter drilldown + status/search + 1-tap cleanup)
+      panel.querySelector('#par-mis-back')?.addEventListener('click', () => {
+        mistakeChapterId = '';
+        global._parentMistakeChapterId = '';
+        renderHistoryTab(panel);
+      });
+      panel.querySelectorAll('[data-mis-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          mistakeStatusFilter = btn.getAttribute('data-mis-status') || 'pending';
+          global._parentMistakeStatusFilter = mistakeStatusFilter;
+          renderHistoryTab(panel);
+        });
+      });
+      panel.querySelector('#par-mis-search')?.addEventListener('input', (ev) => {
+        mistakeSearch = ev.target.value || '';
+        global._parentMistakeSearch = mistakeSearch;
+        renderHistoryTab(panel);
+        const inp = panel.querySelector('#par-mis-search');
+        if (inp) { inp.focus(); const len = inp.value.length; inp.setSelectionRange?.(len, len); }
+      });
+      panel.querySelectorAll('[data-mis-ch]').forEach((el) => {
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          mistakeChapterId = el.getAttribute('data-mis-ch') || '';
+          global._parentMistakeChapterId = mistakeChapterId;
+          renderHistoryTab(panel);
+        });
+      });
+      panel.querySelector('#par-mis-ch-assign')?.addEventListener('click', async () => {
+        if (!activeMistakeGroup) return;
+        const btn = panel.querySelector('#par-mis-ch-assign');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await global.ARApi.parentAction('assign_custom_test', {
+            title: `${activeMistakeGroup.title} — Mistakes Test (${activeMistakeGroup.pendingCount})`,
+            questionCount: activeMistakeGroup.pendingCount <= 10 ? 10 : (activeMistakeGroup.pendingCount <= 25 ? 25 : 50),
+            difficultyMode: 'Mixed',
+            mistakesOnly: true,
+            chapterIds: [activeMistakeGroup.chapterId]
+          });
+          if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+          global.ARApp.showToast(`${activeMistakeGroup.title} Mistakes Test assigned to Ali ✓`, 'success');
+          renderHistoryTab(panel);
+        } catch (err) {
+          global.ARApp.showToast(err.message || 'Could not assign chapter mistakes test.', 'danger');
+          if (btn) btn.disabled = !navigator.onLine;
+        }
       });
 
       panel.querySelector('#par-assign-mistakes-btn')?.addEventListener('click', async () => {
@@ -1782,18 +3109,38 @@
         e.preventDefault();
         const chapterIds = patChecks.filter((c) => c.checked).map((c) => c.value).slice(0, 8);
         if (chapterIds.length === 0) return global.ARApp.showToast('Select at least 1 chapter.', 'warning');
+        const file = panel.querySelector('#pat-json-file')?.files?.[0] || null;
+        const pasted = panel.querySelector('#pat-json-paste')?.value.trim() || '';
+        if (file && file.size > 3.1 * 1024 * 1024) {
+          return global.ARApp.showToast('JSON file 3 MB se chhoti rakhein.', 'warning');
+        }
+        let rawJson = '';
+        if (file) {
+          rawJson = (await file.text()).trim();
+        } else if (pasted) {
+          rawJson = pasted;
+        }
+        const submitBtn = panel.querySelector('#pat-submit-btn');
+        if (submitBtn) submitBtn.disabled = true;
         try {
-          const res = await global.ARApi.parentAction('assign_custom_test', {
+          const payload = {
             title: panel.querySelector('#pat-title')?.value.trim(),
             questionCount: Number(panel.querySelector('#pat-count')?.value || 25),
             difficultyMode: panel.querySelector('#pat-diff')?.value || 'Mixed',
             mistakesOnly: Boolean(panel.querySelector('#pat-mistakes-only')?.checked),
             chapterIds
-          });
+          };
+          if (rawJson) {
+            payload.rawJson = rawJson;
+            payload.saveToChapterBank = Boolean(panel.querySelector('#pat-save-bank')?.checked);
+          }
+          const res = await global.ARApi.parentAction('assign_custom_test', payload);
           if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
-          global.ARApp.showToast('Special Test assigned to Ali!', 'success');
+          const extraMsg = res?.savedToBankCount > 0 ? ` (+${res.savedToBankCount} saved to Q-Bank)` : '';
+          global.ARApp.showToast(`Special Test assigned to Ali!${extraMsg}`, 'success');
           renderHistoryTab(panel);
         } catch (err) {
+          if (submitBtn) submitBtn.disabled = !navigator.onLine;
           global.ARApp.showToast(err.message || 'Could not assign test.', 'danger');
         }
       });
@@ -1831,9 +3178,27 @@
         });
       });
 
+      panel.querySelectorAll('[data-par-hd]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          historyDateMode = btn.getAttribute('data-par-hd') || 'all';
+          global._parentHistoryDateMode = historyDateMode;
+          renderHistoryTab(panel);
+        });
+      });
+      panel.querySelector('#par-hist-date')?.addEventListener('change', (ev) => {
+        const val = ev.target.value;
+        if (!val) return;
+        historyCustomDate = val;
+        historyDateMode = 'custom';
+        global._parentHistoryCustomDate = historyCustomDate;
+        global._parentHistoryDateMode = historyDateMode;
+        renderHistoryTab(panel);
+      });
+
       panel.querySelectorAll('[data-par-hf]').forEach((btn) => {
         btn.addEventListener('click', () => {
           historyFilter = btn.getAttribute('data-par-hf') || 'all';
+          global._parentHistoryFilter = historyFilter;
           renderHistoryTab(panel);
         });
       });
@@ -2135,14 +3500,16 @@
                 </div>
                 <div class="row-wrap" style="gap:6px;width:100%;">
                   <select id="par-mtx-sub" class="select" style="flex:1;min-width:150px;">
-                    ${subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.shortName || s.name)} (${(s.chapters || []).length})</option>`).join('')}
+                    ${subjects.map((s) => `<option value="${esc(s.id)}" ${s.id === (global._parentMtxSub || subjects[0]?.id) ? 'selected' : ''}>${esc(s.shortName || s.name)} (${(s.chapters || []).length})</option>`).join('')}
                   </select>
                   <select id="par-mtx-status" class="select" style="flex:1;min-width:140px;">
-                    <option value="all">All Status</option>
-                    <option value="untouched">Untouched (0/5)</option>
-                    <option value="progress">In Progress</option>
-                    <option value="done">Complete (5/5)</option>
-                    <option value="locked">Mastery Locked</option>
+                    ${[
+                      ['all', 'All Status'],
+                      ['untouched', 'Untouched (0/5)'],
+                      ['progress', 'In Progress'],
+                      ['done', 'Complete (5/5)'],
+                      ['locked', 'Mastery Locked']
+                    ].map(([val, label]) => `<option value="${val}" ${(global._parentMtxStatus || 'all') === val ? 'selected' : ''}>${label}</option>`).join('')}
                   </select>
                 </div>
               </div>
@@ -2385,7 +3752,7 @@
           await global.ARApi.parentAction('update_chapter_meta', { chapterId, parentNote });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('Parent guidance note saved!', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not save chapter note.', 'danger');
         }
@@ -2455,7 +3822,7 @@
           const res = await global.ARApi.parentAction('autofill_chapter_videos', { chapterId, save: true });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`Added ${(res.videos || []).length} best 1-Shot video(s)!`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not auto-find YouTube videos.', 'danger');
           btn.disabled = !navigator.onLine;
@@ -2494,7 +3861,7 @@
           }
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`Auto-filled videos for ${updatedChapters} chapter(s)!`, updatedChapters > 0 ? 'success' : 'warning');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Auto-fill paused.', 'danger');
           if (startBtn) startBtn.disabled = !navigator.onLine;
@@ -2513,7 +3880,7 @@
           await global.ARApi.parentAction('set_chapter_videos', { chapterId, videos });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`Saved ${videos.length} video(s)!`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not save chapter videos.', 'danger');
         }
@@ -2526,7 +3893,7 @@
           await global.ARApi.parentAction('set_chapter_videos', { chapterId, videos: [] });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('Videos cleared.', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not clear videos.', 'danger');
         }
@@ -2569,7 +3936,7 @@
           });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'PDF upload failed.', 'danger');
           uploadBtn.disabled = false;
@@ -2658,7 +4025,7 @@
             }
             await global.ARStorage.hydrateFromServer();
             global.ARApp.showToast(`Uploaded ${uploaded} chapter PDF(s)!`, 'success');
-            renderParentDashboard(container);
+            rerenderParentPreservingScroll(container);
           } catch (err) {
             global.ARApp.showToast(err.message || `Uploaded ${uploaded} PDFs before error.`, 'danger');
             startBtn.disabled = !navigator.onLine;
@@ -2684,7 +4051,7 @@
           await global.ARStorage.deleteChapterPdf(chapterId);
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('NCERT PDF removed.', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not remove PDF.', 'danger');
         }
@@ -2767,7 +4134,7 @@
           await global.ARApi.parentAction('set_subject_cover', { subjectId, coverImage });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('A4 Syllabus cover updated!', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not upload cover.', 'danger');
           btn.disabled = false;
@@ -2781,7 +4148,7 @@
           await global.ARApi.parentAction('reset_subject_cover', { subjectId });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('Reverted to default book cover.', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not reset cover.', 'danger');
         }
@@ -2793,7 +4160,7 @@
           await global.ARApi.parentAction('update_chapter_meta', { chapterId, examImportance });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast('Chapter importance updated!', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not update importance.', 'danger');
         }
@@ -2806,6 +4173,8 @@
         if (!mtxBody || !mtxSub) return;
         const subId = mtxSub.value;
         const stFilter = mtxStatus?.value || 'all';
+        global._parentMtxSub = subId;
+        global._parentMtxStatus = stFilter;
         const subObj = subjectMap.get(subId);
         const list = (subObj?.chapters || []).filter((ch) => {
           const stat = summary.chapterStats[ch.id] || {};
@@ -2833,11 +4202,11 @@
             ${list.map((ch) => {
               const st = summary.chapterStats[ch.id] || {};
               const chState = chapterStates[ch.id] || {};
-              const hasVid = Boolean(chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean));
+              const hasVid = Boolean(chState.videoDone || chState.videoDoneByParent || (chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean)));
               const isLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
               const wordsCount = vocabCountByChapter.get(ch.id) || 0;
               const vocabReqMin = Math.round((wordsCount * vocabSecPerWord) / 60);
-              const ncertDone = Boolean(chState.ncertDone);
+              const ncertDone = Boolean(chState.ncertDone || chState.ncertDoneByParent);
               const chipBtn = (label, field, ok) => `
                 <button type="button" class="par-metric-chip ${ok ? 'is-right' : ''}" data-mtx-toggle="${esc(ch.id)}" data-mtx-field="${field}" data-mtx-next="${ok ? '0' : '1'}" style="cursor:pointer;border:1px solid var(--border);font:inherit;" title="Tap to ${ok ? 'Unmark' : 'Mark Complete'}" ${!navigator.onLine ? 'disabled' : ''}>
                   ${label} ${ok ? '✓' : '—'}
@@ -2850,7 +4219,7 @@
                     ${isLocked ? '<span class="badge badge-warning">Locked</span>' : `<span class="badge ${st.isCompleted ? 'badge-success' : 'badge-navy'}">${st.sectionsCompletedCount || 0}/5</span>`}
                   </div>
                   <div class="par-item-metrics">
-                    <span class="par-metric-chip ${hasVid ? 'is-right' : ''}">Vid ${hasVid ? '✓' : '—'}</span>
+                    ${chipBtn('Vid', 'videoDone', hasVid)}
                     ${chipBtn('Notes', 'aiNotesDone', st.aiNotesDone)}
                     ${chipBtn('Vocab', 'vocabDone', st.vocabDone)}
                     ${chipBtn('Book', 'ncertDone', ncertDone)}
@@ -2862,7 +4231,7 @@
                     ⏱ Notes: <strong>${fmtSpent(chState.notesTimeSec)}</strong>/${notesReqMin}m •
                     Vocab: <strong>${fmtSpent(chState.vocabTimeSec)}</strong>/${vocabReqMin}m (${wordsCount}w) •
                     Book: <strong>${fmtSpent(chState.ncertTimeSec)}</strong>/${ncertReqMin}m
-                    • Tap chip to Mark/Unmark
+                    • Tap any chip to Mark/Unmark
                   </div>
                 </div>
               `;
@@ -2877,10 +4246,11 @@
             const value = btn.getAttribute('data-mtx-next') === '1';
             btn.disabled = true;
             try {
-              await global.ARApi.parentAction('parent_set_chapter_section', { chapterId, field, value });
+              const res = await global.ARApi.parentAction('parent_set_chapter_section', { chapterId, field, value });
+              if (res?.chapterState) chapterStates[chapterId] = res.chapterState;
               await global.ARStorage.hydrateFromServer();
               global.ARApp.showToast(`${field.replace('Done', '')} ${value ? 'marked complete ✓' : 'unmarked'}.`, 'success');
-              renderParentDashboard(container);
+              rerenderParentPreservingScroll(container);
             } catch (err) {
               btn.disabled = false;
               global.ARApp.showToast(err.message || 'Could not update section.', 'danger');
@@ -3155,7 +4525,7 @@
             await global.ARApi.parentAction('unlock_parent_doc_ai', { chapterId: chId });
             await global.ARStorage.hydrateFromServer();
             global.ARApp.showToast('AI Question Generator unlocked early for this chapter!', 'success');
-            renderParentDashboard(container);
+            rerenderParentPreservingScroll(container);
           } catch (err) {
             global.ARApp.showToast(err.message || 'Could not unlock AI.', 'danger');
           }
@@ -3166,7 +4536,7 @@
             const res = await global.ARApi.parentAction('clear_parent_doc_questions', { chapterId: chId });
             await global.ARStorage.hydrateFromServer();
             global.ARApp.showToast(`Cleared ${res.deletedCount || 0} Parent Doc question(s). AI Generate is now open!`, 'success');
-            renderParentDashboard(container);
+            rerenderParentPreservingScroll(container);
           } catch (err) {
             global.ARApp.showToast(err.message || 'Could not clear Doc questions.', 'danger');
           }
@@ -3177,7 +4547,7 @@
             await global.ARApi.parentAction('clear_chapter_ai_notes', { chapterId: chId });
             await global.ARStorage.hydrateFromServer();
             global.ARApp.showToast('Chapter AI Notes cleared.', 'success');
-            renderParentDashboard(container);
+            rerenderParentPreservingScroll(container);
           } catch (err) {
             global.ARApp.showToast(err.message || 'Could not clear AI Notes.', 'danger');
           }
@@ -3188,7 +4558,7 @@
             const res = await global.ARApi.parentAction('clear_chapter_vocab', { chapterId: chId });
             await global.ARStorage.hydrateFromServer();
             global.ARApp.showToast(`Cleared ${res.deletedCount || 0} vocabulary word(s).`, 'success');
-            renderParentDashboard(container);
+            rerenderParentPreservingScroll(container);
           } catch (err) {
             global.ARApp.showToast(err.message || 'Could not clear vocabulary.', 'danger');
           }
@@ -3311,7 +4681,7 @@
             `AI Notes imported!${res.savedGlossaryCount ? ` (+${res.savedGlossaryCount} glossary words)` : ''}`,
             'success'
           );
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Invalid AI Notes JSON.', 'danger');
           if (btn) { btn.disabled = !navigator.onLine; btn.textContent = 'Import AI Notes JSON (0% AI Load)'; }
@@ -3339,7 +4709,7 @@
             `Saved ${res.savedCount || 0} words! (Chapter Total: ${res.totalChapterVocab || res.savedCount})`,
             'success'
           );
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Invalid Vocabulary JSON.', 'danger');
           if (btn) { btn.disabled = !navigator.onLine; btn.textContent = 'Import Vocabulary JSON (0% AI Load)'; }
@@ -3434,7 +4804,7 @@
                 ? `${m.count} JSON Questions Instantly Saved! (Easy: ${m.easy} • Mod: ${m.moderate} • Hard: ${m.hard})`
                 : `${jRes?.savedCount || 0} JSON Questions Saved!`;
               global.ARApp.showToast(msg, 'success');
-              renderParentDashboard(container);
+              rerenderParentPreservingScroll(container);
               return;
             }
             const formattedText = list.map((q, idx) => {
@@ -3495,7 +4865,7 @@
             ? `${latestMeta.count} Questions Saved! (Easy: ${latestMeta.easy} • Mod: ${latestMeta.moderate} • Hard: ${latestMeta.hard})`
             : `${totalSaved} Questions Saved & Divided!`;
           global.ARApp.showToast(summaryMsg, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           if (progText) progText.textContent = `Error: ${err.message || 'Import failed.'}`;
           global.ARApp.showToast(err.message || 'Doc import failed.', 'danger');
@@ -3768,7 +5138,7 @@
           await global.ARStorage.deletePyqPdf(yr);
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`JMI ${yr} PDF uploaded!`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'PDF upload failed.', 'danger');
           upBtn.disabled = !navigator.onLine;
@@ -3784,7 +5154,7 @@
           await global.ARStorage.deletePyqPdf(yr);
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`Removed JMI ${yr} PDF.`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not remove PDF.', 'danger');
         }
@@ -3840,7 +5210,7 @@
           const res = await global.ARApi.parentAction('import_pyq_json', { year: yr, rawJson, replaceExisting });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`JMI ${yr}: ${res.savedCount} classified Qs imported!`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'PYQ JSON import failed.', 'danger');
           if (upBtn) { upBtn.disabled = !navigator.onLine; upBtn.textContent = 'Import PYQ JSON'; }
@@ -3855,7 +5225,7 @@
           await global.ARApi.parentAction('delete_pyq_paper', { year: yr });
           await global.ARStorage.hydrateFromServer();
           global.ARApp.showToast(`Cleared JMI ${yr} JSON questions.`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not clear JSON questions.', 'danger');
         }
@@ -4164,12 +5534,9 @@
                   <input id="pt-mockmin" type="number" min="10" max="240" class="input" value="${effectiveSettings.examDurationMinutes}" required>
                 </div>
                 <div class="form-field">
-                  <label class="form-label" for="pt-neg-val">Mock Negative Marking</label>
-                  <div class="row-wrap" style="gap:8px;align-items:center;">
-                    <label class="row-wrap" style="gap:6px;font-size:0.86rem;font-weight:600;">
-                      <input type="checkbox" id="pt-neg-on" ${effectiveSettings.negativeMarking ? 'checked' : ''}> Enable
-                    </label>
-                    <input id="pt-neg-val" type="number" step="0.05" min="0" max="2" class="input" style="max-width:95px;" value="${Number(effectiveSettings.negativeMarkValue || 0.25)}">
+                  <label class="form-label">JMI Negative Marking Rule</label>
+                  <div class="notice-banner is-info" style="padding:8px 12px;margin:0;font-size:0.82rem;">
+                    No Minus Marking (JMI Class 9 me negative marking nahi hoti — 0 cut)
                   </div>
                 </div>
                 <div class="form-field">
@@ -4337,8 +5704,8 @@
             targetChapterIds,
             examTotalQuestions: Number(panel.querySelector('#pt-mockq').value),
             examDurationMinutes: Number(panel.querySelector('#pt-mockmin').value),
-            negativeMarking: Boolean(panel.querySelector('#pt-neg-on')?.checked),
-            negativeMarkValue: Number(panel.querySelector('#pt-neg-val')?.value || 0.25),
+            negativeMarking: false,
+            negativeMarkValue: 0,
             targetExamDate: panel.querySelector('#pt-examdate')?.value || '2027-05-15',
             priorityChapterId: panel.querySelector('#pt-priority-ch')?.value || '',
             strictStudyOrder: Boolean(panel.querySelector('#pt-strict-order')?.checked),
@@ -4363,7 +5730,7 @@
           if (res.studyPlan) serverMeta.studyPlan = res.studyPlan;
           if (res.tomorrowPlan) serverMeta.tomorrowPlan = res.tomorrowPlan;
           global.ARApp.showToast(planDateTarget === 'tomorrow' ? "Tomorrow's plan & rules saved!" : "Today's targets & rules saved!", 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not update targets.', 'danger');
         }
@@ -4375,7 +5742,7 @@
         try {
           await global.ARApi.parentAction('reset_student_password', { newPassword, revokeSessions: true });
           global.ARApp.showToast('Student password reset securely!', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Password reset failed.', 'danger');
         }
@@ -4385,7 +5752,7 @@
         btn.addEventListener('click', async () => {
           await global.ARApi.parentAction('revoke_session', { sessionId: btn.getAttribute('data-revoke-sess') });
           global.ARApp.showToast('Session revoked.', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         });
       });
 
@@ -4421,7 +5788,7 @@
             await global.ARStorage.hydrateFromServer();
           }
           global.ARApp.showToast('Backup restored successfully!', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Invalid backup JSON file.', 'danger');
         }
@@ -4521,7 +5888,7 @@
         try {
           const res = await global.ARApi.parentAction('add_gemini_keys', { label, keysText });
           global.ARApp.showToast(`Added ${res.addedCount || 0} Gemini key(s)!`, 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not add keys.', 'danger');
         }
@@ -4533,7 +5900,7 @@
             try {
               await global.ARApi.parentAction('remove_gemini_key', { keyId: btn.getAttribute('data-rem-gkey') });
               global.ARApp.showToast('Key removed.', 'success');
-              renderParentDashboard(container);
+              rerenderParentPreservingScroll(container);
             } catch (err) {
               global.ARApp.showToast(err.message || 'Could not remove key.', 'danger');
             }
@@ -4546,7 +5913,7 @@
         try {
           await global.ARApi.parentAction('reset_gemini_cooldowns', {});
           global.ARApp.showToast('Cooldowns reset.', 'success');
-          renderParentDashboard(container);
+          rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not reset cooldowns.', 'danger');
         }
@@ -4561,7 +5928,7 @@
               : 'Koi permanent dead (403) key nahi mili (pehle Test Keys dabayein).',
             res.removedCount > 0 ? 'success' : 'info'
           );
-          if (res.removedCount > 0) renderParentDashboard(container);
+          if (res.removedCount > 0) rerenderParentPreservingScroll(container);
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not clean keys.', 'danger');
         }

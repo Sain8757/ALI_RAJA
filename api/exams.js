@@ -16,7 +16,42 @@ const {
   computeNextGeminiLock
 } = require('../lib/examEngine');
 const { generateChapterMcqs, hasAvailableGeminiKey } = require('../lib/gemini');
-const { getIstDateParts } = require('../lib/timetable');
+const { getIstDateParts, evaluateFullSyllabusUnlock } = require('../lib/timetable');
+
+async function verifyAllChaptersCompletedForMock(db, userId) {
+  const [chapters, stateDocs, submittedAttempts] = await Promise.all([
+    db.collection('chapters').find({}, { projection: { id: 1 } }).toArray(),
+    db.collection('studentProgress').find(
+      { userId, recordType: 'chapter_state' },
+      { projection: { chapterId: 1, recordKey: 1, value: 1 } }
+    ).toArray(),
+    db.collection('examAttempts').find(
+      { userId, status: 'submitted', examType: { $in: ['daily_chapter', 'chapter_test'] } },
+      { projection: { examType: 1, chapterId: 1, submittedAt: 1 } }
+    ).toArray()
+  ]);
+
+  const stateMap = {};
+  for (const doc of stateDocs) {
+    const chId = doc.chapterId || (String(doc.recordKey || '').startsWith('chapter:') ? String(doc.recordKey).slice(8) : '');
+    if (chId && doc.value) stateMap[chId] = doc.value;
+  }
+  const dailyDoneSet = new Set();
+  const chapterTestDoneSet = new Set();
+  for (const att of submittedAttempts) {
+    if (!att.chapterId) continue;
+    const st = stateMap[att.chapterId] || {};
+    const subMs = att.submittedAt ? new Date(att.submittedAt).getTime() : 0;
+    if (att.examType === 'daily_chapter') {
+      const rst = Number(st.dailyMcqResetAt || 0);
+      if (subMs > rst || st.dailyMcqDone !== false) dailyDoneSet.add(att.chapterId);
+    } else if (att.examType === 'chapter_test') {
+      const rst = Number(st.chapterTestResetAt || 0);
+      if (subMs > rst || st.chapterTestDone !== false) chapterTestDoneSet.add(att.chapterId);
+    }
+  }
+  return evaluateFullSyllabusUnlock(chapters, stateMap, dailyDoneSet, chapterTestDoneSet);
+}
 
 function todayKey(date = new Date()) {
   return getIstDateParts(new Date(date)).dateKey;
@@ -36,10 +71,10 @@ async function getStudentSettings(db, userId) {
     examTotalQuestions: 100,
     examDurationMinutes: 120,
     marksPerQuestion: 1,
-    negativeMarking: false,
-    negativeMarkValue: 0.25,
     excessiveTimeThresholdSec: 105,
-    ...(doc && doc.value ? doc.value : {})
+    ...(doc && doc.value ? doc.value : {}),
+    negativeMarking: false,
+    negativeMarkValue: 0
   };
 }
 
@@ -358,6 +393,17 @@ module.exports = withAuth(async function handler(req, res) {
         userId: user.userId,
         $or: [{ attemptId: retakeFromAttemptId }, { clientAttemptId: retakeFromAttemptId }]
       });
+      if ((sourceExam?.examType || examType) === 'mock_exam') {
+        const mockUnlock = await verifyAllChaptersCompletedForMock(db, user.userId);
+        if (mockUnlock.locked) {
+          return sendError(
+            res,
+            403,
+            `Full JMI Mock Test is locked until all ${mockUnlock.totalChapters} chapters are completed (${mockUnlock.completedChapters}/${mockUnlock.totalChapters} done).`,
+            'SYLLABUS_INCOMPLETE'
+          );
+        }
+      }
       let snap = Array.isArray(sourceExam?.questionsSnapshot) && sourceExam.questionsSnapshot.length > 0
         ? sourceExam.questionsSnapshot
         : (Array.isArray(sourceExam?.items) ? sourceExam.items.map((it) => it.questionSnapshot).filter(Boolean) : []);
@@ -749,44 +795,63 @@ module.exports = withAuth(async function handler(req, res) {
       if (chapterIds.length === 0) {
         return sendError(res, 400, 'No chapters specified for Parent Assigned Test.', 'BAD_REQUEST');
       }
-      const targetCount = Math.min(50, Math.max(5, Number(testSpec?.questionCount || body.questionCount || 25)));
-      const difficultyMode = String(testSpec?.difficultyMode || body.difficultyMode || 'Mixed');
-      const mistakesOnly = Boolean(testSpec?.mistakesOnly ?? body.mistakesOnly);
+      const customQuestions = Array.isArray(testSpec?.customQuestions) ? testSpec.customQuestions : [];
+      if (customQuestions.length > 0) {
+        selectedQuestions = customQuestions.slice(0, 200);
+        chapterIds = [...new Set([...chapterIds, ...selectedQuestions.map((q) => q.chapterId || q.chapter).filter(Boolean)])];
+        questionLimitSec = 70;
+        durationSec = selectedQuestions.length * 70;
+        lockAnswerOnSelect = true;
+        title = testSpec?.title || `Parent Assigned Test — ${selectedQuestions.length} Qs`;
+      } else {
+        const targetCount = Math.min(50, Math.max(5, Number(testSpec?.questionCount || body.questionCount || 25)));
+        const difficultyMode = String(testSpec?.difficultyMode || body.difficultyMode || 'Mixed');
+        const mistakesOnly = Boolean(testSpec?.mistakesOnly ?? body.mistakesOnly);
 
-      let pool = [];
-      if (mistakesOnly) {
-        const mDocs = await db.collection('studentProgress').find({
-          userId: user.userId,
-          recordType: 'mistake',
-          chapterId: { $in: chapterIds }
-        }).toArray();
-        const mistakeQIds = mDocs.map((d) => d.value?.questionId).filter(Boolean);
-        if (mistakeQIds.length > 0) {
-          pool = await db.collection('questions').find({ id: { $in: mistakeQIds } }).toArray();
+        let pool = [];
+        if (mistakesOnly) {
+          const mDocs = await db.collection('studentProgress').find({
+            userId: user.userId,
+            recordType: 'mistake',
+            chapterId: { $in: chapterIds }
+          }).toArray();
+          const mistakeQIds = mDocs.map((d) => d.value?.questionId).filter(Boolean);
+          if (mistakeQIds.length > 0) {
+            pool = await db.collection('questions').find({ id: { $in: mistakeQIds } }).toArray();
+          }
         }
+        if (pool.length < targetCount) {
+          const chQs = await db.collection('questions').find({ chapterId: { $in: chapterIds }, disabledByParent: { $ne: true } }).toArray();
+          const seen = new Set(pool.map((q) => q.id));
+          pool = [...pool, ...chQs.filter((q) => !seen.has(q.id))];
+        }
+        if (pool.length === 0) {
+          return sendError(res, 400, 'No questions available yet in selected chapters.', 'EMPTY_BANK');
+        }
+        const dist = difficultyMode === 'Mixed'
+          ? null
+          : {
+              Easy: difficultyMode === 'Easy' ? targetCount : 0,
+              Moderate: difficultyMode === 'Moderate' ? targetCount : 0,
+              Hard: difficultyMode === 'Hard' ? targetCount : 0
+            };
+        selectedQuestions = selectQuestionsWithDistribution(pool, Math.min(targetCount, pool.length), dist, recentIds);
+        if (selectedQuestions.length === 0) selectedQuestions = shuffleArray(pool).slice(0, targetCount);
+        questionLimitSec = 70;
+        durationSec = selectedQuestions.length * 70;
+        lockAnswerOnSelect = true;
+        title = testSpec?.title || `Parent Assigned Test — ${selectedQuestions.length} Qs`;
       }
-      if (pool.length < targetCount) {
-        const chQs = await db.collection('questions').find({ chapterId: { $in: chapterIds }, disabledByParent: { $ne: true } }).toArray();
-        const seen = new Set(pool.map((q) => q.id));
-        pool = [...pool, ...chQs.filter((q) => !seen.has(q.id))];
-      }
-      if (pool.length === 0) {
-        return sendError(res, 400, 'No questions available yet in selected chapters.', 'EMPTY_BANK');
-      }
-      const dist = difficultyMode === 'Mixed'
-        ? null
-        : {
-            Easy: difficultyMode === 'Easy' ? targetCount : 0,
-            Moderate: difficultyMode === 'Moderate' ? targetCount : 0,
-            Hard: difficultyMode === 'Hard' ? targetCount : 0
-          };
-      selectedQuestions = selectQuestionsWithDistribution(pool, Math.min(targetCount, pool.length), dist, recentIds);
-      if (selectedQuestions.length === 0) selectedQuestions = shuffleArray(pool).slice(0, targetCount);
-      questionLimitSec = 70;
-      durationSec = selectedQuestions.length * 70;
-      lockAnswerOnSelect = true;
-      title = testSpec?.title || `Parent Assigned Test — ${selectedQuestions.length} Qs`;
     } else if (examType === 'mock_exam') {
+      const mockUnlock = await verifyAllChaptersCompletedForMock(db, user.userId);
+      if (mockUnlock.locked) {
+        return sendError(
+          res,
+          403,
+          `Full JMI Mock Test is locked until all ${mockUnlock.totalChapters} chapters are completed (${mockUnlock.completedChapters}/${mockUnlock.totalChapters} done).`,
+          'SYLLABUS_INCOMPLETE'
+        );
+      }
       const targetCount = Math.min(100, Math.max(10, Number(settings.examTotalQuestions) || 100));
       const [subjects, allQuestions] = await Promise.all([
         db.collection('subjects').find({}).toArray(),
@@ -848,8 +913,8 @@ module.exports = withAuth(async function handler(req, res) {
       questionIds: selectedQuestions.map((q) => q.id),
       questionsSnapshot: selectedQuestions,
       marksPerQuestion: settings.marksPerQuestion || 1,
-      negativeMarking: Boolean(settings.negativeMarking),
-      negativeMarkValue: Number(settings.negativeMarkValue || 0),
+      negativeMarking: false,
+      negativeMarkValue: 0,
       durationSec,
       questionLimitSec,
       lockAnswerOnSelect,

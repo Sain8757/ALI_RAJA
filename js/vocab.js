@@ -211,13 +211,18 @@
     const field = action === 'toggle_save' ? 'savedByUsers' : (action === 'toggle_favourite' ? 'favouriteByUsers' : 'masteredByUsers');
     const arr = Array.isArray(target[field]) ? [...target[field]] : [];
     const idx = arr.indexOf(uid);
+    const active = idx < 0;
     if (idx >= 0) arr.splice(idx, 1);
     else arr.push(uid);
     target[field] = arr;
     await global.ARStorage.saveVocabularyList([target]);
 
-    if (navigator.onLine && global.ARApi?.getCsrfToken() && global.ARAuth?.isStudent()) {
-      global.ARApi.updateVocabularyFlag(wordId, action).catch(() => {});
+    if (!String(wordId || '').startsWith('dict_')) {
+      if (global.ARStorage.syncVocabularyFlag) {
+        await global.ARStorage.syncVocabularyFlag(wordId, action, active, field);
+      } else if (navigator.onLine && global.ARApi?.getCsrfToken() && global.ARAuth?.isStudent()) {
+        global.ARApi.updateVocabularyFlag(wordId, action).catch(() => {});
+      }
     }
     return target;
   }
@@ -766,7 +771,7 @@
           bodyEl.querySelector('#vq-fb').innerHTML = ok
             ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
             : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Meaning: ${esc(w.englishMeaning)} (${esc(w.hindiMeaning)})</span>`;
-          setTimeout(() => {
+          quizModal.scheduleNext(() => {
             idx++;
             renderStep(bodyEl);
           }, 900);
@@ -774,10 +779,36 @@
       });
     }
 
-    const dlgBody = global.ARApp.openCustomDialog('Daily Vocabulary Test', '<div></div>', [
+    const quizModal = mountVocabQuizDialog('Daily Vocabulary Test');
+    renderStep(quizModal.host);
+  }
+
+  function mountVocabQuizDialog(title) {
+    const dlgBody = global.ARApp.openCustomDialog(title, '<div class="vocab-quiz-host"></div>', [
       { label: 'Close', className: 'btn btn-secondary', close: true }
     ]);
-    renderStep(dlgBody);
+    const host = dlgBody?.querySelector('.vocab-quiz-host') || dlgBody;
+    let closed = false;
+    let pendingTimer = null;
+    const dlg = document.getElementById('app-dialog');
+    const onClose = () => {
+      closed = true;
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+    };
+    dlg?.addEventListener('close', onClose, { once: true });
+    return {
+      host,
+      scheduleNext(fn, delayMs) {
+        if (pendingTimer) clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(() => {
+          pendingTimer = null;
+          if (!closed && host && host.isConnected) fn();
+        }, delayMs);
+      }
+    };
   }
 
   function openSynonymAntonymGame(words, chapterId = null, onComplete = null) {
@@ -882,7 +913,7 @@
           bodyEl.querySelector('#sag-fb').innerHTML = ok
             ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
             : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Answer: ${esc(correctTerm)}</span>`;
-          setTimeout(() => {
+          quizModal.scheduleNext(() => {
             idx++;
             renderRound(bodyEl);
           }, 900);
@@ -890,10 +921,8 @@
       });
     }
 
-    const dlgBody = global.ARApp.openCustomDialog('Synonym & Antonym Match', '<div></div>', [
-      { label: 'Close', className: 'btn btn-secondary', close: true }
-    ]);
-    renderRound(dlgBody);
+    const quizModal = mountVocabQuizDialog('Synonym & Antonym Match');
+    renderRound(quizModal.host);
   }
 
   function openVocabBlankModal(words, chapterId = null, onComplete = null) {
@@ -998,7 +1027,7 @@
           bodyEl.querySelector('#vbk-fb').innerHTML = ok
             ? '<span style="color:var(--success-text);font-weight:700;">Correct!</span>'
             : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Correct word: ${esc(w.word)}</span>`;
-          setTimeout(() => {
+          quizModal.scheduleNext(() => {
             idx++;
             renderBlankStep(bodyEl);
           }, 900);
@@ -1006,10 +1035,8 @@
       });
     }
 
-    const dlgBody = global.ARApp.openCustomDialog('NCERT Fill-in-the-Blank Quiz', '<div></div>', [
-      { label: 'Close', className: 'btn btn-secondary', close: true }
-    ]);
-    renderBlankStep(dlgBody);
+    const quizModal = mountVocabQuizDialog('NCERT Fill-in-the-Blank Quiz');
+    renderBlankStep(quizModal.host);
   }
 
   function openVocabSpellingModal(words, chapterId = null, onComplete = null) {
@@ -1105,7 +1132,7 @@
         bodyEl.querySelector('#vsp-fb').innerHTML = ok
           ? `<span style="color:var(--success-text);font-weight:700;">✓ Correct! (${esc(targetWord)})</span>`
           : `<span style="color:var(--danger-text);font-weight:700;">Saved to Revision • Correct spelling: ${esc(targetWord)}</span>`;
-        setTimeout(() => {
+        quizModal.scheduleNext(() => {
           idx++;
           renderSpellStep(bodyEl);
         }, 1200);
@@ -1120,10 +1147,8 @@
       });
     }
 
-    const dlgBody = global.ARApp.openCustomDialog('Audio Spelling & Dictation', '<div></div>', [
-      { label: 'Close', className: 'btn btn-secondary', close: true }
-    ]);
-    renderSpellStep(dlgBody);
+    const quizModal = mountVocabQuizDialog('Audio Spelling & Dictation');
+    renderSpellStep(quizModal.host);
   }
 
   async function renderVocabularyHub(container) {

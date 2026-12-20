@@ -26,10 +26,24 @@
     await global.ARStorage.setKV(RECENT_KV_KEY, next);
   }
 
+  function buildDictionaryWordId(rawWord) {
+    const clean = String(rawWord || '').trim().toLowerCase();
+    const asciiSlug = clean.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+    const hasNonAscii = /[^\x00-\x7f]/.test(clean);
+    if (asciiSlug && !hasNonAscii) return `dict_${asciiSlug}`;
+    let hash = 2166136261;
+    for (let i = 0; i < clean.length; i++) {
+      hash ^= clean.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    const prefix = asciiSlug ? `${asciiSlug}_` : '';
+    return `dict_${prefix}u${hash.toString(36)}`;
+  }
+
   async function autoSaveEntryToOfflineWordBank(entry) {
     if (!entry || !entry.word || !global.ARStorage?.saveVocabularyList) return null;
     const uid = global.ARAuth?.getCurrentUser()?.userId || 'ali.raja';
-    const wordId = `dict_${String(entry.word).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+    const wordId = buildDictionaryWordId(entry.word);
     const hindiList = Array.isArray(entry.hindiMeanings) ? entry.hindiMeanings : [];
     const doc = {
       wordId,
@@ -1340,6 +1354,7 @@
     renderDictionary,
     syncFloatingContext,
     extractWordsFromText,
+    buildDictionaryWordId,
     refreshFloatingPageWords: () => {
       if (!floatingState.allowed || !floatingState.open) return;
       floatingState.pageWords = extractPageWords();

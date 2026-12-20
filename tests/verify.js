@@ -77,6 +77,7 @@ const {
   buildConfiguredBlocks,
   getCurrentScheduleBlock,
   getOrderedChaptersForTrack,
+  getNextIncompleteTab,
   pickTrackMissionChapter,
   getChapterSectionProgress,
   getChapterForGroupFromLists,
@@ -498,9 +499,18 @@ async function run() {
 
   const sstOrdered = getOrderedChaptersForTrack(subjectsData.subjects, flatChapters, 'social');
   assert.strictEqual(sstOrdered[0].subjectId, 'history', 'SST track must start with History');
+  assert.strictEqual(sstOrdered[1].subjectId, 'geography', 'SST track round-robin must interleave Geography at index 1');
+  assert.strictEqual(sstOrdered[2].subjectId, 'civics', 'SST track round-robin must interleave Civics at index 2');
+  assert.strictEqual(sstOrdered[3].subjectId, 'exploring-society', 'SST track round-robin must interleave Exploring Society at index 3');
+  const mathOrdered = getOrderedChaptersForTrack(subjectsData.subjects, flatChapters, 'math');
+  assert.strictEqual(mathOrdered[0].subjectId, 'math-old');
+  assert.strictEqual(mathOrdered[1].subjectId, 'math-new', 'Maths track round-robin must interleave Ganita Prakash at index 1');
+
   const fullDone = { aiNotesDone: true, dailyMcqDone: true, chapterTestDone: true, revisionDone: true, vocabDone: true };
   assert.strictEqual(getChapterSectionProgress(fullDone).isCompleted, true);
   assert.strictEqual(getChapterSectionProgress({ aiNotesDone: true, dailyMcqDone: true }).isCompleted, false);
+  assert.strictEqual(getNextIncompleteTab({}, { strictStudyOrder: true }).tab, 'video', 'Strict order must start with video when video+notes pending');
+  assert.strictEqual(getNextIncompleteTab({ videoDone: true }, { strictStudyOrder: true }).tab, 'notes');
 
   const historyDoneStates = {};
   for (const ch of sstOrdered.filter((c) => c.subjectId === 'history')) {
@@ -508,6 +518,10 @@ async function run() {
   }
   const nextSstAfterHistory = pickTrackMissionChapter(sstOrdered, historyDoneStates);
   assert.strictEqual(nextSstAfterHistory.subjectId, 'geography', 'SST must auto-rollover to Geography once History completes');
+  const priSst = pickTrackMissionChapter(sstOrdered, {}, nextSstAfterHistory.id, { priorityChapterId: sstOrdered[2].id });
+  assert.strictEqual(priSst.id, sstOrdered[2].id, 'Parent priorityChapterId must override today track slot when incomplete');
+  const planSst = pickTrackMissionChapter(sstOrdered, {}, nextSstAfterHistory.id, { targetChapterIds: [sstOrdered[3].id] });
+  assert.strictEqual(planSst.id, sstOrdered[3].id, 'Parent studyPlan targetChapterIds must override default slot when incomplete');
 
   const stage0Msg = buildReminderMessage(mathBlock, mathCh, 0);
   const stage1Msg = buildReminderMessage(mathBlock, mathCh, 1);
@@ -914,6 +928,188 @@ async function run() {
   assert.strictEqual(pyqParsed.validDocs[1].syllabusChapterId, 'math-old-01');
   assert.strictEqual(pyqParsed.bookletMeta.bookletCode, 'SET-B');
   assert.strictEqual(pyqParsed.chapterWeightage.length, 2);
+
+  // Verify wakeup 120m end matches 09:00-09:30 IST (no dead gap)
+  const istWakeGap = getIstDateParts(new Date('2026-12-16T03:45:00Z')); // 09:15 IST
+  const wakeGapBlk = getCurrentScheduleBlock(istWakeGap, { wakeupStart: '07:30', alertsEnabled: true });
+  assert.strictEqual(wakeGapBlk?.id, 'wakeup');
+  assert.strictEqual(wakeGapBlk?.end, '09:30');
+
+  // Verify ARGenerator dedicated Electricity templates & chapterId support
+  const genWin = { window: null, Math, Set, Array, String, Number, Object, JSON };
+  genWin.window = genWin;
+  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'js/generator.js'), 'utf8'), genWin);
+  const sciOld11Pool = genWin.ARGenerator.buildChapterRotationalPool(
+    'sci-old-11',
+    'science-old',
+    [{ id: 'q-chid-1', chapterId: 'sci-old-11', question: 'Curated chapterId only Q', options: ['A', 'B', 'C', 'D'], correctIndex: 0 }],
+    500
+  );
+  assert.strictEqual(sciOld11Pool.length, 500);
+  assert(sciOld11Pool.some((q) => q.id === 'q-chid-1'), 'Curated question using chapterId should be included');
+  assert(sciOld11Pool.slice(1).every((q) => !/oscillation|frequency/i.test(q.question)), 'sci-old-11 must not generate Sound questions');
+
+  const sciNew04Pool = genWin.ARGenerator.buildChapterRotationalPool('sci-new-04', 'science-new', [], 500);
+  assert.strictEqual(sciNew04Pool.length, 500);
+  assert(sciNew04Pool.every((q) => !/oscillation|frequency/i.test(q.question)), 'sci-new-04 must not generate Sound questions');
+
+  // Verify ARDictionary Hindi wordId generation does not collide across Devanagari words
+  const savedDictDocs = [];
+  const dictWin = {
+    window: null,
+    document: { addEventListener() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    Math, Set, Array, String, Number, Object, JSON, RegExp, Date,
+    ARAuth: { getCurrentUser: () => ({ userId: 'ali.raja' }) },
+    ARStorage: { saveVocabularyList: async (docs) => { savedDictDocs.push(...docs); } }
+  };
+  dictWin.window = dictWin;
+  vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'js/dictionary.js'), 'utf8'), dictWin);
+  assert.strictEqual(typeof dictWin.ARDictionary.buildDictionaryWordId, 'function');
+  const enId = dictWin.ARDictionary.buildDictionaryWordId('Photosynthesis');
+  const hiId1 = dictWin.ARDictionary.buildDictionaryWordId('विज्ञान');
+  const hiId2 = dictWin.ARDictionary.buildDictionaryWordId('प्रयास');
+  assert.strictEqual(enId, 'dict_photosynthesis');
+  assert.notStrictEqual(hiId1, 'dict_');
+  assert.notStrictEqual(hiId1, hiId2);
+
+  // Verify Full JMI Mock syllabus lock (must stay locked until 100% of chapters complete)
+  const { evaluateFullSyllabusUnlock } = require('../lib/timetable');
+  const sampleChapters = [{ id: 'ch-1' }, { id: 'ch-2' }];
+  const lockHalfDone = evaluateFullSyllabusUnlock(sampleChapters, {
+    'ch-1': { aiNotesDone: true, dailyMcqDone: true, chapterTestDone: true, revisionDone: true, vocabDone: true },
+    'ch-2': { aiNotesDone: true, dailyMcqDone: false, chapterTestDone: true, revisionDone: true, vocabDone: true }
+  });
+  assert.strictEqual(lockHalfDone.locked, true);
+  assert.strictEqual(lockHalfDone.unlocked, false);
+  assert.strictEqual(lockHalfDone.completedChapters, 1);
+  assert.strictEqual(lockHalfDone.remainingChapters, 1);
+  const lockAllDone = evaluateFullSyllabusUnlock(
+    sampleChapters,
+    {
+      'ch-1': { aiNotesDone: true, dailyMcqDone: true, chapterTestDone: true, revisionDone: true, vocabDone: true },
+      'ch-2': { aiNotesDone: true, revisionDone: true, vocabDone: true }
+    },
+    new Set(['ch-2']),
+    new Set(['ch-2'])
+  );
+  assert.strictEqual(lockAllDone.locked, false);
+  assert.strictEqual(lockAllDone.unlocked, true);
+  assert.strictEqual(lockAllDone.completedChapters, 2);
+  assert.strictEqual(lockAllDone.remainingChapters, 0);
+
+  const mockLockFrontendLocked = telemetryWindow.ARAnalytics.getFullMockUnlockStatus({
+    chaptersCompleted: 109,
+    totalChapters: 110,
+    subjectStats: [{ id: 'math-old', name: 'Math', completedChapters: 15, totalChapters: 16 }]
+  });
+  assert.strictEqual(mockLockFrontendLocked.locked, true);
+  assert.strictEqual(mockLockFrontendLocked.remainingChapters, 1);
+  assert.strictEqual(mockLockFrontendLocked.pendingSubjects.length, 1);
+
+  const mockLockFrontendOpen = telemetryWindow.ARAnalytics.getFullMockUnlockStatus({
+    chaptersCompleted: 110,
+    totalChapters: 110,
+    subjectStats: [{ id: 'math-old', name: 'Math', completedChapters: 16, totalChapters: 16 }]
+  });
+  assert.strictEqual(mockLockFrontendOpen.locked, false);
+  assert.strictEqual(mockLockFrontendOpen.unlocked, true);
+
+  // Verify Parent UI removed negative marking inputs & enforces no negative marking in JMI settings
+  const parentSrc = fs.readFileSync(path.join(process.cwd(), 'js/parent.js'), 'utf8');
+  assert(!parentSrc.includes('id="pt-neg-on"'), 'Parent UI must not expose negative marking toggle');
+  assert(!parentSrc.includes('id="pt-neg-val"'), 'Parent UI must not expose negative marking value input');
+  assert(parentSrc.includes('rerenderParentPreservingScroll'), 'Parent Portal must preserve scroll position across reloads');
+  assert(parentSrc.includes('buildParentAppTimeBreakdown'), 'Parent Portal must include area-by-area App Time Breakdown');
+  assert(parentSrc.includes('buildParentChapterInsights'), 'Parent Portal must include pending aging, repeat low-accuracy, and chapter mistake analytics');
+
+  const apiParentSrc = fs.readFileSync(path.join(process.cwd(), 'api/parent.js'), 'utf8');
+  assert(apiParentSrc.includes('negativeMarking: false'), 'api/parent.js must keep negativeMarking disabled for JMI');
+  assert(apiParentSrc.includes('studentAckParentAt') || fs.readFileSync(path.join(process.cwd(), 'api/data.js'), 'utf8').includes('studentAckParentAt'), 'syncPulse must track studentAckParentAt delivery');
+
+  // Verify Book Matrix Unmark overrides historical attempts in evaluateFullSyllabusUnlock & ARAnalytics
+  const lockUnmarkedByParent = evaluateFullSyllabusUnlock(
+    sampleChapters,
+    {
+      'ch-1': { aiNotesDone: true, dailyMcqDone: true, chapterTestDone: true, revisionDone: true, vocabDone: true },
+      'ch-2': { aiNotesDone: true, dailyMcqDone: false, chapterTestDone: false, revisionDone: true, vocabDone: true }
+    },
+    new Set(['ch-2']),
+    new Set(['ch-2'])
+  );
+  assert.strictEqual(lockUnmarkedByParent.locked, true, 'Explicit Parent unmark must lock Full Mock even if prior attempts existed');
+  assert.strictEqual(lockUnmarkedByParent.remainingChapters, 1);
+
+  const nowMs = Date.now();
+  const unmarkAnalyticCheck = telemetryWindow.ARAnalytics.buildChapterAndSubjectStats({
+    subjects: [{ id: 's1', name: 'Maths', shortName: 'Maths', chapters: [{ id: 'ch-u1', title: 'Ch 1' }] }],
+    chapterStates: {
+      'ch-u1': {
+        aiNotesDone: true,
+        vocabDone: true,
+        revisionDone: true,
+        chapterTestDone: false,
+        dailyMcqDone: false,
+        chapterTestResetAt: nowMs - 1000,
+        dailyMcqResetAt: nowMs - 1000
+      }
+    },
+    chapterTests: [
+      { examType: 'chapter_test', chapterId: 'ch-u1', submittedAt: nowMs - 50000, correctCount: 9, totalQuestions: 10, accuracy: 90, percentage: 90 }
+    ],
+    dailyChapterExams: [
+      { examType: 'daily_chapter', chapterId: 'ch-u1', submittedAt: nowMs - 50000, correctCount: 90, totalQuestions: 100, accuracy: 90, percentage: 90 }
+    ],
+    attempts: [],
+    mockExams: [],
+    mistakes: [],
+    questions: []
+  });
+  const chU1Stat = unmarkAnalyticCheck.chapterStats['ch-u1'];
+  assert.strictEqual(chU1Stat.chapterTestDone, false, 'Unmarked Chapter Test must stay unmarked when resetAt > last attempt');
+  assert.strictEqual(chU1Stat.dailyMcqDone, false, 'Unmarked Daily 100Q must stay unmarked when resetAt > last attempt');
+
+  const reCompletedAnalyticCheck = telemetryWindow.ARAnalytics.buildChapterAndSubjectStats({
+    subjects: [{ id: 's1', name: 'Maths', shortName: 'Maths', chapters: [{ id: 'ch-u1', title: 'Ch 1' }] }],
+    chapterStates: {
+      'ch-u1': {
+        aiNotesDone: true,
+        vocabDone: true,
+        revisionDone: true,
+        chapterTestDone: false,
+        dailyMcqDone: false,
+        chapterTestResetAt: nowMs - 10000,
+        dailyMcqResetAt: nowMs - 10000
+      }
+    },
+    chapterTests: [
+      { examType: 'chapter_test', chapterId: 'ch-u1', submittedAt: nowMs - 1000, correctCount: 10, totalQuestions: 10, accuracy: 100, percentage: 100 }
+    ],
+    dailyChapterExams: [
+      { examType: 'daily_chapter', chapterId: 'ch-u1', submittedAt: nowMs - 1000, correctCount: 95, totalQuestions: 100, accuracy: 95, percentage: 95 }
+    ],
+    attempts: [],
+    mockExams: [],
+    mistakes: [],
+    questions: []
+  });
+  assert.strictEqual(reCompletedAnalyticCheck.chapterStats['ch-u1'].chapterTestDone, true, 'New attempt after resetAt must mark Chapter Test complete again');
+  assert.strictEqual(reCompletedAnalyticCheck.chapterStats['ch-u1'].dailyMcqDone, true, 'New attempt after resetAt must mark Daily 100Q complete again');
+
+  // Verify 4 Parent/Student features wiring
+  assert(parentSrc.includes('data-par-hd=') && parentSrc.includes('id="par-hist-date"'), 'Parent History must support date filter');
+  assert(parentSrc.includes('data-mis-ch=') && parentSrc.includes('id="par-mis-back"'), 'Parent Mistakes must support chapter-wise drilldown');
+  assert(parentSrc.includes('id="pat-json-file"') && parentSrc.includes('id="pat-json-paste"'), 'Parent Assign Test must support JSON file/paste upload');
+  assert(parentSrc.includes("chipBtn('Vid', 'videoDone'") && parentSrc.includes('global._parentMtxSub'), 'Book Matrix must support clickable Vid + persisted filters');
+  assert(apiParentSrc.includes('chapterNames') && apiParentSrc.includes('customQuestions') && apiParentSrc.includes('chapterTestResetAt'), 'api/parent.js must persist assigned chapterNames, customQuestions, and matrix reset timestamps');
+  const dashboardSrc = fs.readFileSync(path.join(process.cwd(), 'js/dashboard.js'), 'utf8');
+  assert(dashboardSrc.includes('chapterLookup.get(cid)') && dashboardSrc.includes('Custom JSON Qs'), 'Student Dashboard must display assigned test chapters and custom JSON badge');
+  const examsSrc = fs.readFileSync(path.join(process.cwd(), 'api/exams.js'), 'utf8');
+  assert(examsSrc.includes('testSpec?.customQuestions'), 'api/exams.js must serve customQuestions for Parent Assigned Tests');
+  const examClientSrc = fs.readFileSync(path.join(process.cwd(), 'js/examination.js'), 'utf8');
+  assert(examClientSrc.includes('assignedTest.customQuestions'), 'js/examination.js must serve customQuestions offline too');
+  const storageSrc = fs.readFileSync(path.join(process.cwd(), 'js/storage.js'), 'utf8');
+  assert(storageSrc.includes('rem.parentUpdatedAt'), 'js/storage.js must let newer Parent Book Matrix updates override local chapter flags');
 
   console.log('8. Verifying JavaScript syntax across all api/, lib/, and js/ modules...');
   for (const dir of ['api', 'lib', 'js']) {

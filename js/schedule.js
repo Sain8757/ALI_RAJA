@@ -44,11 +44,11 @@
     { id: 'lunch', start: '13:30', end: '14:15', title: 'Lunch, Namaz & Rest (45m)', kind: 'break' },
     { id: 'math', start: '14:15', end: '15:45', title: 'Maths (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'math', tab: 'notes', detail: 'Notes (15m) + Daily MCQ (40m) + Chapter Test (15m) + Revision & Vocab (20m).' },
     { id: 'break-math', start: '15:45', end: '16:00', title: 'Short Break (15m)', kind: 'break' },
-    { id: 'science', start: '16:00', end: '17:30', title: 'Science (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old NCERT → Curiosity New NCERT (finish all 5/5 sections).' },
+    { id: 'science', start: '16:00', end: '17:30', title: 'Science (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'science', tab: 'notes', detail: 'Old Science ↔ Curiosity New NCERT (round-robin rotation).' },
     { id: 'break-science', start: '17:30', end: '18:00', title: 'Evening Break & Snacks (30m)', kind: 'break' },
-    { id: 'social', start: '18:00', end: '19:30', title: 'SST (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society (auto-next book).' },
+    { id: 'social', start: '18:00', end: '19:30', title: 'SST (90m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'social', tab: 'notes', detail: 'History → Geography → Civics → Exploring Society (round-robin books).' },
     { id: 'dinner', start: '19:30', end: '20:15', title: 'Dinner & Rest (45m)', kind: 'break' },
-    { id: 'english', start: '20:15', end: '21:35', title: 'English (80m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar → Supplementary Notes (finish all 5/5 sections).' },
+    { id: 'english', start: '20:15', end: '21:35', title: 'English (80m • 5/5 Sections)', kind: 'chapter', chapterGroup: 'english', tab: 'notes', detail: 'English Grammar ↔ Supplementary Notes (round-robin books).' },
     { id: 'day-review', start: '21:35', end: '22:30', title: 'Daily 4/4 Completion Gate', kind: 'day-review', detail: 'Sone se pehle bache hue sections aur mistakes finish karke 4/4 complete karo.' }
   ];
 
@@ -80,8 +80,8 @@
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
   }
 
-  function getConfiguredBlocks(now, config = null) {
-    const isSunday = now.getDay() === 0;
+  function getConfiguredBlocks(now, config = null, forceDayType = null) {
+    const isSunday = forceDayType === 'sunday' ? true : (forceDayType === 'weekday' ? false : now.getDay() === 0);
     const base = isSunday ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS;
     if (!config || typeof config !== 'object') return base;
     const isT = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):([0-5]\d)$/.test(v.trim());
@@ -121,23 +121,44 @@
     const track = SYLLABUS_TRACKS.find((t) => t.key === trackKey);
     if (!track) return [];
     const byId = new Map((Array.isArray(subjects) ? subjects : []).map((s) => [s.id, s]));
+    const orderedBooks = track.subjectIds
+      .map((subId) => {
+        const sub = byId.get(subId);
+        if (!sub) return [];
+        return [...(sub.chapters || [])]
+          .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+          .map((ch) => ({
+            ...ch,
+            subjectId: sub.id,
+            subjectName: sub.shortName || sub.name
+          }));
+      })
+      .filter((list) => list.length > 0);
+
+    // Round-robin interleave across books in each track so all NCERT books progress together
+    const maxLen = orderedBooks.reduce((m, list) => Math.max(m, list.length), 0);
     const out = [];
-    for (const subId of track.subjectIds) {
-      const sub = byId.get(subId);
-      if (!sub) continue;
-      const list = [...(sub.chapters || [])].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
-      for (const ch of list) {
-        out.push({
-          ...ch,
-          subjectId: sub.id,
-          subjectName: sub.shortName || sub.name
-        });
+    for (let i = 0; i < maxLen; i += 1) {
+      for (const list of orderedBooks) {
+        if (i < list.length) out.push(list[i]);
       }
     }
     return out;
   }
 
-  function getNextIncompleteTab(stat) {
+  function getNextIncompleteTab(stat, opts = {}) {
+    if (opts && opts.strictStudyOrder) {
+      const chState = opts.chState || null;
+      const hasVideo = Boolean(
+        stat?.videoDone ||
+        chState?.videoDone ||
+        chState?.videoDoneByParent ||
+        (chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean))
+      );
+      if (!hasVideo && !stat?.aiNotesDone) {
+        return { tab: 'video', label: 'Chapter Video' };
+      }
+    }
     if (!stat) return { tab: 'notes', label: 'AI Notes' };
     if (!stat.aiNotesDone) return { tab: 'notes', label: 'AI Notes' };
     if (!stat.chapterTestDone) return { tab: 'test', label: 'Chapter Test' };
@@ -158,44 +179,91 @@
     return missing;
   }
 
-  async function getDailyFourChapterMission(subjects, chapterStats = null, now = new Date()) {
-    const stats = chapterStats || await getChapterStats();
+  async function getDailyFourChapterMission(subjects, chapterStats = null, now = new Date(), opts = {}) {
+    const [stats, settings, studyPlan, chapterStates, lockRaw] = await Promise.all([
+      chapterStats ? Promise.resolve(chapterStats) : getChapterStats(),
+      opts?.settings ? Promise.resolve(opts.settings) : global.ARStorage.getSettings().catch(() => ({})),
+      opts?.studyPlan !== undefined ? Promise.resolve(opts.studyPlan) : (global.ARStorage.getStudyPlan ? global.ARStorage.getStudyPlan().catch(() => null) : Promise.resolve(null)),
+      opts?.chapterStates ? Promise.resolve(opts.chapterStates) : (global.ARStorage.getAllChapterStates ? global.ARStorage.getAllChapterStates().catch(() => ({})) : Promise.resolve({})),
+      global.ARStorage.getKV(MISSION_LOCK_KEY, {})
+    ]);
     const dateKey = global.ARStorage.todayKey(now);
-    const lockRaw = await global.ARStorage.getKV(MISSION_LOCK_KEY, {});
     const existingChapters = lockRaw && lockRaw.dateKey === dateKey && lockRaw.chapters && typeof lockRaw.chapters === 'object'
       ? lockRaw.chapters
       : {};
+    const priorityId = settings?.priorityChapterId ? String(settings.priorityChapterId).trim() : '';
+    const planTargetIds = Array.isArray(studyPlan?.targetChapterIds) ? studyPlan.targetChapterIds : [];
+    const strictOrderOn = Boolean(settings?.strictStudyOrder);
     const nextChapters = {};
     let lockChanged = lockRaw?.dateKey !== dateKey;
 
     const items = SYLLABUS_TRACKS.map((track) => {
       const ordered = getOrderedChaptersForTrack(subjects, track.key);
+      const isDone = (c) => Boolean(c && stats[c.id] && stats[c.id].isCompleted);
       const lockedId = existingChapters[track.key] || null;
-      let chosen = lockedId ? ordered.find((c) => c.id === lockedId) : null;
+      let chosen = null;
+      let overrideReason = null;
+
+      // 1. Parent Pinned Priority Chapter overrides default slot if still incomplete
+      if (priorityId) {
+        const priCh = ordered.find((c) => c.id === priorityId);
+        if (priCh && !isDone(priCh)) {
+          chosen = priCh;
+          overrideReason = 'priority';
+        }
+      }
+      // 2. Parent Today's Study Plan target chapter for this track
+      if (!chosen && planTargetIds.length > 0) {
+        for (const tid of planTargetIds) {
+          const planCh = ordered.find((c) => c.id === tid);
+          if (planCh && !isDone(planCh)) {
+            chosen = planCh;
+            overrideReason = 'study_plan';
+            break;
+          }
+        }
+      }
+      // 3. Today's locked chapter
+      if (!chosen && lockedId) {
+        chosen = ordered.find((c) => c.id === lockedId) || null;
+      }
+      // 4. First incomplete chapter in Round-Robin interleaved queue
       if (!chosen) {
-        chosen = ordered.find((c) => !(stats[c.id] && stats[c.id].isCompleted)) || ordered[ordered.length - 1] || null;
+        chosen = ordered.find((c) => !isDone(c)) || ordered[ordered.length - 1] || null;
       }
       if (chosen) {
         nextChapters[track.key] = chosen.id;
         if (existingChapters[track.key] !== chosen.id) lockChanged = true;
       }
       const stat = chosen ? (stats[chosen.id] || null) : null;
+      const chState = chosen ? (chapterStates?.[chosen.id] || null) : null;
       const completed = Boolean(stat && stat.isCompleted);
-      const nextStep = getNextIncompleteTab(stat);
+      const nextStep = getNextIncompleteTab(stat, { strictStudyOrder: strictOrderOn, chState });
       const missing = getMissingSectionLabels(stat);
-      const trackCompletedCount = ordered.filter((c) => Boolean(stats[c.id] && stats[c.id].isCompleted)).length;
+      const trackCompletedCount = ordered.filter((c) => isDone(c)).length;
+
+      // Expose next bonus chapter in this track when today's locked chapter is 5/5 completed
+      const nextIncompleteChapter = ordered.find((c) => c.id !== chosen?.id && !isDone(c)) || null;
+      const nextIncompleteStat = nextIncompleteChapter ? (stats[nextIncompleteChapter.id] || null) : null;
+      const nextIncompleteTab = nextIncompleteChapter
+        ? getNextIncompleteTab(nextIncompleteStat, { strictStudyOrder: strictOrderOn, chState: chapterStates?.[nextIncompleteChapter.id] || null })
+        : null;
+
       return {
         key: track.key,
         label: track.label,
         chapter: chosen,
         stat,
+        overrideReason,
         sectionsCompletedCount: stat ? stat.sectionsCompletedCount : 0,
         completed,
         nextTab: nextStep.tab,
         nextTabLabel: nextStep.label,
         missing,
         trackCompletedCount,
-        trackTotalChapters: ordered.length
+        trackTotalChapters: ordered.length,
+        nextIncompleteChapter,
+        nextIncompleteTab
       };
     });
 
@@ -580,9 +648,9 @@
     await global.ARStorage.setKV(SEEN_KEY, next);
   }
 
-  function getLiveScheduleSummary(now = new Date()) {
+  function getLiveScheduleSummary(now = new Date(), timetableConfig = null) {
     const isSunday = now.getDay() === 0;
-    const blocks = isSunday ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS;
+    const blocks = getConfiguredBlocks(now, timetableConfig);
     const minute = now.getHours() * 60 + now.getMinutes();
     const activeIdx = blocks.findIndex((b) => minute >= minutesOfDay(b.start) && minute < minutesOfDay(b.end));
     const currentBlock = activeIdx >= 0 ? blocks[activeIdx] : null;
@@ -631,9 +699,13 @@
     }).join('');
   }
 
-  function openTimetable() {
+  async function openTimetable() {
     const now = new Date();
-    const summary = getLiveScheduleSummary(now);
+    const settings = await global.ARStorage.getSettings().catch(() => ({}));
+    const timetableConfig = settings?.timetableConfig || null;
+    const weekdayBlocks = getConfiguredBlocks(now, timetableConfig, 'weekday');
+    const sundayBlocks = getConfiguredBlocks(now, timetableConfig, 'sunday');
+    const summary = getLiveScheduleSummary(now, timetableConfig);
     const currentId = summary.currentBlock?.id || null;
     let activeTab = summary.isSunday ? 'sunday' : 'weekday';
 
@@ -668,7 +740,7 @@
         <button type="button" class="filter-chip" data-tt-tab="image">Original Image</button>
       </div>
       <div id="tt-tab-content" class="tt-list-scroll" style="margin-top:12px;">
-        ${renderScheduleBlockRows(activeTab === 'sunday' ? SUNDAY_BLOCKS : WEEKDAY_BLOCKS, activeTab === (summary.isSunday ? 'sunday' : 'weekday') ? currentId : null, true)}
+        ${renderScheduleBlockRows(activeTab === 'sunday' ? sundayBlocks : weekdayBlocks, activeTab === (summary.isSunday ? 'sunday' : 'weekday') ? currentId : null, true)}
       </div>
     `;
 
@@ -682,15 +754,20 @@
     const stripEl = body.querySelector('#tt-today-subjects');
 
     async function handleOpenBlock(blockId) {
-      const all = [...WEEKDAY_BLOCKS, ...SUNDAY_BLOCKS];
+      const all = [...weekdayBlocks, ...sundayBlocks];
       const block = all.find((b) => b.id === blockId);
       if (!block) return;
       const [subjects, stats] = await Promise.all([global.ARStorage.getSubjects(), getChapterStats()]);
       const plan = await getTodayPlan(subjects, new Date(), stats);
       global.ARApp.closeDialog();
       if (block.kind === 'chapter' && plan[block.chapterGroup]) {
-        const ch = plan[block.chapterGroup];
-        const nextStep = getNextIncompleteTab(stats[ch.id]);
+        const trackItem = plan.mission?.byKey?.[block.chapterGroup];
+        const ch = (trackItem?.completed && trackItem?.nextIncompleteChapter)
+          ? trackItem.nextIncompleteChapter
+          : plan[block.chapterGroup];
+        const nextStep = (trackItem?.completed && trackItem?.nextIncompleteTab)
+          ? trackItem.nextIncompleteTab
+          : (trackItem ? { tab: trackItem.nextTab } : getNextIncompleteTab(stats[ch.id]));
         global.ARApp.navigate('chapter', { chapterId: ch.id, tab: nextStep.tab });
       } else if (block.kind === 'mcq') {
         const ch = plan.math || plan.science || plan.social || plan.english;
@@ -784,10 +861,10 @@
         if (activeTab === 'image') {
           contentEl.innerHTML = '<img src="assets/daily-timetable.png" alt="Daily JMI study timetable" style="width:100%;height:auto;max-height:58vh;object-fit:contain;border-radius:8px;">';
         } else if (activeTab === 'sunday') {
-          contentEl.innerHTML = renderScheduleBlockRows(SUNDAY_BLOCKS, summary.isSunday ? currentId : null, true);
+          contentEl.innerHTML = renderScheduleBlockRows(sundayBlocks, summary.isSunday ? currentId : null, true);
           wireBlockButtons();
         } else {
-          contentEl.innerHTML = renderScheduleBlockRows(WEEKDAY_BLOCKS, !summary.isSunday ? currentId : null, true);
+          contentEl.innerHTML = renderScheduleBlockRows(weekdayBlocks, !summary.isSunday ? currentId : null, true);
           wireBlockButtons();
         }
       });
@@ -800,10 +877,17 @@
         const items = plan.mission?.items || [];
         const esc = global.ARAnalytics.escapeHtml;
         stripEl.innerHTML = items.map((item) => `
-          <button type="button" class="tt-subject-pill ${item.completed ? 'is-done' : ''}" data-tt-ch="${esc(item.chapter?.id || '')}" data-tt-tab="${esc(item.nextTab || 'notes')}">
-            <span>${esc(item.label)}: ${esc(item.chapter?.title || '—')}</span>
-            <strong>${item.completed ? '✓ 5/5 Done' : `${item.sectionsCompletedCount}/5 • ${esc(item.nextTabLabel)}`}</strong>
-          </button>
+          <div class="stack" style="gap:4px;">
+            <button type="button" class="tt-subject-pill ${item.completed ? 'is-done' : ''}" data-tt-ch="${esc(item.chapter?.id || '')}" data-tt-tab="${esc(item.nextTab || 'notes')}">
+              <span>${esc(item.label)}: ${esc(item.chapter?.title || '—')}${item.overrideReason === 'priority' ? ' ★ Priority' : (item.overrideReason === 'study_plan' ? ' • Plan' : '')}</span>
+              <strong>${item.completed ? '✓ 5/5 Done' : `${item.sectionsCompletedCount}/5 • ${esc(item.nextTabLabel)}`}</strong>
+            </button>
+            ${item.completed && item.nextIncompleteChapter ? `
+              <button type="button" class="btn btn-sky btn-sm" style="width:100%;font-size:0.74rem;padding:4px 8px;" data-tt-ch="${esc(item.nextIncompleteChapter.id)}" data-tt-tab="${esc(item.nextIncompleteTab?.tab || 'notes')}">
+                Next: ${esc(item.nextIncompleteChapter.title)} &rarr;
+              </button>
+            ` : ''}
+          </div>
         `).join('');
         stripEl.querySelectorAll('[data-tt-ch]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -923,10 +1007,14 @@
     let pendingLabels = mission ? mission.items.filter((i) => !i.completed).map((i) => i.label) : [];
 
     if (block.kind === 'chapter') {
-      chapter = opts.targetChapter || plan[block.chapterGroup];
+      const targetGroup = opts.targetChapterGroup || block.chapterGroup;
+      chapter = opts.targetChapter || plan[targetGroup];
+      const trackItem = mission?.byKey?.[targetGroup];
       const st = chapter ? chapterStats[chapter.id] : null;
       sectionsDone = st ? st.sectionsCompletedCount : 0;
-      const nextStep = getNextIncompleteTab(st);
+      const nextStep = trackItem
+        ? { tab: trackItem.nextTab, label: trackItem.nextTabLabel }
+        : getNextIncompleteTab(st, { strictStudyOrder: Boolean(opts.strictStudyOrder), chState: opts.chState || null });
       const missing = getMissingSectionLabels(st);
       bodyHtml = chapter
         ? `<p><strong>${global.ARAnalytics.escapeHtml(chapter.subjectName)}</strong><br>${global.ARAnalytics.escapeHtml(chapter.title)}</p>
@@ -970,7 +1058,7 @@
       if (incomplete[0]) {
         chapter = incomplete[0].chapter;
         const st = chapterStats[chapter.id];
-        const nextStep = getNextIncompleteTab(st);
+        const nextStep = { tab: incomplete[0].nextTab, label: incomplete[0].nextTabLabel };
         sectionsDone = st ? st.sectionsCompletedCount : 0;
         route = 'chapter';
         routeParams = { chapterId: chapter.id, tab: nextStep.tab };
@@ -1010,7 +1098,10 @@
       buttons
     );
 
-    const voiceLine = isActionable ? buildVoiceLine(block, chapter, stage, { sectionsDone, dailyDoneCount, pendingLabels }) : '';
+    const voiceBlock = (block.kind === 'chapter' && opts.targetChapterGroup)
+      ? { ...block, chapterGroup: opts.targetChapterGroup }
+      : block;
+    const voiceLine = isActionable ? buildVoiceLine(voiceBlock, chapter, stage, { sectionsDone, dailyDoneCount, pendingLabels }) : '';
     const prefs = await getAlertPrefs();
     if (isActionable && prefs.voiceEnabled && voiceLine) {
       speakScheduleLine(voiceLine);
@@ -1141,12 +1232,15 @@
       const plan = await getTodayPlan(subjects, now, chapterStats);
       const mission = plan.mission;
 
+      let targetChapter = block.kind === 'chapter' ? plan[block.chapterGroup] : null;
+      let targetChapterGroup = block.chapterGroup || null;
       if (block.kind === 'chapter') {
-        const targetChapter = plan[block.chapterGroup];
         if (targetChapter && chapterStats[targetChapter.id]?.isCompleted) {
-          // Current slot's chapter is already 5/5 complete — check if an earlier today's chapter is still pending!
+          // Current slot's chapter is already 5/5 complete — redirect nag to an earlier pending chapter!
           const pendingEarlier = mission.items.find((it) => !it.completed && it.key !== block.chapterGroup);
           if (!pendingEarlier) return;
+          targetChapter = pendingEarlier.chapter;
+          targetChapterGroup = pendingEarlier.key;
         }
       }
 
@@ -1158,19 +1252,18 @@
         return;
       }
 
-      const targetChapter = block.kind === 'chapter' ? plan[block.chapterGroup] : null;
       const nagState = await getNagState(dateKey);
       const entry = nagState.slots[block.id] || null;
       if (!entry) {
         await recordSlotNag(dateKey, block.id, 0);
-        await showSlot(block, subjects, now, { stage: 0, targetChapter, plan, chapterStats });
+        await showSlot(block, subjects, now, { stage: 0, targetChapter, targetChapterGroup, plan, chapterStats });
         return;
       }
 
       const nextStage = (Number(entry.stage) || 0) + 1;
       if (nextStage <= MAX_NAG_STAGE && (Date.now() - (Number(entry.lastAlertAt) || 0)) >= REPEAT_NAG_MS) {
         await recordSlotNag(dateKey, block.id, nextStage);
-        await showSlot(block, subjects, now, { stage: nextStage, targetChapter, plan, chapterStats });
+        await showSlot(block, subjects, now, { stage: nextStage, targetChapter, targetChapterGroup, plan, chapterStats });
       }
     } finally {
       checking = false;

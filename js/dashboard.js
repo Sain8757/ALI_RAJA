@@ -77,9 +77,11 @@
       .filter(Boolean);
     const priorityCh = settings.priorityChapterId ? chapterLookup.get(settings.priorityChapterId) : null;
     const priorityChStat = priorityCh ? (summary.chapterStats[priorityCh.id] || {}) : null;
-    const scheduleSummary = global.ARSchedule?.getLiveScheduleSummary ? global.ARSchedule.getLiveScheduleSummary() : null;
+    const scheduleSummary = global.ARSchedule?.getLiveScheduleSummary
+      ? global.ARSchedule.getLiveScheduleSummary(new Date(), settings?.timetableConfig || null)
+      : null;
     const dailyMission = global.ARSchedule?.getDailyFourChapterMission
-      ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats)
+      ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats, new Date(), { settings, studyPlan, chapterStates })
       : null;
     const minutesPct = Math.min(100, Math.round(((summary.todayMinutes || 0) / Math.max(1, summary.dailyMinutesGoal || 45)) * 100));
     const memoryQueue = global.ARStudentTools?.computeMemoryRevisionQueue
@@ -94,8 +96,10 @@
       if (s === 0 && fallbackMin > 0) return `${fallbackMin}m`;
       return s >= 60 ? `${Math.round(s / 60)}m` : `${s}s`;
     };
+    const mockLock = global.ARAnalytics.getFullMockUnlockStatus(summary);
+    const hideMockResume = Boolean(activeExam && activeExam.examType === 'mock_exam' && mockLock.locked);
 
-    const resumeHtml = activeExam ? `
+    const resumeHtml = (activeExam && !hideMockResume) ? `
       <div class="notice-banner is-warning" style="margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
         <div>
           <strong>Examination In Progress</strong><br>
@@ -246,7 +250,7 @@
                   Today&rsquo;s 4-Chapter Goal: ${dailyMission.completedCount}/4
                 </span>
                 <h2 class="section-heading" style="margin:4px 0 0;">Har Roz 4 Chapters Complete Karo</h2>
-                <p class="small-note" style="margin:2px 0 0;">1 Maths + 1 Science + 1 SST + 1 English (5/5 Sections)</p>
+                <p class="small-note" style="margin:2px 0 0;">Round-Robin All 10 Books (1 Maths + 1 Science + 1 SST + 1 English) &bull; Parent Priority Synced</p>
               </div>
             </div>
             <span class="badge badge-sky">${Math.round((dailyMission.completedCount / Math.max(1, dailyMission.totalCount)) * 100)}% Today</span>
@@ -259,26 +263,39 @@
               const ch = item.chapter;
               if (!ch) return '';
               const sm = subjectMeta(item.key || ch.subjectId);
+              const overrideBadge = item.overrideReason === 'priority'
+                ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
+                : (item.overrideReason === 'study_plan'
+                  ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
+                  : '');
               return `
-                <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
-                  <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;flex:1 1 0;min-width:0;">
-                    <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 17)}</span>
-                    <div style="text-align:left;flex:1;min-width:0;">
-                      <div class="small-note" style="font-weight:700;">
-                        ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})
-                      </div>
-                      <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
-                      <div class="small-note" style="margin-top:2px;">
-                        ${item.completed
-                          ? '✓ 5/5 complete'
-                          : `${item.sectionsCompletedCount}/5 done &bull; ${esc(item.nextTabLabel)}`}
+                <div class="stack" style="gap:6px;min-width:0;">
+                  <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}">
+                    <div class="row-wrap" style="gap:10px;align-items:center;flex-wrap:nowrap;flex:1 1 0;min-width:0;">
+                      <span class="stu-ico-badge ${sm.tone}">${ico(sm.icon, 17)}</span>
+                      <div style="text-align:left;flex:1;min-width:0;">
+                        <div class="small-note" style="font-weight:700;">
+                          ${esc(item.label)} &bull; ${esc(ch.subjectName)} (${item.trackCompletedCount}/${item.trackTotalChapters})${overrideBadge}
+                        </div>
+                        <strong style="color:var(--navy-900);display:block;">${esc(ch.title)}</strong>
+                        <div class="small-note" style="margin-top:2px;">
+                          ${item.completed
+                            ? '✓ 5/5 complete'
+                            : `${item.sectionsCompletedCount}/5 done &bull; ${esc(item.nextTabLabel)}`}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
-                    ${item.completed ? 'Done ✓' : 'Open &rarr;'}
-                  </span>
-                </button>
+                    <span class="badge ${item.completed ? 'badge-success' : 'badge-sky'}">
+                      ${item.completed ? 'Done ✓' : 'Open &rarr;'}
+                    </span>
+                  </button>
+                  ${item.completed && item.nextIncompleteChapter ? `
+                    <button type="button" class="btn btn-sky btn-sm" style="width:100%;justify-content:space-between;" data-open-mission-ch="${esc(item.nextIncompleteChapter.id)}" data-open-mission-tab="${esc(item.nextIncompleteTab?.tab || 'notes')}">
+                      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Start Next: ${esc(item.nextIncompleteChapter.title)}</span>
+                      <span>&rarr;</span>
+                    </button>
+                  ` : ''}
+                </div>
               `;
             }).join('')}
           </div>
@@ -372,17 +389,31 @@
             <span class="small-note">Complete today before bedtime</span>
           </div>
           <div class="stack" style="gap:8px;">
-            ${pendingParentTests.map((t) => `
+            ${pendingParentTests.map((t) => {
+              const chIds = Array.isArray(t.chapterIds) ? t.chapterIds : [];
+              const fallbackNames = Array.isArray(t.chapterNames) ? t.chapterNames : [];
+              const chLabels = chIds.map((cid, idx) => {
+                const info = chapterLookup.get(cid);
+                return info ? `${info.name} (${info.subjectName})` : (fallbackNames[idx] || cid);
+              });
+              const qCount = t.customQuestionsCount || (Array.isArray(t.customQuestions) && t.customQuestions.length) || t.questionCount || 25;
+              return `
               <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--white);">
-                <div>
+                <div style="flex:1;min-width:220px;">
                   <strong style="color:var(--navy-900);">${esc(t.title)}</strong>
                   <div class="small-note">
-                    ${t.questionCount} Qs &bull; ${esc(t.difficultyMode || 'Mixed')}${t.mistakesOnly ? ' &bull; Pending Mistakes Focus' : ''} &bull; Due: ${esc(t.dueDateKey || 'Today')}
+                    ${qCount} Qs &bull; ${esc(t.difficultyMode || 'Mixed')}${t.mistakesOnly ? ' &bull; Pending Mistakes Focus' : ''}${t.hasCustomQuestions ? ' &bull; Custom JSON Qs' : ''} &bull; Due: ${esc(t.dueDateKey || 'Today')}
                   </div>
+                  ${chLabels.length > 0 ? `
+                    <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">
+                      ${chLabels.map((lbl) => `<span class="badge" style="background:rgba(15,23,42,0.06);color:var(--navy-900);font-size:0.75rem;padding:2px 8px;">${esc(lbl)}</span>`).join('')}
+                    </div>
+                  ` : ''}
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" data-start-parent-test="${esc(t.testId)}">${ico('play', 14)} Start Test &rarr;</button>
               </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         </section>
       ` : ''}
@@ -436,18 +467,29 @@
           </div>
         </button>
 
-        <button type="button" class="action-card action-card-featured" data-nav="tests">
+        <button type="button" class="action-card ${mockLock.locked ? 'action-card-locked' : 'action-card-featured'}" ${mockLock.locked ? 'id="dash-mock-locked-btn"' : 'data-nav="tests"'}>
           <div>
             <div class="stu-action-head">
-              <span class="stu-action-ico is-indigo">${ico('tests', 20)}</span>
-              <span class="badge badge-sky">Exam practice</span>
+              <span class="stu-action-ico ${mockLock.locked ? 'is-amber' : 'is-indigo'}">${ico(mockLock.locked ? 'alert' : 'tests', 20)}</span>
+              <span class="badge ${mockLock.locked ? 'badge-warning' : 'badge-sky'}">
+                ${mockLock.locked ? `🔒 Locked • ${mockLock.chaptersCompleted}/${mockLock.totalChapters}` : 'Exam practice'}
+              </span>
             </div>
-            <h2 class="action-card-title" style="margin-top:10px;">Full mock exam</h2>
-            <p class="action-card-desc">Try a complete JMI-style exam and check your score.</p>
+            <h2 class="action-card-title" style="margin-top:10px;">Full JMI mock exam</h2>
+            <p class="action-card-desc">
+              ${mockLock.locked
+                ? `Har chapter (5/5 sections) complete hone ke baad hi khulega — ${mockLock.remainingChapters} chapters baaki hain.`
+                : 'Try a complete JMI-style exam and check your score.'}
+            </p>
+            ${mockLock.locked ? `
+              <div class="progress-track" style="height:6px;margin-top:10px;">
+                <div class="progress-fill" style="width:${mockLock.progressPct}%;"></div>
+              </div>
+            ` : ''}
           </div>
           <div class="action-card-meta">
-            <span>Last score: ${esc(latestScoreText)}</span>
-            <span>View exams &rarr;</span>
+            <span>${mockLock.locked ? `${mockLock.progressPct}% syllabus complete` : `Last score: ${esc(latestScoreText)}`}</span>
+            <span>${mockLock.locked ? 'Locked 🔒' : 'View exams &rarr;'}</span>
           </div>
         </button>
 
@@ -861,6 +903,34 @@
 
     container.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate(btn.getAttribute('data-nav')));
+    });
+
+    container.querySelector('#dash-mock-locked-btn')?.addEventListener('click', () => {
+      const esc = global.ARAnalytics.escapeHtml;
+      const topPending = (mockLock.pendingSubjects || []).slice(0, 6).map((s) => (
+        `<li style="margin:4px 0;"><strong>${esc(s.shortName || s.name)}:</strong> ${s.completedChapters}/${s.totalChapters} chapters done (${s.totalChapters - s.completedChapters} left)</li>`
+      )).join('');
+      global.ARApp.openCustomDialog(
+        '🔒 Full JMI Mock Test Locked',
+        `
+          <div class="notice-banner is-warning" style="margin-bottom:12px;">
+            <div>
+              <strong>${mockLock.chaptersCompleted} / ${mockLock.totalChapters} Chapters Complete (${mockLock.progressPct}%)</strong><br>
+              <span class="small-note">Jab tak har chapter ke 5/5 sections complete nahi hote (${mockLock.remainingChapters} chapters baaki hain), Full JMI Mock Test option nahi khulega.</span>
+            </div>
+          </div>
+          ${topPending ? `<ul class="concept-list" style="margin:0 0 12px;">${topPending}</ul>` : ''}
+          <p class="small-note" style="margin:0;">Chapter Tests, Daily MCQ aur PYQ Papers (Tests tab me) aap abhi bhi de sakte hain.</p>
+        `,
+        [
+          { label: 'Close', className: 'btn btn-secondary', close: true },
+          { label: 'Complete Chapters →', className: 'btn btn-primary', id: 'dash-lock-go-learn' }
+        ]
+      );
+      document.getElementById('dash-lock-go-learn')?.addEventListener('click', () => {
+        global.ARApp.closeDialog();
+        global.ARApp.navigate('learn');
+      });
     });
 
     container.querySelectorAll('[data-open-section]').forEach((btn) => {

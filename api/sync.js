@@ -4,10 +4,192 @@ const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { touchSyncPulse } = require('../lib/db');
 const { gradeFrozenExam, newAttemptId, buildGeminiLockScope, computeNextGeminiLock } = require('../lib/examEngine');
 const { sanitizeSectionFlags } = require('../lib/validation');
+const { getIstDateParts } = require('../lib/timetable');
 
 function todayKey(date = new Date()) {
-  const d = new Date(date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return getIstDateParts(new Date(date)).dateKey;
+}
+
+/**
+ * Apply study log, mistakes, chapter state, Gemini lock, and assigned-test completion
+ * side effects for an offline-synced exam attempt.
+ */
+async function applyOfflineExamEffects(db, userId, examMeta, graded, now) {
+  const offDateKey = todayKey(graded.submittedAt);
+
+  // 1. Update daily study log (IST dateKey)
+  const logKey = `study_log:${offDateKey}`;
+  const existingLog = await db.collection('studentProgress').findOne({ userId, recordKey: logKey });
+  const prevLog = (existingLog && existingLog.value) || {
+    dateKey: offDateKey,
+    seconds: 0,
+    questionsPracticed: 0,
+    mockTestsCompleted: 0,
+    chapterTestsCompleted: 0,
+    updatedAt: Date.now()
+  };
+  await db.collection('studentProgress').updateOne(
+    { userId, recordKey: logKey },
+    {
+      $set: {
+        userId,
+        recordKey: logKey,
+        recordType: 'study_log',
+        value: {
+          ...prevLog,
+          seconds: (prevLog.seconds || 0) + Math.max(0, Math.round(graded.timeUsedSec || 0)),
+          questionsPracticed: (prevLog.questionsPracticed || 0) + (graded.attemptedCount || 0),
+          mockTestsCompleted: (prevLog.mockTestsCompleted || 0) + (examMeta.examType === 'mock_exam' ? 1 : 0),
+          chapterTestsCompleted: (prevLog.chapterTestsCompleted || 0) + ((examMeta.examType === 'chapter_test' || examMeta.examType === 'daily_chapter') ? 1 : 0),
+          updatedAt: Date.now()
+        },
+        updatedAt: now
+      }
+    },
+    { upsert: true }
+  );
+
+  // 2. Upsert incorrect questions into Mistake Notebook
+  for (const item of graded.items || []) {
+    if (item.selectedIndex !== null && item.selectedIndex !== undefined && !item.isCorrect && item.questionSnapshot) {
+      const mKey = `mistake:${item.questionId}`;
+      const existingM = await db.collection('studentProgress').findOne({ userId, recordKey: mKey });
+      const prevM = existingM && existingM.value;
+      const subId = item.subject || item.questionSnapshot.subject || item.questionSnapshot.subjectId || examMeta.subjectId || 'general';
+      const chId = item.chapter || item.questionSnapshot.chapter || item.questionSnapshot.chapterId || examMeta.chapterId || 'general';
+      const prevHist = Array.isArray(prevM?.revisionHistory) ? prevM.revisionHistory : [];
+      await db.collection('studentProgress').updateOne(
+        { userId, recordKey: mKey },
+        {
+          $set: {
+            userId,
+            recordKey: mKey,
+            recordType: 'mistake',
+            chapterId: chId,
+            subjectId: subId,
+            value: {
+              questionId: item.questionId,
+              subject: subId,
+              chapter: chId,
+              topic: item.topic || 'Core Concept',
+              difficulty: item.difficulty || 'Moderate',
+              question: item.questionSnapshot.question,
+              options: item.questionSnapshot.options,
+              correctIndex: item.correctIndex,
+              explanation: item.questionSnapshot.explanation || '',
+              concept: item.questionSnapshot.concept || '',
+              lastSelectedIndex: item.selectedIndex,
+              lastAttemptDate: offDateKey,
+              lastAttemptAt: graded.submittedAt.getTime(),
+              wrongCount: (prevM ? prevM.wrongCount : 0) + 1,
+              revised: false,
+              revisedAt: null,
+              revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0,
+              aiRemediation: prevM ? prevM.aiRemediation : null,
+              sourceMode: examMeta.examType || prevM?.sourceMode || 'chapter_test',
+              sourceTitle: examMeta.title || prevM?.sourceTitle || '',
+              sourceAttemptId: examMeta.attemptId || prevM?.sourceAttemptId || null,
+              revisionHistory: [
+                ...prevHist,
+                { action: 'missed', sourceMode: examMeta.examType || 'chapter_test', title: examMeta.title || '', selectedIndex: item.selectedIndex, at: graded.submittedAt.getTime(), dateKey: offDateKey }
+              ].slice(-20)
+            },
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      );
+    }
+  }
+
+  // 3. Update chapter section completion (and parent doc batch flags if applicable)
+  if (examMeta.chapterId && (examMeta.examType === 'chapter_test' || examMeta.examType === 'daily_chapter')) {
+    const chKey = `chapter:${examMeta.chapterId}`;
+    const existingChDoc = await db.collection('studentProgress').findOne({ userId, recordKey: chKey });
+    const prevVal = existingChDoc?.value || {};
+    const flagPatch = examMeta.examType === 'chapter_test' ? { chapterTestDone: true } : { dailyMcqDone: true };
+
+    if (examMeta.usedParentDoc) {
+      const chMetaDoc = await db.collection('chapters').findOne({ id: examMeta.chapterId }, { projection: { parentDocMeta: 1 } });
+      const expectedCnt = Number(chMetaDoc?.parentDocMeta?.count) || 0;
+      const totalSets = Math.max(1, Math.ceil(expectedCnt / 100));
+      const batchId = examMeta.parentDocBatchId || chMetaDoc?.parentDocMeta?.docBatchId || 'parent_doc';
+      if (examMeta.examType === 'chapter_test') {
+        flagPatch.parentDocChapterTestDoneFor = batchId;
+      } else if (examMeta.parentDocAllInOne || totalSets === 1) {
+        flagPatch.parentDocDailySetsBatch = batchId;
+        flagPatch.parentDocCompletedSets = Array.from({ length: totalSets }, (_, i) => i);
+        flagPatch.parentDocDailyTestDoneFor = batchId;
+      } else if (Number.isInteger(examMeta.parentDocSetIndex)) {
+        const prevSets = prevVal.parentDocDailySetsBatch === batchId && Array.isArray(prevVal.parentDocCompletedSets)
+          ? prevVal.parentDocCompletedSets
+          : [];
+        const nextSets = [...new Set([...prevSets, examMeta.parentDocSetIndex])].sort((a, b) => a - b);
+        flagPatch.parentDocDailySetsBatch = batchId;
+        flagPatch.parentDocCompletedSets = nextSets;
+        if (Array.from({ length: totalSets }, (_, i) => i).every((idx) => nextSets.includes(idx))) {
+          flagPatch.parentDocDailyTestDoneFor = batchId;
+        }
+      }
+    }
+
+    await db.collection('studentProgress').updateOne(
+      { userId, recordKey: chKey },
+      { $set: { userId, recordKey: chKey, recordType: 'chapter_state', chapterId: examMeta.chapterId, subjectId: examMeta.subjectId || null, value: { ...prevVal, ...flagPatch, updatedAt: Date.now() }, updatedAt: now } },
+      { upsert: true }
+    );
+  }
+
+  // 4. Update Gemini 100%-mastery lock state
+  const lockScope = examMeta.usedParentDoc ? null : buildGeminiLockScope(examMeta.examType, examMeta.chapterId);
+  if (lockScope) {
+    const lockKey = `gemini_lock:${lockScope}`;
+    const prevLockDoc = await db.collection('studentProgress').findOne({ userId, recordKey: lockKey });
+    const nextLock = computeNextGeminiLock({
+      prevLock: prevLockDoc?.value || null,
+      examType: examMeta.examType,
+      chapterId: examMeta.chapterId,
+      attemptId: examMeta.attemptId,
+      title: examMeta.title,
+      questionIds: examMeta.questionIds || (graded.items || []).map((i) => i.questionId),
+      correctCount: graded.correctCount,
+      totalQuestions: graded.totalQuestions,
+      usedGemini: Boolean(examMeta.usedGemini),
+      isSubmission: true
+    });
+    if (nextLock) {
+      await db.collection('studentProgress').updateOne(
+        { userId, recordKey: lockKey },
+        { $set: { userId, recordKey: lockKey, recordType: 'gemini_lock', chapterId: examMeta.chapterId, value: nextLock, updatedAt: now } },
+        { upsert: true }
+      );
+    }
+  }
+
+  // 5. Mark Parent Assigned Test completed if linked
+  if (examMeta.examType === 'parent_assigned_test' && examMeta.assignedTestId) {
+    const tKey = `assigned_test:${examMeta.assignedTestId}`;
+    const existingTestDoc = await db.collection('studentProgress').findOne({ userId, recordKey: tKey });
+    if (existingTestDoc && existingTestDoc.value) {
+      await db.collection('studentProgress').updateOne(
+        { userId, recordKey: tKey },
+        {
+          $set: {
+            value: {
+              ...existingTestDoc.value,
+              status: 'completed',
+              completedAt: Date.now(),
+              lastAttemptId: examMeta.attemptId,
+              lastScore: graded.correctCount,
+              lastTotal: graded.totalQuestions,
+              lastPercentage: graded.percentage
+            },
+            updatedAt: now
+          }
+        }
+      );
+    }
+  }
 }
 
 module.exports = withAuth(async function handler(req, res) {
@@ -64,30 +246,20 @@ module.exports = withAuth(async function handler(req, res) {
             }
           }
         );
-        const dupScope = buildGeminiLockScope(dup.examType, dup.chapterId);
-        if (dupScope) {
-          const lockKey = `gemini_lock:${dupScope}`;
-          const prevLockDoc = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: lockKey });
-          const nextLock = computeNextGeminiLock({
-            prevLock: prevLockDoc?.value || null,
-            examType: dup.examType,
-            chapterId: dup.chapterId,
-            attemptId: dup.attemptId,
-            title: dup.title,
-            questionIds: dup.questionIds || [],
-            correctCount: graded.correctCount,
-            totalQuestions: graded.totalQuestions,
-            usedGemini: Boolean(dup.usedGemini),
-            isSubmission: true
-          });
-          if (nextLock) {
-            await db.collection('studentProgress').updateOne(
-              { userId: user.userId, recordKey: lockKey },
-              { $set: { userId: user.userId, recordKey: lockKey, recordType: 'gemini_lock', chapterId: dup.chapterId, value: nextLock, updatedAt: now } },
-              { upsert: true }
-            );
-          }
-        }
+        await applyOfflineExamEffects(db, user.userId, {
+          attemptId: dup.attemptId,
+          examType: dup.examType,
+          chapterId: dup.chapterId,
+          subjectId: dup.subjectId,
+          assignedTestId: dup.assignedTestId || p.assignedTestId || null,
+          title: dup.title,
+          questionIds: dup.questionIds || [],
+          usedGemini: Boolean(dup.usedGemini),
+          usedParentDoc: Boolean(dup.usedParentDoc || p.usedParentDoc),
+          parentDocBatchId: dup.parentDocBatchId || p.parentDocBatchId || null,
+          parentDocSetIndex: Number.isInteger(dup.parentDocSetIndex) ? dup.parentDocSetIndex : p.parentDocSetIndex,
+          parentDocAllInOne: Boolean(dup.parentDocAllInOne || p.parentDocAllInOne)
+        }, graded, now);
         syncedIds.push(evt.id);
         continue;
       }
@@ -118,6 +290,7 @@ module.exports = withAuth(async function handler(req, res) {
           examType: p.examType || 'mock_exam',
           chapterId: p.chapterId || null,
           subjectId: p.subjectId || null,
+          assignedTestId: p.assignedTestId || null,
           title: p.title || 'Offline Examination',
           questionsSnapshot: verifiedSnapshots,
           marksPerQuestion: p.marksPerQuestion || 1,
@@ -141,6 +314,7 @@ module.exports = withAuth(async function handler(req, res) {
           await db.collection('examAttempts').insertOne({
             ...syntheticFrozen,
             questionIds: qIds,
+            usedGemini: Boolean(p.usedGemini),
             usedParentDoc: Boolean(p.usedParentDoc),
             parentDocBatchId: p.parentDocBatchId || null,
             parentDocSetIndex: Number.isInteger(p.parentDocSetIndex) ? p.parentDocSetIndex : null,
@@ -152,96 +326,15 @@ module.exports = withAuth(async function handler(req, res) {
             createdAt: now,
             updatedAt: now
           });
-          const offDateKey = todayKey(graded.submittedAt);
-          for (const item of graded.items) {
-            if (item.selectedIndex !== null && !item.isCorrect && item.questionSnapshot) {
-              const mKey = `mistake:${item.questionId}`;
-              const existingM = await db.collection('studentProgress').findOne({ userId: user.userId, recordKey: mKey });
-              const prevM = existingM && existingM.value;
-              const subId = item.subject || item.questionSnapshot.subject || item.questionSnapshot.subjectId || syntheticFrozen.subjectId || 'general';
-              const chId = item.chapter || item.questionSnapshot.chapter || item.questionSnapshot.chapterId || syntheticFrozen.chapterId || 'general';
-              const prevHist = Array.isArray(prevM?.revisionHistory) ? prevM.revisionHistory : [];
-              await db.collection('studentProgress').updateOne(
-                { userId: user.userId, recordKey: mKey },
-                {
-                  $set: {
-                    userId: user.userId,
-                    recordKey: mKey,
-                    recordType: 'mistake',
-                    chapterId: chId,
-                    subjectId: subId,
-                    value: {
-                      questionId: item.questionId,
-                      subject: subId,
-                      chapter: chId,
-                      topic: item.topic || 'Core Concept',
-                      difficulty: item.difficulty || 'Moderate',
-                      question: item.questionSnapshot.question,
-                      options: item.questionSnapshot.options,
-                      correctIndex: item.correctIndex,
-                      explanation: item.questionSnapshot.explanation || '',
-                      concept: item.questionSnapshot.concept || '',
-                      lastSelectedIndex: item.selectedIndex,
-                      lastAttemptDate: offDateKey,
-                      lastAttemptAt: graded.submittedAt.getTime(),
-                      wrongCount: (prevM ? prevM.wrongCount : 0) + 1,
-                      revised: false,
-                      revisedAt: null,
-                      revisedSuccessCount: prevM ? (prevM.revisedSuccessCount || 0) : 0,
-                      aiRemediation: prevM ? prevM.aiRemediation : null,
-                      sourceMode: syntheticFrozen.examType || 'chapter_test',
-                      sourceTitle: syntheticFrozen.title || '',
-                      sourceAttemptId: syntheticFrozen.attemptId,
-                      revisionHistory: [
-                        ...prevHist,
-                        { action: 'missed', sourceMode: syntheticFrozen.examType || 'chapter_test', title: syntheticFrozen.title || '', selectedIndex: item.selectedIndex, at: graded.submittedAt.getTime(), dateKey: offDateKey }
-                      ].slice(-20)
-                    },
-                    updatedAt: now
-                  }
-                },
-                { upsert: true }
-              );
-            }
-          }
-          if (p.usedParentDoc && syntheticFrozen.chapterId && (syntheticFrozen.examType === 'chapter_test' || syntheticFrozen.examType === 'daily_chapter')) {
-            const chKey = `chapter:${syntheticFrozen.chapterId}`;
-            const [chMetaDoc, existingChDoc] = await Promise.all([
-              db.collection('chapters').findOne({ id: syntheticFrozen.chapterId }, { projection: { parentDocMeta: 1 } }),
-              db.collection('studentProgress').findOne({ userId: user.userId, recordKey: chKey })
-            ]);
-            const expectedCnt = Number(chMetaDoc?.parentDocMeta?.count) || 0;
-            const totalSets = Math.max(1, Math.ceil(expectedCnt / 100));
-            const batchId = p.parentDocBatchId || chMetaDoc?.parentDocMeta?.docBatchId || 'parent_doc';
-            const prevVal = existingChDoc?.value || {};
-            const flagPatch = {};
-            if (syntheticFrozen.examType === 'chapter_test') {
-              flagPatch.chapterTestDone = true;
-              flagPatch.parentDocChapterTestDoneFor = batchId;
-            } else {
-              flagPatch.dailyMcqDone = true;
-              if (p.parentDocAllInOne || totalSets === 1) {
-                flagPatch.parentDocDailySetsBatch = batchId;
-                flagPatch.parentDocCompletedSets = Array.from({ length: totalSets }, (_, i) => i);
-                flagPatch.parentDocDailyTestDoneFor = batchId;
-              } else if (Number.isInteger(p.parentDocSetIndex)) {
-                const prevSets = prevVal.parentDocDailySetsBatch === batchId && Array.isArray(prevVal.parentDocCompletedSets)
-                  ? prevVal.parentDocCompletedSets
-                  : [];
-                const nextSets = [...new Set([...prevSets, p.parentDocSetIndex])].sort((a, b) => a - b);
-                flagPatch.parentDocDailySetsBatch = batchId;
-                flagPatch.parentDocCompletedSets = nextSets;
-                if (Array.from({ length: totalSets }, (_, i) => i).every((idx) => nextSets.includes(idx))) {
-                  flagPatch.parentDocDailyTestDoneFor = batchId;
-                }
-              }
-            }
-            await db.collection('studentProgress').updateOne(
-              { userId: user.userId, recordKey: chKey },
-              { $set: { userId: user.userId, recordKey: chKey, recordType: 'chapter_state', chapterId: syntheticFrozen.chapterId, value: { ...prevVal, ...flagPatch, updatedAt: Date.now() }, updatedAt: now } },
-              { upsert: true }
-            );
-          }
+          await applyOfflineExamEffects(db, user.userId, {
+            ...syntheticFrozen,
+            questionIds: qIds,
+            usedGemini: Boolean(p.usedGemini),
+            usedParentDoc: Boolean(p.usedParentDoc),
+            parentDocBatchId: p.parentDocBatchId || null,
+            parentDocSetIndex: Number.isInteger(p.parentDocSetIndex) ? p.parentDocSetIndex : null,
+            parentDocAllInOne: Boolean(p.parentDocAllInOne)
+          }, graded, now);
           syncedIds.push(evt.id);
         } catch (err) {
           if (err && err.code === 11000) skippedDuplicateIds.push(evt.id);
@@ -398,6 +491,21 @@ module.exports = withAuth(async function handler(req, res) {
           }
         );
       }
+      syncedIds.push(evt.id);
+      continue;
+    }
+
+    if (evt.type === 'vocab_flag') {
+      const p = evt.payload || {};
+      const wordId = String(p.wordId || '').trim();
+      const field = p.field === 'savedByUsers' || p.field === 'favouriteByUsers' || p.field === 'masteredByUsers'
+        ? p.field
+        : (p.action === 'toggle_save' ? 'savedByUsers' : (p.action === 'toggle_favourite' ? 'favouriteByUsers' : (p.action === 'mark_mastered' ? 'masteredByUsers' : '')));
+      if (!wordId || !field) continue;
+      const updateOp = p.active
+        ? { $addToSet: { [field]: user.userId } }
+        : { $pull: { [field]: user.userId } };
+      await db.collection('vocabulary').updateOne({ wordId }, updateOp);
       syncedIds.push(evt.id);
     }
   }

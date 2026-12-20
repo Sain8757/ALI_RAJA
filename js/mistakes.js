@@ -170,7 +170,7 @@
         badge: 'Full Mock',
         badgeCls: 'badge-navy',
         title: ex.title || 'JMI Full Mock Exam',
-        subtitle: '90-Question Full Syllabus',
+        subtitle: `${ex.totalQuestions || 100}-Question Full Syllabus`,
         chapterId: null,
         total: ex.totalQuestions || 0,
         correct: ex.correctCount || 0,
@@ -498,6 +498,8 @@
 
     container.querySelectorAll('[data-hist-revise]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        filterSubject = 'all';
+        searchQuery = '';
         filterStatus = 'pending';
         filterSource = btn.getAttribute('data-hist-revise') || 'all';
         const ch = btn.getAttribute('data-hist-ch');

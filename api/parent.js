@@ -41,7 +41,7 @@ module.exports = withAuth(async function handler(req, res) {
   if (req.method === 'GET') {
     const tKey = todayKey();
     const tmKey = tomorrowKey();
-    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, todayStudyLogDoc, pushLogDoc, assignedTestDocs, doubtDocs] = await Promise.all([
+    const [sessions, studyPlan, tomorrowPlan, aiLogs, parentDoc, settingsDoc, recentWakeupsDocs, heartbeatDoc, todayStudyLogDoc, pushLogDoc, assignedTestDocs, doubtDocs, syncPulseDoc] = await Promise.all([
       db.collection('sessions').find({
         userId: student.userId,
         revoked: false,
@@ -60,7 +60,8 @@ module.exports = withAuth(async function handler(req, res) {
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `study_log:${tKey}` }),
       db.collection('studentProgress').findOne({ userId: student.userId, recordKey: `pushReminderLog:${tKey}` }),
       db.collection('studentProgress').find({ userId: student.userId, recordType: 'parent_assigned_test' }).sort({ updatedAt: -1 }).limit(20).toArray(),
-      db.collection('studentProgress').find({ userId: student.userId, recordType: 'student_doubt' }).sort({ updatedAt: -1 }).limit(30).toArray()
+      db.collection('studentProgress').find({ userId: student.userId, recordType: 'student_doubt' }).sort({ updatedAt: -1 }).limit(30).toArray(),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'syncPulse' })
     ]);
 
     const recentWakeups = recentWakeupsDocs.map((d) => d.value).filter(Boolean);
@@ -86,7 +87,7 @@ module.exports = withAuth(async function handler(req, res) {
       sessions,
       studyPlan,
       tomorrowPlan,
-      studentSettings: settingsDoc?.value || null,
+      studentSettings: settingsDoc?.value ? { ...settingsDoc.value, negativeMarking: false, negativeMarkValue: 0 } : null,
       disciplineLog: {
         todayWakeup,
         recentWakeups,
@@ -97,6 +98,7 @@ module.exports = withAuth(async function handler(req, res) {
       assignedTests,
       studentDoubts,
       recentAiLogs: aiLogs,
+      syncPulse: syncPulseDoc?.value || null,
       geminiKeys: buildPublicGeminiKeySummary(parentDoc?.geminiApiKeys || []),
       envGeminiKeyConfigured: Boolean(getOptionalEnv('GEMINI_API_KEY') || getOptionalEnv('GEMINI_API_KEYS'))
     });
@@ -184,8 +186,8 @@ module.exports = withAuth(async function handler(req, res) {
       ...(targetExamDate ? { targetExamDate } : {}),
       ...(body.examTotalQuestions ? { examTotalQuestions: Math.min(200, Math.max(10, Number(body.examTotalQuestions))) } : {}),
       ...(body.examDurationMinutes ? { examDurationMinutes: Math.min(240, Math.max(10, Number(body.examDurationMinutes))) } : {}),
-      ...(typeof body.negativeMarking === 'boolean' ? { negativeMarking: body.negativeMarking } : {}),
-      ...(body.negativeMarkValue !== undefined ? { negativeMarkValue: Math.max(0, Number(body.negativeMarkValue)) } : {}),
+      negativeMarking: false,
+      negativeMarkValue: 0,
       ...(typeof body.strictStudyOrder === 'boolean' ? { strictStudyOrder: body.strictStudyOrder } : {}),
       ...(typeof body.mistakesLockEnabled === 'boolean' ? { mistakesLockEnabled: body.mistakesLockEnabled } : {}),
       ...(body.mistakesLockLimit !== undefined ? { mistakesLockLimit: Math.min(50, Math.max(1, Number(body.mistakesLockLimit) || 5)) } : {}),
@@ -310,11 +312,79 @@ module.exports = withAuth(async function handler(req, res) {
     if (chapterIds.length === 0) {
       return sendError(res, 400, 'Select at least 1 chapter for the assigned test.', 'BAD_REQUEST');
     }
-    const questionCount = [10, 25, 50].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25;
-    const difficultyMode = ['Mixed', 'Easy', 'Moderate', 'Hard'].includes(body.difficultyMode) ? body.difficultyMode : 'Mixed';
-    const mistakesOnly = Boolean(body.mistakesOnly);
-    const title = String(body.title || '').trim().slice(0, 120) || `Parent Assigned Test (${questionCount} Qs)`;
+
+    const chapterDocs = await db.collection('chapters')
+      .find({ id: { $in: chapterIds } }, { projection: { id: 1, name: 1, subjectId: 1 } })
+      .toArray();
+    const chDocMap = new Map(chapterDocs.map((c) => [c.id, c]));
+    const chapterNames = chapterIds.map((cid) => chDocMap.get(cid)?.name || cid);
+
     const testId = `ptest_${Date.now().toString(36)}_${generateOpaqueToken(4)}`;
+    const rawJsonInput = body.questions !== undefined
+      ? body.questions
+      : (typeof body.rawJson === 'string' && body.rawJson.trim() ? body.rawJson.trim() : null);
+
+    let customQuestions = null;
+    let savedToBankCount = 0;
+    if (rawJsonInput !== null) {
+      const primaryCh = chDocMap.get(chapterIds[0]) || { id: chapterIds[0], subjectId: 'maths' };
+      let parsedOut;
+      try {
+        parsedOut = parseParentDocJsonQuestions(rawJsonInput, {
+          chapterId: primaryCh.id,
+          subjectId: primaryCh.subjectId,
+          docBatchId: `pat_${testId}`,
+          createdBy: req.auth.user.userId
+        });
+      } catch (parseErr) {
+        return sendError(res, 400, parseErr.message || 'Invalid JSON format.', 'INVALID_JSON');
+      }
+      if (!parsedOut.validDocs || parsedOut.validDocs.length === 0) {
+        return sendError(
+          res,
+          400,
+          `Koi valid MCQ nahi mila (${(parsedOut.errors || []).join(' | ') || 'check format'}).`,
+          'EMPTY_JSON_QUESTIONS'
+        );
+      }
+      customQuestions = parsedOut.validDocs.slice(0, 200).map((doc, idx) => ({
+        id: doc.id || `patq_${testId}_${idx}`,
+        subjectId: doc.subjectId,
+        chapterId: doc.chapterId,
+        subject: doc.subjectId,
+        chapter: doc.chapterId,
+        topic: doc.topic || 'Core Concept',
+        difficulty: doc.difficulty || 'Moderate',
+        type: doc.type || 'conceptual',
+        question: doc.question,
+        options: doc.options,
+        correctIndex: doc.correctIndex,
+        explanation: doc.explanation || '',
+        concept: doc.concept || '',
+        source: 'Parent Assigned JSON'
+      }));
+
+      if (body.saveToChapterBank === true && chDocMap.has(primaryCh.id)) {
+        const ops = parsedOut.validDocs.slice(0, 200).map((doc) => ({
+          updateOne: {
+            filter: { id: doc.id },
+            update: { $set: doc },
+            upsert: true
+          }
+        }));
+        if (ops.length > 0) {
+          await db.collection('questions').bulkWrite(ops, { ordered: false });
+          savedToBankCount = ops.length;
+          await syncChapterParentDocMeta(primaryCh.id, parsedOut.docBatchId);
+        }
+      }
+    }
+
+    const requestedCount = [10, 25, 50].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25;
+    const questionCount = customQuestions ? customQuestions.length : requestedCount;
+    const difficultyMode = ['Mixed', 'Easy', 'Moderate', 'Hard'].includes(body.difficultyMode) ? body.difficultyMode : 'Mixed';
+    const mistakesOnly = customQuestions ? false : Boolean(body.mistakesOnly);
+    const title = String(body.title || '').trim().slice(0, 120) || `Parent Assigned Test (${questionCount} Qs)`;
     const dueDateKey = (typeof body.dueDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dueDateKey))
       ? body.dueDateKey
       : todayKey();
@@ -323,9 +393,14 @@ module.exports = withAuth(async function handler(req, res) {
       testId,
       title,
       chapterIds,
+      chapterNames,
       questionCount,
       difficultyMode,
       mistakesOnly,
+      hasCustomQuestions: Boolean(customQuestions && customQuestions.length > 0),
+      customQuestionsCount: customQuestions ? customQuestions.length : 0,
+      ...(customQuestions ? { customQuestions } : {}),
+      savedToBankCount,
       dueDateKey,
       status: 'pending',
       assignedBy: req.auth.user.username,
@@ -351,7 +426,7 @@ module.exports = withAuth(async function handler(req, res) {
       },
       { upsert: true }
     );
-    return sendJson(res, 200, { ok: true, assignedTest: docVal });
+    return sendJson(res, 200, { ok: true, assignedTest: docVal, savedToBankCount });
   }
 
   if (action === 'delete_assigned_test') {
@@ -1519,18 +1594,22 @@ module.exports = withAuth(async function handler(req, res) {
     const chapterId = String(body.chapterId || '').trim();
     const field = String(body.field || '').trim();
     const value = Boolean(body.value);
-    const ALLOWED_SECTION_FIELDS = new Set(['aiNotesDone', 'vocabDone', 'ncertDone', 'chapterTestDone', 'dailyMcqDone', 'revisionDone']);
+    const ALLOWED_SECTION_FIELDS = new Set(['videoDone', 'aiNotesDone', 'vocabDone', 'ncertDone', 'chapterTestDone', 'dailyMcqDone', 'revisionDone']);
     if (!chapterId || !ALLOWED_SECTION_FIELDS.has(field)) {
       return sendError(res, 400, 'Valid chapterId and section field are required.', 'BAD_REQUEST');
     }
     const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1, subjectId: 1 } });
     if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
 
+    const nowMs = Date.now();
     const recKey = `chapter:${chapterId}`;
     const existingDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: recKey });
     const prev = existingDoc?.value || {};
-    const patch = { [field]: value };
-    if (field === 'aiNotesDone') {
+    const patch = { [field]: value, parentUpdatedAt: nowMs };
+    if (field === 'videoDone') {
+      patch.videoDoneByParent = value;
+      if (!value) patch.watchedVideos = {};
+    } else if (field === 'aiNotesDone') {
       patch.notesRead = value;
       patch.notesDoneByParent = value;
     } else if (field === 'vocabDone') {
@@ -1539,9 +1618,13 @@ module.exports = withAuth(async function handler(req, res) {
       patch.ncertDoneByParent = value;
     } else if (field === 'revisionDone') {
       patch.revisionMarked = value;
+    } else if (field === 'chapterTestDone') {
+      patch.chapterTestResetAt = value ? 0 : nowMs;
+    } else if (field === 'dailyMcqDone') {
+      patch.dailyMcqResetAt = value ? 0 : nowMs;
     }
 
-    const nextVal = { ...prev, ...patch, updatedAt: Date.now() };
+    const nextVal = { ...prev, ...patch, updatedAt: nowMs };
     await db.collection('studentProgress').updateOne(
       { userId: student.userId, recordKey: recKey },
       {
@@ -1575,8 +1658,8 @@ module.exports = withAuth(async function handler(req, res) {
         dailyMinutesGoal: Math.min(480, Math.max(10, Number(s.dailyMinutesGoal) || 45)),
         examTotalQuestions: Math.min(200, Math.max(10, Number(s.examTotalQuestions) || 100)),
         examDurationMinutes: Math.min(240, Math.max(10, Number(s.examDurationMinutes) || 120)),
-        negativeMarking: Boolean(s.negativeMarking),
-        negativeMarkValue: Math.max(0, Number(s.negativeMarkValue) || 0.25),
+        negativeMarking: false,
+        negativeMarkValue: 0,
         strictStudyOrder: Boolean(s.strictStudyOrder),
         mistakesLockEnabled: Boolean(s.mistakesLockEnabled),
         mistakesLockLimit: Math.min(50, Math.max(1, Number(s.mistakesLockLimit) || 5)),

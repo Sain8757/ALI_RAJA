@@ -321,22 +321,29 @@
         }
       }
 
-      const res = await global.ARApi.prepareExam({
-        examType,
-        chapterId: chapter.id,
-        questionCount: targetCount,
-        questionIds: generatedIds.length > 0 ? generatedIds : (effectiveUseLocked ? activeLock.questionIds : undefined),
-        useGemini: effectiveUseGemini && !geminiStoppedEarly && generatedIds.length === 0,
-        usedGemini: effectiveUseGemini || generatedIds.length > 0,
-        useLockedPaper: effectiveUseLocked,
-        useParentDoc: effectiveUseParentDoc,
-        parentDocSetIndex,
-        parentDocAllInOne,
-        difficulty
-      });
-      if (res && res.exam) {
-        prepared = res.exam;
-        await global.ARStorage.mergeQuestions(res.exam.questions || []);
+      try {
+        const res = await global.ARApi.prepareExam({
+          examType,
+          chapterId: chapter.id,
+          questionCount: targetCount,
+          questionIds: generatedIds.length > 0 ? generatedIds : (effectiveUseLocked ? activeLock.questionIds : undefined),
+          useGemini: effectiveUseGemini && !geminiStoppedEarly && generatedIds.length === 0,
+          usedGemini: effectiveUseGemini || generatedIds.length > 0,
+          useLockedPaper: effectiveUseLocked,
+          useParentDoc: effectiveUseParentDoc,
+          parentDocSetIndex,
+          parentDocAllInOne,
+          difficulty
+        });
+        if (res && res.exam) {
+          prepared = res.exam;
+          await global.ARStorage.mergeQuestions(res.exam.questions || []);
+        }
+      } catch (prepErr) {
+        if (prepErr && ['NCERT_PDF_REQUIRED', 'MASTERY_LOCK_ACTIVE', 'STRICT_STUDY_ORDER', 'CHAPTER_LOCKED'].includes(prepErr.code)) {
+          throw prepErr;
+        }
+        prepared = null;
       }
     }
 
@@ -474,6 +481,10 @@
     }
 
     const subjects = await global.ARStorage.getSubjects();
+    sectionNameLookup = {
+      pyq: 'JMI PYQ',
+      ...Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]))
+    };
     const chapters = subjects.flatMap((subject) => (subject.chapters || []).map((chapter) => ({
       ...chapter,
       subjectId: chapter.subjectId || subject.id,
@@ -640,11 +651,37 @@
     }
   }
 
+  async function getLocalFullMockLockStatus() {
+    const [subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams] = await Promise.all([
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getQuestions(),
+      global.ARStorage.getAllAttempts(),
+      global.ARStorage.getAllMockResults(),
+      global.ARStorage.getAllMistakes(),
+      global.ARStorage.getAllChapterStates(),
+      global.ARStorage.getChapterTestResults(),
+      global.ARStorage.getDailyChapterExamResults()
+    ]);
+    const stats = global.ARAnalytics.buildChapterAndSubjectStats({
+      subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams
+    });
+    return global.ARAnalytics.getFullMockUnlockStatus(stats);
+  }
+
   async function launchRetakeExam(container, sourceReport) {
     if (!sourceReport) throw new Error('Saved test record not found.');
+    if ((sourceReport.examType || 'mock_exam') === 'mock_exam') {
+      const mockLock = await getLocalFullMockLockStatus();
+      if (mockLock.locked) {
+        throw new Error(`Full JMI Mock Test is locked until all ${mockLock.totalChapters} chapters are completed (${mockLock.chaptersCompleted}/${mockLock.totalChapters} done).`);
+      }
+    }
     stopExamTimer();
     const subjects = await global.ARStorage.getSubjects();
-    sectionNameLookup = Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]));
+    sectionNameLookup = {
+      pyq: 'JMI PYQ',
+      ...Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]))
+    };
 
     const sourceAttemptId = sourceReport.attemptId || sourceReport.id;
     let prepared = null;
@@ -694,7 +731,7 @@
         subjectId: sourceReport.subjectId || null,
         title: `${baseTitle} (Retake)`,
         marksPerQuestion: sourceReport.marksPerQuestion || 1,
-        negativeMarking: Boolean(sourceReport.negativeMarkingApplied),
+        negativeMarking: Boolean(sourceReport.negativeMarkingApplied ?? sourceReport.negativeMarking),
         negativeMarkValue: Number(sourceReport.negativeMarkValue || 0),
         durationSec,
         questionLimitSec: qLimit,
@@ -743,14 +780,22 @@
 
   async function renderExamView(container, options = {}) {
     stopExamTimer();
-    const [settings, subjects, questions, savedExam, mockHistory, mistakes] = await Promise.all([
+    const [settings, subjects, questions, savedExam, mockHistory, mistakes, attempts, chapterStates, chapterTests, dailyChapterExams] = await Promise.all([
       global.ARStorage.getSettings(),
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
       global.ARStorage.getActiveExam(),
       global.ARStorage.getAllMockResults(),
-      global.ARStorage.getAllMistakes()
+      global.ARStorage.getAllMistakes(),
+      global.ARStorage.getAllAttempts(),
+      global.ARStorage.getAllChapterStates(),
+      global.ARStorage.getChapterTestResults(),
+      global.ARStorage.getDailyChapterExamResults()
     ]);
+    const chStatsSummary = global.ARAnalytics.buildChapterAndSubjectStats({
+      subjects, questions, attempts, mockExams: mockHistory, mistakes, chapterStates, chapterTests, dailyChapterExams
+    });
+    const syllabusLock = global.ARAnalytics.getFullMockUnlockStatus(chStatsSummary);
     const pendingMistakesCount = (mistakes || []).filter((m) => !m.revised).length;
     const mistakesLockLimit = Number(settings.mistakesLockLimit || 5);
     const mistakesLocked = Boolean(settings.mistakesLockEnabled && pendingMistakesCount >= mistakesLockLimit);
@@ -763,7 +808,7 @@
         await finalizeExamSubmission(container, true);
         return;
       }
-      if (options.autoResume) {
+      if (options.autoResume && !(syllabusLock.locked && savedExam.examType === 'mock_exam')) {
         activeExam = savedExam;
         activeExam.lastSwitchMs = Date.now();
         enterExamSimulator(container);
@@ -777,6 +822,7 @@
     const totalSec = effectiveTotal * 70;
     const durationLabel = global.ARTimer.formatHumanDuration(totalSec);
     const esc = global.ARAnalytics.escapeHtml;
+    const savedMockBlocked = Boolean(savedExam && savedExam.examType === 'mock_exam' && syllabusLock.locked);
 
     const resumeBanner = savedExam ? `
       <div class="notice-banner is-warning" style="margin-bottom:18px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
@@ -785,9 +831,33 @@
           <span class="small-note">${esc(savedExam.title)} • Remaining: ${global.ARTimer.formatDuration(Math.ceil((savedExam.deadlineMs - Date.now()) / 1000))}</span>
         </div>
         <div class="row-wrap">
-          <button type="button" class="btn btn-primary btn-sm" id="exam-resume-btn">Resume Exam</button>
+          <button type="button" class="btn btn-primary btn-sm" id="exam-resume-btn" ${savedMockBlocked ? 'disabled' : ''}>
+            ${savedMockBlocked ? 'Locked 🔒' : 'Resume Exam'}
+          </button>
           <button type="button" class="btn btn-danger btn-sm" id="exam-discard-btn">Discard</button>
         </div>
+      </div>
+    ` : '';
+
+    const pendingSubjectsHtml = syllabusLock.locked
+      ? syllabusLock.pendingSubjects.slice(0, 6).map((s) => (
+          `<span class="badge badge-neutral">${esc(s.shortName || s.name)}: ${s.completedChapters}/${s.totalChapters}</span>`
+        )).join(' ')
+      : '';
+
+    const syllabusLockBanner = syllabusLock.locked ? `
+      <div class="notice-banner is-warning" style="margin-bottom:18px;flex-direction:column;align-items:stretch;gap:10px;">
+        <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <strong>🔒 Full JMI Mock Test Locked (${syllabusLock.chaptersCompleted} / ${syllabusLock.totalChapters} Chapters Complete)</strong><br>
+            <span class="small-note">Jab tak har chapter ke 5/5 sections complete nahi hote (${syllabusLock.remainingChapters} chapters baaki hain), Full JMI Mock Test option nahi khulega.</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="exam-go-learn">Complete Chapters &rarr;</button>
+        </div>
+        <div class="progress-track" style="height:8px;">
+          <div class="progress-fill" style="width:${syllabusLock.progressPct}%;"></div>
+        </div>
+        ${pendingSubjectsHtml ? `<div class="row-wrap" style="gap:6px;">${pendingSubjectsHtml}</div>` : ''}
       </div>
     ` : '';
 
@@ -800,9 +870,10 @@
         <button type="button" class="btn btn-secondary btn-sm" id="exam-home-btn">&larr; Home</button>
       </div>
 
+      ${syllabusLockBanner}
       ${resumeBanner}
 
-      ${mistakesLocked ? `
+      ${!syllabusLock.locked && mistakesLocked ? `
         <div class="notice-banner is-warning" style="margin-bottom:18px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
             <strong>Pending Mistakes Lock Active (Parent Rule)</strong><br>
@@ -833,13 +904,17 @@
             </div>
             <div class="stat-tile">
               <div class="stat-label">Negative Marking</div>
-              <div class="stat-val">${settings.negativeMarking ? `-${settings.negativeMarkValue}` : 'None'}</div>
-              <div class="stat-hint">Configurable by Parent</div>
+              <div class="stat-val">None (0)</div>
+              <div class="stat-hint">JMI Rule: No Minus Marking</div>
             </div>
           </div>
 
-          <button type="button" class="btn btn-primary btn-lg" style="width:100%;" id="exam-start-btn" ${(effectiveTotal === 0 || mistakesLocked) ? 'disabled' : ''}>
-            ${mistakesLocked ? `Locked — Revise Mistakes First (${pendingMistakesCount}/${mistakesLockLimit})` : `Download &amp; Start Mock Exam (${effectiveTotal} Qs)`}
+          <button type="button" class="btn btn-primary btn-lg" style="width:100%;" id="exam-start-btn" ${(effectiveTotal === 0 || syllabusLock.locked || mistakesLocked) ? 'disabled' : ''}>
+            ${syllabusLock.locked
+              ? `🔒 Locked — Complete All ${syllabusLock.totalChapters} Chapters (${syllabusLock.chaptersCompleted}/${syllabusLock.totalChapters})`
+              : (mistakesLocked
+                ? `Locked — Revise Mistakes First (${pendingMistakesCount}/${mistakesLockLimit})`
+                : `Download &amp; Start Mock Exam (${effectiveTotal} Qs)`)}
           </button>
         </div>
 
@@ -874,7 +949,7 @@
                     <td>
                       <div class="row-wrap" style="gap:6px;">
                         <button type="button" class="btn btn-subtle btn-sm" data-mh-rep="${esc(m.id || m.attemptId)}">Report</button>
-                        <button type="button" class="btn btn-primary btn-sm" data-mh-retake="${esc(m.id || m.attemptId)}">Retake</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-mh-retake="${esc(m.id || m.attemptId)}" ${syllabusLock.locked ? 'disabled title="Complete all chapters to unlock Mock Test"' : ''}>${syllabusLock.locked ? 'Locked 🔒' : 'Retake'}</button>
                       </div>
                     </td>
                   </tr>
@@ -886,6 +961,7 @@
       </div>
     `;
 
+    container.querySelector('#exam-go-learn')?.addEventListener('click', () => global.ARApp.navigate('learn'));
     container.querySelector('#exam-go-mistakes')?.addEventListener('click', () => global.ARApp.navigate('mistakes'));
     container.querySelectorAll('[data-mh-rep]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('results', { reportId: btn.getAttribute('data-mh-rep') }));
@@ -909,6 +985,10 @@
 
     container.querySelector('#exam-home-btn').addEventListener('click', () => global.ARApp.navigate('dashboard'));
     container.querySelector('#exam-resume-btn')?.addEventListener('click', () => {
+      if (savedExam?.examType === 'mock_exam' && syllabusLock.locked) {
+        global.ARApp.showToast(`Full JMI Mock Test locked (${syllabusLock.chaptersCompleted}/${syllabusLock.totalChapters} chapters).`, 'warning');
+        return;
+      }
       activeExam = savedExam;
       activeExam.lastSwitchMs = Date.now();
       enterExamSimulator(container);
@@ -922,6 +1002,10 @@
     });
 
     container.querySelector('#exam-start-btn').addEventListener('click', async () => {
+      if (syllabusLock.locked) {
+        global.ARApp.showToast(`Full JMI Mock Test locked! Complete all ${syllabusLock.totalChapters} chapters first.`, 'warning');
+        return;
+      }
       if (savedExam) {
         const ok = await global.ARApp.confirmDialog('Start New Mock Exam?', 'This will replace your unfinished exam.');
         if (!ok) return;
@@ -939,7 +1023,13 @@
             prepared = res.exam;
             await global.ARStorage.mergeQuestions(res.exam.questions || []);
           }
-        } catch (_err) {
+        } catch (err) {
+          if (err && (err.code === 'SYLLABUS_INCOMPLETE' || err.status === 403)) {
+            global.ARApp.showToast(err.message || 'Complete all chapters first to unlock Full JMI Mock Test.', 'warning');
+            btn.disabled = true;
+            btn.textContent = '🔒 Locked — Complete All Chapters First';
+            return;
+          }
           prepared = null;
         }
       }
@@ -958,8 +1048,8 @@
           questionLimitSec: 70,
           lockAnswerOnSelect: true,
           marksPerQuestion: settings.marksPerQuestion || 1,
-          negativeMarking: Boolean(settings.negativeMarking),
-          negativeMarkValue: Number(settings.negativeMarkValue || 0),
+          negativeMarking: false,
+          negativeMarkValue: 0,
           questions: selectedQuestions,
           offlinePrepared: true
         };
@@ -1352,6 +1442,7 @@
       chapterId: exam.chapterId || null,
       chapterIds: exam.chapterIds || [],
       subjectId: exam.subjectId || null,
+      assignedTestId: exam.assignedTestId || null,
       title: exam.title,
       usedGemini: Boolean(exam.usedGemini),
       startedAt: exam.startedAtMs,
@@ -1472,23 +1563,35 @@
     const questionCount = cfg.questionCount ?? 'all';
 
     let prepared = null;
+    let onlineErr = null;
     if (navigator.onLine && global.ARApi?.getCsrfToken()) {
-      const prepRes = await global.ARApi.prepareExam({
-        examType: 'pyq_paper',
-        pyqYear: cleanYear,
-        questionCount,
-        syllabusSubjectId,
-        syllabusChapterId,
-        syllabusTrack,
-        filterLabel,
-        preserveOrder
-      });
-      prepared = prepRes && prepRes.exam;
-    } else {
-      const [settings, allQs] = await Promise.all([
-        global.ARStorage.getSettings(),
-        global.ARStorage.getQuestions()
-      ]);
+      try {
+        const prepRes = await global.ARApi.prepareExam({
+          examType: 'pyq_paper',
+          pyqYear: cleanYear,
+          questionCount,
+          syllabusSubjectId,
+          syllabusChapterId,
+          syllabusTrack,
+          filterLabel,
+          preserveOrder
+        });
+        prepared = prepRes && prepRes.exam;
+      } catch (err) {
+        onlineErr = err;
+        prepared = null;
+      }
+    }
+    const [settings, subjects, allQs] = await Promise.all([
+      global.ARStorage.getSettings(),
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getQuestions()
+    ]);
+    sectionNameLookup = {
+      pyq: 'JMI PYQ',
+      ...Object.fromEntries((subjects || []).map((s) => [s.id, s.shortName || s.name]))
+    };
+    if (!prepared) {
       const pyqChapterId = isAllYears ? 'pyq-all' : `pyq-${cleanYear}`;
       let pool = (allQs || []).filter((q) => (isAllYears ? (q.isPyq || String(q.chapterId || '').startsWith('pyq-')) : q.chapterId === pyqChapterId) && !q.disabledByParent);
       if (syllabusSubjectId) pool = pool.filter((q) => q.syllabusSubjectId === syllabusSubjectId);
@@ -1497,7 +1600,7 @@
       pool.sort((a, b) => (Number(a.pyqYear) || 0) - (Number(b.pyqYear) || 0) || (Number(a.questionNumber) || 999) - (Number(b.questionNumber) || 999));
       const picked = (questionCount === 'all' || Number(questionCount) >= pool.length) ? pool : pool.slice(0, Math.max(1, Number(questionCount) || pool.length));
       if (picked.length === 0) {
-        throw new Error('Offline mode: No cached PYQ JSON questions found for this selection.');
+        throw onlineErr || new Error('Offline mode: No cached PYQ JSON questions found for this selection.');
       }
       const durationSec = picked.length * 70;
       const attemptId = `pyqoff_${Date.now().toString(36)}`;
@@ -1511,8 +1614,8 @@
         questionLimitSec: 70,
         lockAnswerOnSelect: true,
         marksPerQuestion: settings.marksPerQuestion || 1,
-        negativeMarking: Boolean(settings.negativeMarking),
-        negativeMarkValue: Number(settings.negativeMarkValue || 0.25),
+        negativeMarking: false,
+        negativeMarkValue: 0,
         questions: picked
       };
     }
@@ -1587,33 +1690,39 @@
     }
 
     if (!prepared) {
-      const chSet = new Set(assignedTest.chapterIds);
-      const qMap = new Map(allQuestions.map((q) => [q.id, q]));
-      let pool = [];
-      if (assignedTest.mistakesOnly) {
-        pool = mistakes
-          .filter((m) => chSet.has(m.chapter) && m.question)
-          .map((m) => qMap.get(m.questionId) || ({
-            id: m.questionId,
-            subjectId: m.subject,
-            chapterId: m.chapter,
-            subject: m.subject,
-            chapter: m.chapter,
-            topic: m.topic || 'Core Concept',
-            difficulty: m.difficulty || 'Moderate',
-            question: m.question,
-            options: m.options || [],
-            correctIndex: Number(m.correctIndex || 0),
-            explanation: m.explanation || ''
-          }));
+      const customList = Array.isArray(assignedTest.customQuestions) ? assignedTest.customQuestions : [];
+      let selected = [];
+      if (customList.length > 0) {
+        selected = customList.slice(0, 200);
+      } else {
+        const chSet = new Set(assignedTest.chapterIds);
+        const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+        let pool = [];
+        if (assignedTest.mistakesOnly) {
+          pool = mistakes
+            .filter((m) => chSet.has(m.chapter) && m.question)
+            .map((m) => qMap.get(m.questionId) || ({
+              id: m.questionId,
+              subjectId: m.subject,
+              chapterId: m.chapter,
+              subject: m.subject,
+              chapter: m.chapter,
+              topic: m.topic || 'Core Concept',
+              difficulty: m.difficulty || 'Moderate',
+              question: m.question,
+              options: m.options || [],
+              correctIndex: Number(m.correctIndex || 0),
+              explanation: m.explanation || ''
+            }));
+        }
+        if (pool.length < (assignedTest.questionCount || 25)) {
+          const seen = new Set(pool.map((q) => q.id));
+          const extra = allQuestions.filter((q) => chSet.has(q.chapterId || q.chapter) && !seen.has(q.id));
+          pool = [...pool, ...extra];
+        }
+        const target = Math.min(pool.length, Number(assignedTest.questionCount || 25));
+        selected = selectLocalBalancedQuestions(pool, subjects, target, null);
       }
-      if (pool.length < (assignedTest.questionCount || 25)) {
-        const seen = new Set(pool.map((q) => q.id));
-        const extra = allQuestions.filter((q) => chSet.has(q.chapterId || q.chapter) && !seen.has(q.id));
-        pool = [...pool, ...extra];
-      }
-      const target = Math.min(pool.length, Number(assignedTest.questionCount || 25));
-      const selected = selectLocalBalancedQuestions(pool, subjects, target, null);
       if (selected.length === 0) throw new Error('No questions available for this Parent Assigned Test yet.');
       const now = Date.now();
       const durationSec = selected.length * 70;
@@ -1624,8 +1733,8 @@
         chapterIds: assignedTest.chapterIds,
         title: assignedTest.title || 'Parent Assigned Test',
         marksPerQuestion: settings.marksPerQuestion || 1,
-        negativeMarking: Boolean(settings.negativeMarking),
-        negativeMarkValue: Number(settings.negativeMarkValue || 0),
+        negativeMarking: false,
+        negativeMarkValue: 0,
         durationSec,
         questionLimitSec: 70,
         lockAnswerOnSelect: true,

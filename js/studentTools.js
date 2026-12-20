@@ -696,8 +696,9 @@
       dock.className = 'focus-dock';
       document.body.appendChild(dock);
     }
+    const esc = global.ARAnalytics?.escapeHtml || ((s) => String(s || ''));
     dock.innerHTML = `
-      <button type="button" class="btn btn-subtle btn-sm" id="fd-open-modal" style="padding:3px 8px;">🎯 ${focusState.modeLabel}</button>
+      <button type="button" class="btn btn-subtle btn-sm" id="fd-open-modal" style="padding:3px 8px;">🎯 ${esc(focusState.modeLabel)}</button>
       <strong class="focus-dock-time">${formatMmSs(focusState.remainingSec)}</strong>
       <button type="button" class="btn btn-secondary btn-sm" id="fd-toggle">${focusState.running ? 'Pause' : 'Resume'}</button>
       <button type="button" class="btn btn-ghost btn-sm" style="color:#fff;" id="fd-stop" title="Stop Timer">&times;</button>
@@ -951,7 +952,7 @@
     const groups = [
       { key: 'math', label: 'Mathematics', maxMarks: 30, ids: new Set(['math-old', 'math-new']) },
       { key: 'science', label: 'Science', maxMarks: 25, ids: new Set(['science-old', 'science-new']) },
-      { key: 'english', label: 'English', maxMarks: 25, ids: new Set(['english-grammar', 'supplementary-notes']) },
+      { key: 'english', label: 'English', maxMarks: 25, ids: new Set(['english-grammar', 'supplementary']) },
       { key: 'sst', label: 'Social Science', maxMarks: 20, ids: new Set(['history', 'geography', 'civics', 'exploring-society']) }
     ];
 
