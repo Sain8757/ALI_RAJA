@@ -1472,6 +1472,16 @@
     // TAB 1: Today's Report, App Time Map, Mission %, Pending Aging & Mistakes
     // =====================================================
     function renderOverviewTab(panel) {
+      const openAccMap = (global._parentOpenAcc && typeof global._parentOpenAcc === 'object')
+        ? global._parentOpenAcc
+        : (global._parentOpenAcc = { mission: true });
+      const accOpenAttr = (key, defaultOpen = false) => {
+        const isOpen = Object.prototype.hasOwnProperty.call(openAccMap, key)
+          ? Boolean(openAccMap[key])
+          : defaultOpen;
+        return isOpen ? 'open' : '';
+      };
+
       const todayIso = global.ARStorage.todayKey();
       const yestDate = new Date();
       yestDate.setDate(yestDate.getDate() - 1);
@@ -1671,40 +1681,58 @@
           </div>
 
           ${pendingDoubts.length > 0 ? `
-            <div class="card par-mod-card is-mod-alert" style="border-radius:18px;">
-              <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
-                <div>
-                  <span class="badge badge-danger">${pendingDoubts.length} Doubt(s) Sent by Ali</span>
-                  <h2 class="section-heading" style="margin:4px 0 0;">Ali&rsquo;s Live Doubt Queue (Shaam ko Samjhayein)</h2>
+            <details class="par-acc par-mod-card is-mod-alert" data-par-acc="doubts" ${accOpenAttr('doubts', false)}>
+              <summary>
+                <div class="par-acc-left">
+                  <span class="par-mod-ico is-alert">${ico('zap', 16)}</span>
+                  <div class="par-acc-title-wrap">
+                    <span class="par-acc-title">Ali&rsquo;s Live Doubt Queue</span>
+                    <span class="par-acc-sub">Shaam ko samjhane ke liye bheje gaye doubts</span>
+                  </div>
+                </div>
+                <div class="par-acc-right">
+                  <span class="badge badge-danger">${pendingDoubts.length} Pending</span>
+                  <span class="par-acc-chevron">▾</span>
+                </div>
+              </summary>
+              <div class="par-acc-body">
+                <div class="par-item-grid">
+                  ${pendingDoubts.slice(0, 8).map((d) => `
+                    <div class="par-item-card">
+                      <div class="par-item-head">
+                        <div>
+                          <span class="badge badge-sky">${esc(d.subjectName || 'Subject')}</span>
+                          <strong style="color:var(--navy-900);display:block;margin-top:4px;">${esc(d.chapterTitle || d.chapterId || 'Chapter')}</strong>
+                        </div>
+                        <span class="small-note">${new Date(d.createdAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
+                      </div>
+                      ${d.questionText ? `<div class="small-note" style="font-weight:700;color:var(--navy-900);">${esc(d.questionText)}</div>` : ''}
+                      ${d.note ? `<div class="small-note">Note: ${esc(d.note)}</div>` : ''}
+                      <div class="row-wrap" style="gap:6px;margin-top:4px;">
+                        <button type="button" class="btn btn-primary btn-sm" data-resolve-doubt="${esc(d.doubtId)}" ${!navigator.onLine ? 'disabled' : ''}>✓ Mark Explained</button>
+                        ${d.chapterId ? `<button type="button" class="btn btn-secondary btn-sm" data-pin-priority="${esc(d.chapterId)}" ${!navigator.onLine ? 'disabled' : ''}>Pin Priority</button>` : ''}
+                      </div>
+                    </div>
+                  `).join('')}
                 </div>
               </div>
-              <div class="par-item-grid">
-                ${pendingDoubts.slice(0, 8).map((d) => `
-                  <div class="par-item-card">
-                    <div class="par-item-head">
-                      <div>
-                        <span class="badge badge-sky">${esc(d.subjectName || 'Subject')}</span>
-                        <strong style="color:var(--navy-900);display:block;margin-top:4px;">${esc(d.chapterTitle || d.chapterId || 'Chapter')}</strong>
-                      </div>
-                      <span class="small-note">${new Date(d.createdAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
-                    </div>
-                    ${d.questionText ? `<div class="small-note" style="font-weight:700;color:var(--navy-900);">${esc(d.questionText)}</div>` : ''}
-                    ${d.note ? `<div class="small-note">Note: ${esc(d.note)}</div>` : ''}
-                    <div class="row-wrap" style="gap:6px;margin-top:4px;">
-                      <button type="button" class="btn btn-primary btn-sm" data-resolve-doubt="${esc(d.doubtId)}" ${!navigator.onLine ? 'disabled' : ''}>✓ Mark Explained</button>
-                      ${d.chapterId ? `<button type="button" class="btn btn-secondary btn-sm" data-pin-priority="${esc(d.chapterId)}" ${!navigator.onLine ? 'disabled' : ''}>Pin Priority</button>` : ''}
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
+            </details>
           ` : ''}
 
           ${dailyMission ? `
-            <details class="card par-acc par-mod-card is-mod-daily" open style="border-radius:18px;">
+            <details class="par-acc par-mod-card is-mod-daily" data-par-acc="mission" ${accOpenAttr('mission', true)}>
               <summary>
-                <span>Today&rsquo;s 4-Chapter Goal (${missionAvgPct}% Avg Progress)</span>
-                <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Completed</span>
+                <div class="par-acc-left">
+                  <span class="par-mod-ico is-daily">${ico('check', 16)}</span>
+                  <div class="par-acc-title-wrap">
+                    <span class="par-acc-title">Today&rsquo;s 4-Chapter Goal</span>
+                    <span class="par-acc-sub">Avg progress ${missionAvgPct}% &bull; Tap to view/hide chapters</span>
+                  </div>
+                </div>
+                <div class="par-acc-right">
+                  <span class="badge ${dailyMission.completedCount >= 4 ? 'badge-success' : 'badge-navy'}">${dailyMission.completedCount}/4 Done</span>
+                  <span class="par-acc-chevron">▾</span>
+                </div>
               </summary>
               <div class="par-acc-body">
                 <div class="progress-track" style="height:8px;margin-bottom:12px;">
@@ -1750,12 +1778,30 @@
             </details>
           ` : ''}
 
-          <div class="card par-mod-card is-mod-report" style="border-radius:18px;">
-            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-              <div>
-                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('tests', 16)}</span> Question Activity, Time &amp; Chapter Filter</h2>
-                <p class="small-note" style="margin:3px 0 0;">Aaj vs Kal comparison, har chapter ke attempts &amp; app pe kahan kitna time diya</p>
+          <div class="par-acc-toolbar">
+            <span class="small-note" style="font-weight:700;color:var(--navy-900);">Detailed Reports &amp; Insights (Tap card to expand)</span>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="par-acc-expand-all">Expand All</button>
+              <button type="button" class="btn btn-subtle btn-sm" id="par-acc-collapse-all">Collapse All</button>
+            </div>
+          </div>
+
+          <details class="par-acc par-mod-card is-mod-report" data-par-acc="activity" ${accOpenAttr('activity', false)}>
+            <summary>
+              <div class="par-acc-left">
+                <span class="par-mod-ico is-report">${ico('tests', 16)}</span>
+                <div class="par-acc-title-wrap">
+                  <span class="par-acc-title">Question Activity, App Time &amp; AI Summary</span>
+                  <span class="par-acc-sub">Aaj vs Kal, area-wise time &amp; chapter filter</span>
+                </div>
               </div>
+              <div class="par-acc-right">
+                <span class="badge badge-sky">Aaj: ${todaySnap.totalQuestions} Qs &bull; ${todaySnap.accuracy}%</span>
+                <span class="par-acc-chevron">▾</span>
+              </div>
+            </summary>
+            <div class="par-acc-body">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
               <div class="row-wrap" style="gap:8px;align-items:center;">
                 <button type="button" class="btn btn-primary btn-sm" id="par-ai-report-btn" ${!navigator.onLine ? 'disabled' : ''}>
                   ${ico('sparkles', 15)} AI Summary
@@ -1925,12 +1971,22 @@
                 </div>
               </details>
             ` : `<div class="notice-banner is-info">${esc(periodHeadingLabel)} me Ali ne abhi tak koi question solve nahi kiya hai.</div>`}
-          </div>
+            </div>
+          </details>
 
-          <details class="card par-acc par-mod-card is-mod-locks" ${repeatLowAccChapters.length > 0 ? 'open' : ''} style="border-radius:18px;">
+          <details class="par-acc par-mod-card is-mod-locks" data-par-acc="repeat" ${accOpenAttr('repeat', false)}>
             <summary>
-              <span>⚠ Repeated Attempts, Low Accuracy (&lt;100%) Watchlist</span>
-              <span class="badge ${repeatLowAccChapters.length > 0 ? 'badge-warning' : 'badge-success'}">${repeatLowAccChapters.length} Chapters</span>
+              <div class="par-acc-left">
+                <span class="par-mod-ico is-locks">${ico('repeat', 16)}</span>
+                <div class="par-acc-title-wrap">
+                  <span class="par-acc-title">Repeated Attempts, Low Accuracy (&lt;100%)</span>
+                  <span class="par-acc-sub">Jahan Ali baar-baar test de raha par 100% nahi aaya</span>
+                </div>
+              </div>
+              <div class="par-acc-right">
+                <span class="badge ${repeatLowAccChapters.length > 0 ? 'badge-warning' : 'badge-success'}">${repeatLowAccChapters.length} Ch</span>
+                <span class="par-acc-chevron">▾</span>
+              </div>
             </summary>
             <div class="par-acc-body">
               <p class="small-note" style="margin-top:0;">Wo chapters (khaaskar Parent-uploaded MCQs/PDF wale) jahan Ali baar-baar test/practice de raha hai par abhi tak 100% accuracy nahi laaya:</p>
@@ -1966,10 +2022,19 @@
             </div>
           </details>
 
-          <details class="card par-acc par-mod-card is-mod-alert" ${mistakeChapterRows.length > 0 ? 'open' : ''} style="border-radius:18px;">
+          <details class="par-acc par-mod-card is-mod-alert" data-par-acc="mistakes" ${accOpenAttr('mistakes', false)}>
             <summary>
-              <span>❌ Chapter-Wise Mistakes Frequency (${mistakeChapterRows.length} Chapters)</span>
-              <span class="badge ${pendingMistakeCount > 0 ? 'badge-danger' : 'badge-success'}">${pendingMistakeCount} Pending</span>
+              <div class="par-acc-left">
+                <span class="par-mod-ico is-alert">${ico('zap', 16)}</span>
+                <div class="par-acc-title-wrap">
+                  <span class="par-acc-title">Chapter-Wise Mistakes Frequency</span>
+                  <span class="par-acc-sub">Kis chapter mein kitni baar galtiyan hui hain</span>
+                </div>
+              </div>
+              <div class="par-acc-right">
+                <span class="badge ${pendingMistakeCount > 0 ? 'badge-danger' : 'badge-success'}">${pendingMistakeCount} Pending</span>
+                <span class="par-acc-chevron">▾</span>
+              </div>
             </summary>
             <div class="par-acc-body">
               <p class="small-note" style="margin-top:0;">Kis chapter me Ali ne kul kitni baar galtiyan ki hain, repeated wrong questions, aur pending vs revised count:</p>
@@ -2005,10 +2070,19 @@
             </div>
           </details>
 
-          <details class="card par-acc par-mod-card is-mod-mission" style="border-radius:18px;">
+          <details class="par-acc par-mod-card is-mod-mission" data-par-acc="pending" ${accOpenAttr('pending', false)}>
             <summary>
-              <span>⏳ Pending Chapters Aging (${pendingChapters.length}/${summary.totalChapters} Baaki)</span>
-              <span class="badge badge-warning">${startedPendingCount} Started</span>
+              <div class="par-acc-left">
+                <span class="par-mod-ico is-mission">${ico('clock', 16)}</span>
+                <div class="par-acc-title-wrap">
+                  <span class="par-acc-title">Pending Chapters Aging</span>
+                  <span class="par-acc-sub">${pendingChapters.length}/${summary.totalChapters} chapters abhi complete nahi hue</span>
+                </div>
+              </div>
+              <div class="par-acc-right">
+                <span class="badge badge-warning">${startedPendingCount} Started</span>
+                <span class="par-acc-chevron">▾</span>
+              </div>
             </summary>
             <div class="par-acc-body">
               <div class="row-wrap" style="justify-content:space-between;gap:8px;margin-bottom:10px;align-items:center;">
@@ -2024,10 +2098,19 @@
           </details>
 
           ${jmiReadiness ? `
-            <details class="card par-acc par-mod-card is-mod-mission" style="border-radius:18px;">
+            <details class="par-acc par-mod-card is-mod-mission" data-par-acc="jmi" ${accOpenAttr('jmi', false)}>
               <summary>
-                <span>🎯 JMI Entrance 2027 Readiness (${jmiReadiness.daysLeft}d left)</span>
-                <span class="badge ${jmiReadiness.totalProjected >= 75 ? 'badge-success' : 'badge-navy'}">Score: ${jmiReadiness.totalProjected}/100</span>
+                <div class="par-acc-left">
+                  <span class="par-mod-ico is-daily">${ico('target', 16)}</span>
+                  <div class="par-acc-title-wrap">
+                    <span class="par-acc-title">JMI Entrance 2027 Readiness</span>
+                    <span class="par-acc-sub">${jmiReadiness.daysLeft} days left &bull; Subject-wise projected score</span>
+                  </div>
+                </div>
+                <div class="par-acc-right">
+                  <span class="badge ${jmiReadiness.totalProjected >= 75 ? 'badge-success' : 'badge-navy'}">${jmiReadiness.totalProjected}/100</span>
+                  <span class="par-acc-chevron">▾</span>
+                </div>
               </summary>
               <div class="par-acc-body">
                 <div class="par-live-grid">
@@ -2042,10 +2125,19 @@
             </details>
           ` : ''}
 
-          <details class="card par-acc" style="border-radius:18px;">
+          <details class="par-acc" data-par-acc="weekly" ${accOpenAttr('weekly', false)}>
             <summary>
-              <span>Weekly Report Card &amp; Weak Areas (7d: ${weeklyQuestions} Qs &bull; ${global.ARTimer.formatHumanDuration(weeklySeconds)})</span>
-              <span class="badge badge-sky">Acc ${summary.averageAccuracy}%</span>
+              <div class="par-acc-left">
+                <span class="par-mod-ico is-report">${ico('barChart', 16)}</span>
+                <div class="par-acc-title-wrap">
+                  <span class="par-acc-title">Weekly Report Card &amp; Weak Areas</span>
+                  <span class="par-acc-sub">7d: ${weeklyQuestions} Qs &bull; ${global.ARTimer.formatHumanDuration(weeklySeconds)}</span>
+                </div>
+              </div>
+              <div class="par-acc-right">
+                <span class="badge badge-sky">Acc ${summary.averageAccuracy}%</span>
+                <span class="par-acc-chevron">▾</span>
+              </div>
             </summary>
             <div class="par-acc-body">
               <div class="row-wrap" style="gap:8px;margin-bottom:12px;">
@@ -2147,6 +2239,28 @@
       }
 
       drawFilteredDayQuestions();
+
+      panel.querySelectorAll('details[data-par-acc]').forEach((det) => {
+        det.addEventListener('toggle', () => {
+          const key = det.getAttribute('data-par-acc');
+          if (!key) return;
+          openAccMap[key] = Boolean(det.open);
+        });
+      });
+      panel.querySelector('#par-acc-expand-all')?.addEventListener('click', () => {
+        panel.querySelectorAll('details[data-par-acc]').forEach((det) => {
+          det.open = true;
+          const key = det.getAttribute('data-par-acc');
+          if (key) openAccMap[key] = true;
+        });
+      });
+      panel.querySelector('#par-acc-collapse-all')?.addEventListener('click', () => {
+        panel.querySelectorAll('details[data-par-acc]').forEach((det) => {
+          det.open = false;
+          const key = det.getAttribute('data-par-acc');
+          if (key) openAccMap[key] = false;
+        });
+      });
 
       panel.querySelector('#par-day-select')?.addEventListener('change', (ev) => {
         selectedReportDateKey = ev.target.value;
@@ -2692,26 +2806,35 @@
                     `).join('')}
                   </div>
                 </div>
-                <div class="form-field form-field-full" style="background:rgba(14,165,233,0.06);border:1px dashed rgba(14,165,233,0.4);border-radius:14px;padding:12px;">
-                  <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-                    <div>
-                      <strong style="font-size:0.88rem;color:var(--navy-900);">Optional: Upload / Paste Custom JSON Questions</strong>
-                      <div class="small-note" style="margin:2px 0 0;">Chapter JSON wala same format &mdash; JSON dalne par wahi questions directly test mein aayenge.</div>
+                <details class="form-field form-field-full par-acc" style="border-style:dashed;border-color:rgba(14,165,233,0.45);">
+                  <summary style="padding:10px 12px;">
+                    <div class="par-acc-left">
+                      <span class="par-mod-ico is-assign" style="width:28px;height:28px;">${ico('sparkles', 14)}</span>
+                      <div class="par-acc-title-wrap">
+                        <span class="par-acc-title" style="font-size:0.86rem;">Optional: Upload / Paste Custom JSON Questions</span>
+                        <span class="par-acc-sub">Tap to upload .json file or paste MCQs directly</span>
+                      </div>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-sm" id="pat-copy-json-prompt">Copy Claude Prompt</button>
-                  </div>
-                  <div class="stack" style="gap:8px;">
-                    <input id="pat-json-file" type="file" accept=".json,application/json" class="input" style="padding:7px;">
-                    <textarea id="pat-json-paste" class="textarea" rows="3" placeholder='Optional: {"questions": [{"topic": "Concept", "difficulty": "Moderate", "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "explanation": "..."}]}'></textarea>
-                    <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;">
+                    <div class="par-acc-right">
+                      <span id="pat-json-status" class="small-note" style="font-weight:700;"></span>
+                      <span class="par-acc-chevron">▾</span>
+                    </div>
+                  </summary>
+                  <div class="par-acc-body" style="background:rgba(14,165,233,0.04);">
+                    <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                      <span class="small-note">Chapter JSON wala same format &mdash; JSON dalne par wahi questions directly test mein aayenge.</span>
+                      <button type="button" class="btn btn-secondary btn-sm" id="pat-copy-json-prompt">Copy Claude Prompt</button>
+                    </div>
+                    <div class="stack" style="gap:8px;">
+                      <input id="pat-json-file" type="file" accept=".json,application/json" class="input" style="padding:7px;">
+                      <textarea id="pat-json-paste" class="textarea" rows="3" placeholder='Optional: {"questions": [{"topic": "Concept", "difficulty": "Moderate", "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "explanation": "..."}]}'></textarea>
                       <label class="row-wrap" style="gap:6px;font-size:0.82rem;font-weight:600;">
                         <input type="checkbox" id="pat-save-bank">
                         Also save JSON questions to 1st selected chapter&rsquo;s Q-Bank
                       </label>
-                      <span id="pat-json-status" class="small-note" style="font-weight:700;"></span>
                     </div>
                   </div>
-                </div>
+                </details>
                 <div class="form-field form-field-full">
                   <button type="submit" id="pat-submit-btn" class="btn btn-primary" ${!navigator.onLine ? 'disabled' : ''}>Assign Special Test to Ali</button>
                 </div>
@@ -2794,23 +2917,31 @@
                   </div>
                 </div>
                 ${activeGroupItems.length > 0 ? `
-                  <div class="par-item-grid">
+                  <div class="par-compact-list">
                     ${activeGroupItems.map((m) => `
-                      <div class="par-item-card">
-                        <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:6px;">
-                          <div class="row-wrap" style="gap:5px;">
-                            <span class="badge badge-danger">Wrong ${m.wrongCount || 1}x</span>
-                            <span class="badge ${m.revised ? 'badge-success' : 'badge-warning'}">${m.revised ? 'Revised ✓' : 'Pending'}</span>
+                      <details class="par-exam-row">
+                        <summary>
+                          <div class="par-exam-row-main">
+                            <div style="font-weight:700;color:var(--navy-900);font-size:0.88rem;line-height:1.35;">${esc(m.question)}</div>
+                            <div class="par-exam-row-meta">
+                              <span class="badge badge-danger" style="font-size:0.68rem;">Wrong ${m.wrongCount || 1}x</span>
+                              <span class="badge ${m.revised ? 'badge-success' : 'badge-warning'}" style="font-size:0.68rem;">${m.revised ? 'Revised ✓' : 'Pending'}</span>
+                              <span>Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex] || ''}</strong></span>
+                            </div>
                           </div>
-                          <span class="badge badge-navy">${esc(m.difficulty || 'Moderate')}${m.topic ? ` &bull; ${esc(m.topic)}` : ''}</span>
+                          <span class="par-acc-chevron">▾</span>
+                        </summary>
+                        <div class="par-exam-row-body">
+                          <div class="row-wrap" style="gap:6px;">
+                            <span class="badge badge-navy">${esc(m.difficulty || 'Moderate')}${m.topic ? ` &bull; ${esc(m.topic)}` : ''}</span>
+                          </div>
+                          ${Number.isInteger(m.lastSelectedIndex) && m.options?.[m.lastSelectedIndex] ? `
+                            <div class="small-note" style="color:#b91c1c;">Ali Selected: <strong>${LETTERS[m.lastSelectedIndex] || ''}. ${esc(m.options[m.lastSelectedIndex])}</strong></div>
+                          ` : ''}
+                          <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex] || ''}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
+                          ${m.explanation ? `<div class="small-note" style="opacity:0.9;"><em>${esc(m.explanation)}</em></div>` : ''}
                         </div>
-                        <div style="font-weight:700;color:var(--navy-900);margin-bottom:6px;">${esc(m.question)}</div>
-                        ${Number.isInteger(m.lastSelectedIndex) && m.options?.[m.lastSelectedIndex] ? `
-                          <div class="small-note" style="color:#b91c1c;">Ali Selected: <strong>${LETTERS[m.lastSelectedIndex] || ''}. ${esc(m.options[m.lastSelectedIndex])}</strong></div>
-                        ` : ''}
-                        <div class="small-note">Correct: <strong style="color:var(--success-text);">${LETTERS[m.correctIndex] || ''}. ${esc(m.options?.[m.correctIndex] || '')}</strong></div>
-                        ${m.explanation ? `<div class="small-note" style="margin-top:4px;opacity:0.88;"><em>${esc(m.explanation)}</em></div>` : ''}
-                      </div>
+                      </details>
                     `).join('')}
                   </div>
                 ` : '<div class="notice-banner is-info">Is chapter mein koi pending mistake nahi bachi!</div>'}
@@ -2873,31 +3004,38 @@
                 </div>
               </div>
 
-              <div class="card card-compact card-sky" style="margin-bottom:10px;">
-                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-                  <strong style="font-size:0.86rem;color:var(--navy-900);">Summary &mdash; ${esc(dateFilterLabel)}</strong>
-                  <span class="badge badge-navy">${dateScopedExams.length} Total Tests</span>
+              <div class="par-summary-strip" style="margin-bottom:10px;justify-content:space-between;">
+                <div class="row-wrap" style="gap:6px;align-items:center;">
+                  <strong style="font-size:0.82rem;color:var(--navy-900);">${esc(dateFilterLabel)}</strong>
+                  <span class="badge badge-navy">${dateScopedExams.length} Total</span>
+                  <span class="par-metric-chip">Daily: ${scopedDaily.length}</span>
+                  <span class="par-metric-chip">Ch: ${scopedChapter.length}</span>
+                  <span class="par-metric-chip">Mock: ${scopedMocks.length}</span>
+                  <span class="par-metric-chip">Parent: ${scopedParent.length}</span>
+                  <span class="par-metric-chip">PYQ: ${scopedPyq.length}</span>
                 </div>
-                <div class="par-item-metrics">
-                  <span class="par-metric-chip">Daily 100Q: <strong>${scopedDaily.length}</strong></span>
-                  <span class="par-metric-chip">Chapter Tests: <strong>${scopedChapter.length}</strong></span>
-                  <span class="par-metric-chip">Full Mocks: <strong>${scopedMocks.length}</strong></span>
-                  <span class="par-metric-chip">Parent Tests: <strong>${scopedParent.length}</strong></span>
-                  <span class="par-metric-chip">PYQs: <strong>${scopedPyq.length}</strong></span>
-                </div>
-                ${scopedChapterBreakdown.length > 0 ? `
-                  <div style="margin-top:8px;">
-                    <div class="small-note" style="font-weight:700;margin-bottom:4px;">Chapters Tested (${scopedChapterBreakdown.length}):</div>
+              </div>
+
+              ${scopedChapterBreakdown.length > 0 ? `
+                <details class="par-acc" style="margin-bottom:10px;">
+                  <summary style="padding:9px 12px;">
+                    <span style="font-size:0.82rem;font-weight:800;color:var(--navy-900);">Chapters Tested (${scopedChapterBreakdown.length})</span>
+                    <span class="par-acc-right">
+                      <span class="small-note">Tap to expand</span>
+                      <span class="par-acc-chevron">▾</span>
+                    </span>
+                  </summary>
+                  <div class="par-acc-body" style="padding:10px 12px;">
                     <div class="row-wrap" style="gap:5px;">
-                      ${scopedChapterBreakdown.slice(0, 12).map((c) => `
+                      ${scopedChapterBreakdown.slice(0, 20).map((c) => `
                         <span class="badge badge-neutral" style="background:var(--white);border:1px solid var(--border);font-size:0.74rem;">
                           ${esc(c.title)} &bull; ${c.count}x${c.dailyCount > 0 ? ` (${c.dailyCount} Daily)` : ''} &bull; Best ${c.bestPct}%
                         </span>
                       `).join('')}
                     </div>
                   </div>
-                ` : '<div class="small-note" style="margin-top:6px;">Is date range mein koi test submit nahi hua hai.</div>'}
-              </div>
+                </details>
+              ` : ''}
 
               <div class="par-subpills" style="padding:0;margin-bottom:10px;">
                 <button type="button" class="par-subpill ${historyFilter === 'all' ? 'active' : ''}" data-par-hf="all">All (${dateScopedExams.length})</button>
@@ -2909,24 +3047,33 @@
               </div>
 
               ${filteredExams.length > 0 ? `
-                <div class="par-item-grid">
+                <div class="par-compact-list">
                   ${filteredExams.slice(0, 40).map((ex) => `
-                    <div class="par-item-card">
-                      <div class="par-item-head">
-                        <div style="min-width:0;">
-                          <div style="margin-bottom:4px;">${typeLabel(ex.examType)}</div>
-                          <strong style="color:var(--navy-900);">${esc(ex.title)}</strong>
-                          <div class="small-note">${new Date(ex.submittedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</div>
+                    <details class="par-exam-row">
+                      <summary>
+                        <div class="par-exam-row-main">
+                          <div class="par-exam-row-title">${esc(ex.title)}</div>
+                          <div class="par-exam-row-meta">
+                            ${typeLabel(ex.examType)}
+                            <span>${new Date(ex.submittedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                          </div>
                         </div>
-                        <span class="badge ${ex.percentage >= 75 ? 'badge-success' : (ex.percentage >= 50 ? 'badge-warning' : 'badge-danger')}">${ex.percentage}%</span>
+                        <div class="par-acc-right">
+                          <span class="badge ${ex.percentage >= 75 ? 'badge-success' : (ex.percentage >= 50 ? 'badge-warning' : 'badge-danger')}">${ex.percentage}%</span>
+                          <span class="par-acc-chevron">▾</span>
+                        </div>
+                      </summary>
+                      <div class="par-exam-row-body">
+                        <div class="par-item-metrics">
+                          <span class="par-metric-chip is-right">Score: ${ex.correctCount ?? ex.score}/${ex.totalQuestions ?? ex.maxScore}</span>
+                          <span class="par-metric-chip">Acc: ${ex.accuracy}%</span>
+                          <span class="par-metric-chip">${ico('clock', 12)} ${global.ARTimer.formatHumanDuration(ex.timeUsedSec || 0)}</span>
+                        </div>
+                        <div>
+                          <button type="button" class="btn btn-secondary btn-sm" data-par-inspect="${esc(ex.id || ex.attemptId)}">View Questions &amp; Time &rarr;</button>
+                        </div>
                       </div>
-                      <div class="par-item-metrics">
-                        <span class="par-metric-chip is-right">${ex.correctCount ?? ex.score}/${ex.totalQuestions ?? ex.maxScore}</span>
-                        <span class="par-metric-chip">Acc: ${ex.accuracy}%</span>
-                        <span class="par-metric-chip">${ico('clock', 12)} ${global.ARTimer.formatHumanDuration(ex.timeUsedSec || 0)}</span>
-                      </div>
-                      <button type="button" class="btn btn-secondary btn-sm" data-par-inspect="${esc(ex.id || ex.attemptId)}">View Questions &amp; Time</button>
-                    </div>
+                    </details>
                   `).join('')}
                 </div>
               ` : '<p class="small-note" style="margin:0;">Is date/category mein koi completed test nahi hai.</p>'}

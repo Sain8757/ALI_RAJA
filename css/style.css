@@ -3318,6 +3318,205 @@ body.fdict-tap-active .pdf-text-layer span:hover {
 .par-metric-chip.is-wrong { background: var(--danger-bg); color: var(--danger-text); }
 .par-metric-chip.is-warn { background: var(--warning-bg); color: var(--warning-text); }
 
+/* High-grade Concise & Expandable Parent Accordion Modules */
+.par-acc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 2px 2px 0;
+}
+
+.par-acc {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(15, 37, 71, 0.04);
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.par-acc[open] {
+  border-color: rgba(2, 132, 199, 0.28);
+  box-shadow: 0 6px 20px rgba(15, 37, 71, 0.07);
+}
+
+.par-acc > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  padding: 13px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--white);
+  transition: background 0.15s ease;
+}
+
+.par-acc > summary::-webkit-details-marker {
+  display: none;
+}
+
+.par-acc > summary:hover {
+  background: #f8fafc;
+}
+
+.par-acc[open] > summary {
+  border-bottom: 1px solid var(--border-light);
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+
+.par-acc-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.par-acc-title-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.par-acc-title {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--navy-900);
+  line-height: 1.25;
+}
+
+.par-acc-sub {
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.par-acc-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.par-acc-chevron {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-subtle);
+  color: var(--navy-900);
+  font-size: 0.76rem;
+  font-weight: 800;
+  transition: transform 0.18s ease, background 0.15s ease;
+}
+
+.par-acc[open] .par-acc-chevron {
+  transform: rotate(180deg);
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.par-acc-body {
+  padding: 13px 15px 15px;
+}
+
+/* Compact expandable rows for Exams & Questions */
+.par-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.par-exam-row {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: 13px;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.par-exam-row[open] {
+  border-color: rgba(2, 132, 199, 0.34);
+  box-shadow: 0 4px 12px rgba(15, 37, 71, 0.06);
+}
+
+.par-exam-row > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.par-exam-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.par-exam-row > summary:hover {
+  background: #f8fafc;
+}
+
+.par-exam-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.par-exam-row-title {
+  font-size: 0.89rem;
+  font-weight: 800;
+  color: var(--navy-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.par-exam-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.par-exam-row-body {
+  padding: 10px 13px 12px;
+  border-top: 1px dashed var(--border-light);
+  background: #f8fbff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.par-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f0f9ff 0%, #f8fafc 100%);
+  border: 1px solid rgba(2, 132, 199, 0.16);
+}
+
+@media (max-width: 640px) {
+  .par-acc > summary { padding: 11px 12px; }
+  .par-acc-body { padding: 11px 12px 13px; }
+  .par-acc-sub { display: none; }
+}
+
 .par-bottom-dock {
   display: none;
 }
