@@ -898,35 +898,37 @@
   /* =========================================================
      5. Smart Memory Revision Queue & JMI 2027 100-Marks Meter
      ========================================================= */
-  function computeMemoryRevisionQueue({ subjects = [], chapterStates = {}, chapterStats = {}, mistakes = [] }) {
-    const now = Date.now();
-    const DAY_MS = 86400000;
+  function computeMemoryRevisionQueue({ subjects = [], chapterStates = {}, chapterStats = {}, mistakes = [], allowedChapterIds = null }) {
+    const allowedSet = allowedChapterIds instanceof Set
+      ? allowedChapterIds
+      : (Array.isArray(allowedChapterIds) && allowedChapterIds.length > 0 ? new Set(allowedChapterIds) : null);
     const queue = [];
 
     for (const sub of subjects) {
       for (const ch of (sub.chapters || [])) {
-        const st = chapterStates[ch.id] || {};
+        if (allowedSet && !allowedSet.has(ch.id)) continue;
         const stats = chapterStats[ch.id] || {};
         const pendingMistakes = mistakes.filter((m) => !m.revised && m.chapter === ch.id).length;
-        const lastTs = st.lastVisitedAt || st.updatedAt || 0;
-        const daysAgo = lastTs ? Math.floor((now - Number(lastTs)) / DAY_MS) : 0;
+
+        // Only include chapters that were ACTUALLY attempted/tested (never unassigned/just-visited chapters!)
+        if (!stats.attemptsCount || stats.attemptsCount <= 0) continue;
 
         let priority = 0;
         let reason = '';
         let badgeCls = 'badge-sky';
 
-        if (pendingMistakes > 0) {
-          priority += 50 + pendingMistakes * 10;
+        if (stats.accuracy < 80) {
+          priority += 60 + (80 - stats.accuracy);
+          reason = `Accuracy ${stats.accuracy}% (<80% — Revise)`;
+          badgeCls = 'badge-danger';
+        } else if (stats.accuracy < 90) {
+          priority += 35 + (90 - stats.accuracy);
+          reason = `Accuracy ${stats.accuracy}% (80–89% — Sunday Rev)`;
+          badgeCls = 'badge-warning';
+        } else if (pendingMistakes > 0) {
+          priority += 20 + pendingMistakes * 5;
           reason = `${pendingMistakes} unrevised mistake${pendingMistakes > 1 ? 's' : ''}`;
           badgeCls = 'badge-warning';
-        } else if (stats.attemptsCount > 0 && stats.accuracy < 75) {
-          priority += 40 + (75 - stats.accuracy);
-          reason = `Accuracy ${stats.accuracy}% (<75%)`;
-          badgeCls = 'badge-danger';
-        } else if (lastTs && daysAgo >= 5) {
-          priority += 25 + Math.min(25, daysAgo);
-          reason = `Studied ${daysAgo}d ago — quick refresh`;
-          badgeCls = 'badge-sky';
         }
 
         if (priority > 0) {
@@ -936,13 +938,13 @@
             reason,
             badgeCls,
             priority,
-            tab: pendingMistakes > 0 ? 'revision' : 'notes'
+            tab: pendingMistakes > 0 ? 'revision' : 'test'
           });
         }
       }
     }
 
-    return queue.sort((a, b) => b.priority - a.priority).slice(0, 4);
+    return queue.sort((a, b) => b.priority - a.priority).slice(0, 6);
   }
 
   function computeJmiEntranceScoreboard(summary, targetDateIso = '2027-05-15') {
