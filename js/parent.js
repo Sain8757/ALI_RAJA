@@ -1783,8 +1783,8 @@
                 <div class="par-acc-left">
                   <span class="par-mod-ico is-daily">${ico('check', 16)}</span>
                   <div class="par-acc-title-wrap">
-                    <span class="par-acc-title">Today&rsquo;s 4-Chapter Goal</span>
-                    <span class="par-acc-sub">Avg progress ${missionAvgPct}% &bull; Tap to view/hide chapters</span>
+                    <span class="par-acc-title">${dailyMission.isSundayRevisionOnly ? 'Sunday Revision Day (No New Syllabus)' : 'Today&rsquo;s 4-Chapter Sequence Goal'}</span>
+                    <span class="par-acc-sub">${dailyMission.isSundayRevisionOnly ? 'Sirf revision & weekly test' : '1. SST → 2. Science → 3. English → 4. Maths'} &bull; Avg ${missionAvgPct}%</span>
                   </div>
                 </div>
                 <div class="par-acc-right">
@@ -1797,12 +1797,25 @@
                   <div class="progress-fill" style="width:${missionAvgPct}%;"></div>
                 </div>
                 <div class="par-item-grid">
-                  ${dailyMission.items.map((item) => {
+                  ${dailyMission.items.map((item, idx) => {
                     const ch = item.chapter;
                     const st = ch ? (summary.chapterStats[ch.id] || {}) : {};
                     const secCount = Number(item.sectionsCompletedCount || st.sectionsCompletedCount || 0);
                     const chPct = secCount * 20;
                     const chTodayRow = todaySnap.chapterRows.find((r) => r.chapterId === ch?.id);
+                    const isLockedSeq = Boolean(item.locked && !dailyMission.isSundayRevisionOnly);
+                    const overrideBadge = item.overrideReason === 'weak_retry'
+                      ? '<span class="badge badge-danger" style="font-size:0.65rem;margin-left:4px;">&lt;80% Auto-Retry</span>'
+                      : (item.overrideReason === 'priority'
+                        ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
+                        : (item.overrideReason === 'study_plan'
+                          ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
+                          : ''));
+                    const statusBadge = isLockedSeq
+                      ? '<span class="badge badge-neutral">Locked 🔒</span>'
+                      : (item.completed
+                        ? `<span class="badge badge-success">Done ✓ (${secCount}/5)</span>`
+                        : `<span class="badge ${chPct > 0 ? 'badge-warning' : 'badge-sky'}">Active • ${chPct}%</span>`);
                     const secBadges = [
                       { label: 'Notes', done: Boolean(st.aiNotesDone) },
                       { label: 'Daily MCQ', done: Boolean(st.dailyMcqDone) },
@@ -1811,13 +1824,13 @@
                       { label: 'Vocab', done: Boolean(st.vocabDone) }
                     ];
                     return `
-                      <div class="par-item-card">
+                      <div class="par-item-card" style="${isLockedSeq ? 'opacity:0.78;border-style:dashed;' : ''}">
                         <div class="par-item-head">
                           <div>
-                            <div class="small-note" style="font-weight:700;">${esc(item.label)} &bull; ${esc(ch?.subjectName || '')}</div>
+                            <div class="small-note" style="font-weight:700;">${idx + 1}. ${esc(item.label)} &bull; ${esc(ch?.subjectName || '')}${overrideBadge}</div>
                             <strong style="color:var(--navy-900);">${esc(ch?.title || '—')}</strong>
                           </div>
-                          <span class="badge ${item.completed ? 'badge-success' : (chPct > 0 ? 'badge-warning' : 'badge-danger')}">${chPct}% (${secCount}/5)</span>
+                          ${statusBadge}
                         </div>
                         <div class="progress-track" style="height:6px;margin:4px 0 6px;">
                           <div class="progress-fill" style="width:${chPct}%;"></div>
@@ -1826,7 +1839,9 @@
                           ${secBadges.map((sb) => `<span class="badge ${sb.done ? 'badge-success' : 'badge-neutral'}" style="font-size:0.68rem;padding:2px 6px;">${sb.done ? '✓' : '○'} ${sb.label}</span>`).join('')}
                         </div>
                         <div class="small-note">
-                          ${chTodayRow ? `Aaj: <strong>${chTodayRow.total} Qs</strong> (${chTodayRow.correct} ✓, ${chTodayRow.wrong} ✗)` : (item.completed ? 'Aaj ka chapter complete ✓' : `Baaki: ${esc(item.missing.join(', '))}`)}
+                          ${isLockedSeq
+                            ? `🔒 Locked — pehle ${esc(item.lockedByLabel)} complete hoga`
+                            : (chTodayRow ? `Aaj: <strong>${chTodayRow.total} Qs</strong> (${chTodayRow.correct} ✓, ${chTodayRow.wrong} ✗)` : (item.completed ? 'Aaj ka chapter complete ✓' : `Baaki: ${esc(item.missing.join(', '))}`))}
                         </div>
                       </div>
                     `;
@@ -5902,18 +5917,19 @@
                   ${(() => {
                     const tt = effectiveSettings.timetableConfig || {};
                     const isLegacy = tt.wakeupStart === '08:00' && tt.mathStart === '13:15' && tt.scienceStart === '15:00' && tt.socialStart === '17:00' && tt.englishStart === '19:15';
-                    const wVal = isLegacy ? '07:30' : (tt.wakeupStart || '07:30');
-                    const mVal = isLegacy ? '14:15' : (tt.mathStart || '14:15');
-                    const sVal = isLegacy ? '16:00' : (tt.scienceStart || '16:00');
-                    const sstVal = isLegacy ? '18:00' : (tt.socialStart || '18:00');
-                    const eVal = isLegacy ? '20:15' : (tt.englishStart || '20:15');
+                    const isOldSeq = tt.mathStart === '14:15' && tt.scienceStart === '16:00' && tt.socialStart === '18:00' && tt.englishStart === '20:15';
+                    const wVal = (isLegacy || isOldSeq) ? '07:30' : (tt.wakeupStart || '07:30');
+                    const sstVal = (isLegacy || isOldSeq) ? '14:15' : (tt.socialStart || '14:15');
+                    const sVal = (isLegacy || isOldSeq) ? '16:00' : (tt.scienceStart || '16:00');
+                    const eVal = (isLegacy || isOldSeq) ? '18:00' : (tt.englishStart || '18:00');
+                    const mVal = (isLegacy || isOldSeq) ? '20:05' : (tt.mathStart || '20:05');
                     return `
                       <div class="grid-3" style="gap:8px;margin-top:6px;">
                         <div><label class="small-note" for="pt-tt-wake">Wake-Up</label><input id="pt-tt-wake" type="time" class="input" value="${esc(wVal)}"></div>
-                        <div><label class="small-note" for="pt-tt-math">Maths (90m)</label><input id="pt-tt-math" type="time" class="input" value="${esc(mVal)}"></div>
-                        <div><label class="small-note" for="pt-tt-sci">Science (90m)</label><input id="pt-tt-sci" type="time" class="input" value="${esc(sVal)}"></div>
-                        <div><label class="small-note" for="pt-tt-sst">SST (90m)</label><input id="pt-tt-sst" type="time" class="input" value="${esc(sstVal)}"></div>
-                        <div><label class="small-note" for="pt-tt-eng">English (80m)</label><input id="pt-tt-eng" type="time" class="input" value="${esc(eVal)}"></div>
+                        <div><label class="small-note" for="pt-tt-sst">1. SST (90m)</label><input id="pt-tt-sst" type="time" class="input" value="${esc(sstVal)}"></div>
+                        <div><label class="small-note" for="pt-tt-sci">2. Science (90m)</label><input id="pt-tt-sci" type="time" class="input" value="${esc(sVal)}"></div>
+                        <div><label class="small-note" for="pt-tt-eng">3. English (80m)</label><input id="pt-tt-eng" type="time" class="input" value="${esc(eVal)}"></div>
+                        <div><label class="small-note" for="pt-tt-math">4. Maths (90m)</label><input id="pt-tt-math" type="time" class="input" value="${esc(mVal)}"></div>
                       </div>
                     `;
                   })()}
@@ -6011,10 +6027,10 @@
               alertsEnabled: Boolean(panel.querySelector('#pt-alerts-on')?.checked),
               holidayMode: Boolean(panel.querySelector('#pt-holiday-mode')?.checked),
               wakeupStart: panel.querySelector('#pt-tt-wake')?.value || '07:30',
-              mathStart: panel.querySelector('#pt-tt-math')?.value || '14:15',
+              socialStart: panel.querySelector('#pt-tt-sst')?.value || '14:15',
               scienceStart: panel.querySelector('#pt-tt-sci')?.value || '16:00',
-              socialStart: panel.querySelector('#pt-tt-sst')?.value || '18:00',
-              englishStart: panel.querySelector('#pt-tt-eng')?.value || '20:15'
+              englishStart: panel.querySelector('#pt-tt-eng')?.value || '18:00',
+              mathStart: panel.querySelector('#pt-tt-math')?.value || '20:05'
             }
           });
           if (res.settings) await global.ARStorage.saveSettings(res.settings);
