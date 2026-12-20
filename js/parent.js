@@ -3061,17 +3061,22 @@
                   <input id="pat-title" type="text" class="input" maxlength="100" placeholder="e.g. Maths &amp; Science Revision" required>
                 </div>
                 <div class="form-field">
-                  <label class="form-label" for="pat-count">Questions (from Bank)</label>
+                  <label class="form-label" for="pat-count">Total Questions (70s/Q &bull; auto 100-Q parts)</label>
                   <select id="pat-count" class="select">
-                    <option value="10">10 Questions (11m 40s)</option>
-                    <option value="25" selected>25 Questions (29m 10s)</option>
-                    <option value="50">50 Questions (58m 20s)</option>
+                    <option value="25">25 Qs (29m 10s)</option>
+                    <option value="50">50 Qs (58m 20s)</option>
+                    <option value="100" selected>100 Qs (1 test &bull; 116m 40s)</option>
+                    <option value="150">150 Qs (2 parts: 100 + 50)</option>
+                    <option value="200">200 Qs (2 parts: 100 + 100)</option>
+                    <option value="250">250 Qs (3 parts: 100 + 100 + 50)</option>
+                    <option value="300">300 Qs (3 parts: 100 &times; 3)</option>
+                    <option value="400">400 Qs (4 parts: 100 &times; 4)</option>
                   </select>
                 </div>
                 <div class="form-field">
                   <label class="form-label" for="pat-diff">Difficulty</label>
                   <select id="pat-diff" class="select">
-                    <option value="Mixed" selected>Mixed (40E / 40M / 20H)</option>
+                    <option value="Mixed" selected>Mixed (Easy / Moderate / Hard)</option>
                     <option value="Easy">Easy</option>
                     <option value="Moderate">Moderate</option>
                     <option value="Hard">Hard</option>
@@ -3079,13 +3084,13 @@
                 </div>
                 <div class="form-field" style="justify-content:flex-end;">
                   <label class="row-wrap" style="gap:8px;font-size:0.86rem;font-weight:600;padding-top:12px;">
-                    <input type="checkbox" id="pat-mistakes-only">
-                    Prioritize Ali&rsquo;s Pending Mistakes
+                    <input type="checkbox" id="pat-mistakes-only" checked>
+                    Include Wrong Questions &amp; History in same test
                   </label>
                 </div>
                 <div class="form-field form-field-full">
                   <div class="row-wrap" style="justify-content:space-between;gap:8px;">
-                    <label class="form-label" style="margin:0;">Select Chapters (1&ndash;8, Categorized by Subject) &bull; <span id="pat-sel-count" style="color:var(--sky-700);">0 selected</span></label>
+                    <label class="form-label" style="margin:0;">Select Chapters (1&ndash;25, Tick karte hi prompt ready) &bull; <span id="pat-sel-count" style="color:var(--sky-700);">0 selected</span></label>
                     <div class="row-wrap" style="gap:6px;">
                       <select id="pat-sub-filter" class="select" style="max-width:170px;">
                         ${buildSubjectOptions('all', true)}
@@ -3107,13 +3112,23 @@
                     `).join('')}
                   </div>
                 </div>
-                <details class="form-field form-field-full par-acc" style="border-style:dashed;border-color:rgba(14,165,233,0.45);">
+                <div id="pat-live-prompt-wrap" class="form-field form-field-full hidden" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:14px;padding:12px;">
+                  <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                    <div>
+                      <strong style="font-size:0.88rem;color:var(--navy-900);">Auto-Generated NCERT Class 8 Prompt</strong>
+                      <div class="small-note" id="pat-live-prompt-meta" style="margin:2px 0 0;">Easy / Moderate / Hard &bull; Detailed Exam Questions &bull; 100-100 Qs Auto-Split</div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="pat-copy-json-prompt">Copy Prompt</button>
+                  </div>
+                  <textarea id="pat-live-prompt-box" class="textarea" rows="5" readonly style="background:var(--white);font-size:0.78rem;"></textarea>
+                </div>
+                <details class="form-field form-field-full par-acc" open style="border-style:dashed;border-color:rgba(14,165,233,0.45);">
                   <summary style="padding:10px 12px;">
                     <div class="par-acc-left">
                       <span class="par-mod-ico is-assign" style="width:28px;height:28px;">${ico('sparkles', 14)}</span>
                       <div class="par-acc-title-wrap">
-                        <span class="par-acc-title" style="font-size:0.86rem;">Optional: Upload / Paste Custom JSON Questions</span>
-                        <span class="par-acc-sub">Tap to upload .json file or paste MCQs directly</span>
+                        <span class="par-acc-title" style="font-size:0.86rem;">Paste / Upload Generated JSON Questions (Auto 100-100 Qs Split)</span>
+                        <span class="par-acc-sub">200/300/400 Qs dalne par 100-100 ke alag tests banenge &bull; 70s/Q &bull; Option Locked</span>
                       </div>
                     </div>
                     <div class="par-acc-right">
@@ -3122,13 +3137,9 @@
                     </div>
                   </summary>
                   <div class="par-acc-body" style="background:rgba(14,165,233,0.04);">
-                    <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-                      <span class="small-note">Chapter JSON wala same format &mdash; JSON dalne par wahi questions directly test mein aayenge.</span>
-                      <button type="button" class="btn btn-secondary btn-sm" id="pat-copy-json-prompt">Copy Claude Prompt</button>
-                    </div>
                     <div class="stack" style="gap:8px;">
                       <input id="pat-json-file" type="file" accept=".json,application/json" class="input" style="padding:7px;">
-                      <textarea id="pat-json-paste" class="textarea" rows="3" placeholder='Optional: {"questions": [{"topic": "Concept", "difficulty": "Moderate", "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "explanation": "..."}]}'></textarea>
+                      <textarea id="pat-json-paste" class="textarea" rows="3" placeholder='JSON paste karein: {"questions": [{"topic": "Concept", "difficulty": "Moderate", "question": "...", "options": ["A", "B", "C", "D"], "correctIndex": 0, "explanation": "..."}]}'></textarea>
                       <label class="row-wrap" style="gap:6px;font-size:0.82rem;font-weight:600;">
                         <input type="checkbox" id="pat-save-bank">
                         Also save JSON questions to 1st selected chapter&rsquo;s Q-Bank
@@ -3392,12 +3403,69 @@
       });
 
       const patChecks = [...panel.querySelectorAll('[data-pat-ch]')];
+      const buildLivePatPrompt = () => {
+        const selIds = patChecks.filter((c) => c.checked).map((c) => c.value);
+        const selNames = selIds.map((cid) => {
+          const ch = chapterMap.get(cid);
+          return ch ? `${ch.subjectName}: ${ch.title}` : cid;
+        });
+        const qCnt = Number(panel.querySelector('#pat-count')?.value || 100);
+        const diffSel = panel.querySelector('#pat-diff')?.value || 'Mixed';
+        const includeMis = Boolean(panel.querySelector('#pat-mistakes-only')?.checked);
+        const easyCnt = diffSel === 'Easy' ? qCnt : (diffSel === 'Mixed' ? Math.round(qCnt * 0.35) : 0);
+        const modCnt = diffSel === 'Moderate' ? qCnt : (diffSel === 'Mixed' ? Math.round(qCnt * 0.40) : 0);
+        const hardCnt = diffSel === 'Hard' ? qCnt : (diffSel === 'Mixed' ? (qCnt - easyCnt - modCnt) : 0);
+        const totalParts = Math.ceil(qCnt / 100);
+        const lines = [
+          `Generate EXACTLY ${qCnt} unique, exam-ready MCQs STRICTLY based on CLASS 8 NCERT TEXTBOOK ONLY (no out-of-syllabus facts) for JMI Class 9 Entrance:`,
+          `Selected Chapters (${selNames.length}):`,
+          ...selNames.map((n, i) => `  ${i + 1}. ${n}`),
+          `Difficulty Split: ${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard" (strictly use only Easy, Moderate, Hard).`,
+          `Question Style: Make questions slightly longer and exam-standard (2-3 line conceptual, application, assertion/statement, formula, or scenario-based stems — NOT one-line trivial trivia).`,
+          ...(includeMis ? [`Include extra revision focus on tricky/frequently-missed NCERT concepts and historical/conceptual traps.`] : []),
+          `Timer Rule: Student gets 70 seconds per question (total ${qCnt} x 70s = ${Math.round((qCnt * 70) / 60)} min). Answer locks immediately on select.`,
+          `Delivery: System automatically splits into ${totalParts} test part(s) of max 100 questions each.`,
+          `Return ONLY valid JSON matching this exact schema (no markdown text outside JSON):`,
+          `{`,
+          `  "questions": [`,
+          `    {`,
+          `      "topic": "Exact NCERT topic name",`,
+          `      "difficulty": "Easy" | "Moderate" | "Hard",`,
+          `      "question": "Clear, detailed Class 8 NCERT exam-style question (2-3 lines)",`,
+          `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
+          `      "correctIndex": 0,`,
+          `      "explanation": "Clear 2-line NCERT explanation"`,
+          `    }`,
+          `  ]`,
+          `}`
+        ];
+        return { text: lines.join('\n'), selCount: selIds.length, qCnt, totalParts };
+      };
+
       const updatePatSelectedCount = () => {
         const cntEl = panel.querySelector('#pat-sel-count');
         const cnt = patChecks.filter((c) => c.checked).length;
         if (cntEl) cntEl.textContent = `${cnt} selected`;
+        const wrap = panel.querySelector('#pat-live-prompt-wrap');
+        const box = panel.querySelector('#pat-live-prompt-box');
+        const meta = panel.querySelector('#pat-live-prompt-meta');
+        if (!wrap || !box) return;
+        if (cnt === 0) {
+          wrap.classList.add('hidden');
+          box.value = '';
+          return;
+        }
+        const info = buildLivePatPrompt();
+        wrap.classList.remove('hidden');
+        box.value = info.text;
+        if (meta) {
+          meta.textContent = `${info.qCnt} Qs (${info.totalParts} test part${info.totalParts > 1 ? 's' : ''} of 100) • 70s/Q (${Math.round((info.qCnt * 70) / 60)} min) • Option Locked`;
+        }
       };
       patChecks.forEach((c) => c.addEventListener('change', updatePatSelectedCount));
+      panel.querySelector('#pat-count')?.addEventListener('change', updatePatSelectedCount);
+      panel.querySelector('#pat-diff')?.addEventListener('change', updatePatSelectedCount);
+      panel.querySelector('#pat-mistakes-only')?.addEventListener('change', updatePatSelectedCount);
 
       panel.querySelector('#pat-sub-filter')?.addEventListener('change', (ev) => {
         const subVal = ev.target.value || 'all';
@@ -3450,36 +3518,18 @@
         updatePatJsonStatus(ev.target.value);
       });
       panel.querySelector('#pat-copy-json-prompt')?.addEventListener('click', async () => {
-        const selIds = patChecks.filter((c) => c.checked).map((c) => c.value);
-        const selNames = selIds.map((cid) => chapterMap.get(cid)?.title || cid).join(', ') || 'Selected JMI Chapters';
-        const qCnt = Number(panel.querySelector('#pat-count')?.value || 25);
-        const promptText = [
-          `Generate EXACTLY ${qCnt} unique, exam-ready MCQs for Class 8 NCERT / JMI Class 9 Entrance Test:`,
-          `Chapters: ${selNames}`,
-          `Return ONLY valid JSON matching this schema (no markdown explanation):`,
-          `{`,
-          `  "questions": [`,
-          `    {`,
-          `      "topic": "Specific concept name",`,
-          `      "difficulty": "Easy" | "Moderate" | "Hard",`,
-          `      "question": "Clear Class 8 level question text",`,
-          `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
-          `      "correctIndex": 0,`,
-          `      "explanation": "Clear 1-2 line solution/explanation"`,
-          `    }`,
-          `  ]`,
-          `}`
-        ].join('\n');
+        const info = buildLivePatPrompt();
+        const promptText = info.text;
         try {
           if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(promptText);
-            global.ARApp.showToast(`Claude ${qCnt}-Q Test Prompt copied!`, 'success');
+            global.ARApp.showToast(`NCERT Class 8 (${info.qCnt} Qs) Prompt copied!`, 'success');
             return;
           }
         } catch (_e) {}
-        const box = panel.querySelector('#pat-json-paste');
+        const box = panel.querySelector('#pat-live-prompt-box') || panel.querySelector('#pat-json-paste');
         if (box) { box.value = promptText; box.focus(); box.select?.(); }
-        global.ARApp.showToast('Clipboard blocked — prompt neeche box mein daal diya gaya hai.', 'info');
+        global.ARApp.showToast('Clipboard blocked — prompt box mein select ho gaya hai.', 'info');
       });
 
       // Mistakes tab listeners (chapter drilldown + status/search + 1-tap cleanup)
@@ -3555,7 +3605,7 @@
 
       panel.querySelector('#par-assign-test-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const chapterIds = patChecks.filter((c) => c.checked).map((c) => c.value).slice(0, 8);
+        const chapterIds = patChecks.filter((c) => c.checked).map((c) => c.value).slice(0, 25);
         if (chapterIds.length === 0) return global.ARApp.showToast('Select at least 1 chapter.', 'warning');
         const file = panel.querySelector('#pat-json-file')?.files?.[0] || null;
         const pasted = panel.querySelector('#pat-json-paste')?.value.trim() || '';
@@ -3571,11 +3621,13 @@
         const submitBtn = panel.querySelector('#pat-submit-btn');
         if (submitBtn) submitBtn.disabled = true;
         try {
+          const includeMis = Boolean(panel.querySelector('#pat-mistakes-only')?.checked);
           const payload = {
             title: panel.querySelector('#pat-title')?.value.trim(),
-            questionCount: Number(panel.querySelector('#pat-count')?.value || 25),
+            questionCount: Number(panel.querySelector('#pat-count')?.value || 100),
             difficultyMode: panel.querySelector('#pat-diff')?.value || 'Mixed',
-            mistakesOnly: Boolean(panel.querySelector('#pat-mistakes-only')?.checked),
+            mistakesOnly: includeMis,
+            includeHistory: includeMis,
             chapterIds
           };
           if (rawJson) {
@@ -3583,9 +3635,12 @@
             payload.saveToChapterBank = Boolean(panel.querySelector('#pat-save-bank')?.checked);
           }
           const res = await global.ARApi.parentAction('assign_custom_test', payload);
-          if (res?.assignedTest) serverMeta.assignedTests = [res.assignedTest, ...(serverMeta.assignedTests || [])];
+          const added = Array.isArray(res?.assignedTests) && res.assignedTests.length > 0
+            ? res.assignedTests
+            : (res?.assignedTest ? [res.assignedTest] : []);
+          if (added.length > 0) serverMeta.assignedTests = [...added, ...(serverMeta.assignedTests || [])];
           const extraMsg = res?.savedToBankCount > 0 ? ` (+${res.savedToBankCount} saved to Q-Bank)` : '';
-          global.ARApp.showToast(`Special Test assigned to Ali!${extraMsg}`, 'success');
+          global.ARApp.showToast(`${added.length > 1 ? `${added.length} Tests (100-100 Qs)` : 'Special Test'} assigned to Ali!${extraMsg}`, 'success');
           renderHistoryTab(panel);
         } catch (err) {
           if (submitBtn) submitBtn.disabled = !navigator.onLine;

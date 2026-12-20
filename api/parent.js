@@ -413,7 +413,7 @@ module.exports = withAuth(async function handler(req, res) {
           'EMPTY_JSON_QUESTIONS'
         );
       }
-      customQuestions = parsedOut.validDocs.slice(0, 200).map((doc, idx) => ({
+      customQuestions = parsedOut.validDocs.slice(0, 400).map((doc, idx) => ({
         id: doc.id || `patq_${testId}_${idx}`,
         subjectId: doc.subjectId,
         chapterId: doc.chapterId,
@@ -431,7 +431,7 @@ module.exports = withAuth(async function handler(req, res) {
       }));
 
       if (body.saveToChapterBank === true && chDocMap.has(primaryCh.id)) {
-        const ops = parsedOut.validDocs.slice(0, 200).map((doc) => ({
+        const ops = parsedOut.validDocs.slice(0, 400).map((doc) => ({
           updateOne: {
             filter: { id: doc.id },
             update: { $set: doc },
@@ -446,53 +446,131 @@ module.exports = withAuth(async function handler(req, res) {
       }
     }
 
-    const requestedCount = [10, 25, 50].includes(Number(body.questionCount)) ? Number(body.questionCount) : 25;
-    const questionCount = customQuestions ? customQuestions.length : requestedCount;
+    const ALLOWED_COUNTS = [10, 25, 50, 100, 150, 200, 250, 300, 400];
+    const requestedCount = ALLOWED_COUNTS.includes(Number(body.questionCount)) ? Number(body.questionCount) : 100;
     const difficultyMode = ['Mixed', 'Easy', 'Moderate', 'Hard'].includes(body.difficultyMode) ? body.difficultyMode : 'Mixed';
-    const mistakesOnly = customQuestions ? false : Boolean(body.mistakesOnly);
-    const title = String(body.title || '').trim().slice(0, 120) || `Parent Assigned Test (${questionCount} Qs)`;
+    const mistakesOnly = Boolean(body.mistakesOnly);
+    const baseTitle = String(body.title || '').trim().slice(0, 110) || 'Parent Assigned Test';
     const dueDateKey = (typeof body.dueDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dueDateKey))
       ? body.dueDateKey
       : todayKey();
 
-    const docVal = {
-      testId,
-      title,
-      chapterIds,
-      chapterNames,
-      questionCount,
-      difficultyMode,
-      mistakesOnly,
-      hasCustomQuestions: Boolean(customQuestions && customQuestions.length > 0),
-      customQuestionsCount: customQuestions ? customQuestions.length : 0,
-      ...(customQuestions ? { customQuestions } : {}),
-      savedToBankCount,
-      dueDateKey,
-      status: 'pending',
-      assignedBy: req.auth.user.username,
-      createdAt: Date.now(),
-      completedAt: null,
-      lastAttemptId: null,
-      lastScore: null,
-      lastTotal: null,
-      lastPercentage: null
-    };
+    // Always split into 100-question batches when assigning to student
+    const CHUNK_SIZE = 100;
+    const createdTests = [];
 
-    await db.collection('studentProgress').updateOne(
-      { userId: student.userId, recordKey: `assigned_test:${testId}` },
-      {
-        $set: {
-          userId: student.userId,
-          recordKey: `assigned_test:${testId}`,
-          recordType: 'parent_assigned_test',
-          value: docVal,
-          updatedAt: now
-        },
-        $setOnInsert: { createdAt: now }
-      },
-      { upsert: true }
-    );
-    return sendJson(res, 200, { ok: true, assignedTest: docVal, savedToBankCount });
+    if (customQuestions && customQuestions.length > 0) {
+      const totalParts = Math.ceil(customQuestions.length / CHUNK_SIZE);
+      for (let p = 0; p < totalParts; p += 1) {
+        const slice = customQuestions.slice(p * CHUNK_SIZE, (p + 1) * CHUNK_SIZE);
+        const partId = totalParts === 1 ? testId : `${testId}_p${p + 1}`;
+        const partTitle = totalParts === 1
+          ? `${baseTitle} (${slice.length} Qs)`
+          : `${baseTitle} — Part ${p + 1}/${totalParts} (${slice.length} Qs)`;
+        const docVal = {
+          testId: partId,
+          title: partTitle,
+          chapterIds,
+          chapterNames,
+          questionCount: slice.length,
+          questionLimitSec: 70,
+          durationSec: slice.length * 70,
+          lockAnswerOnSelect: true,
+          difficultyMode,
+          mistakesOnly,
+          includeHistory: Boolean(body.includeHistory ?? mistakesOnly),
+          hasCustomQuestions: true,
+          customQuestionsCount: slice.length,
+          customQuestions: slice,
+          partIndex: p + 1,
+          totalParts,
+          savedToBankCount: p === 0 ? savedToBankCount : 0,
+          dueDateKey,
+          status: 'pending',
+          assignedBy: req.auth.user.username,
+          createdAt: Date.now() + p,
+          completedAt: null,
+          lastAttemptId: null,
+          lastScore: null,
+          lastTotal: null,
+          lastPercentage: null
+        };
+        await db.collection('studentProgress').updateOne(
+          { userId: student.userId, recordKey: `assigned_test:${partId}` },
+          {
+            $set: {
+              userId: student.userId,
+              recordKey: `assigned_test:${partId}`,
+              recordType: 'parent_assigned_test',
+              value: docVal,
+              updatedAt: now
+            },
+            $setOnInsert: { createdAt: now }
+          },
+          { upsert: true }
+        );
+        createdTests.push(docVal);
+      }
+    } else {
+      const totalParts = Math.ceil(requestedCount / CHUNK_SIZE);
+      for (let p = 0; p < totalParts; p += 1) {
+        const partCount = Math.min(CHUNK_SIZE, requestedCount - (p * CHUNK_SIZE));
+        const partId = totalParts === 1 ? testId : `${testId}_p${p + 1}`;
+        const partTitle = totalParts === 1
+          ? `${baseTitle} (${partCount} Qs)`
+          : `${baseTitle} — Part ${p + 1}/${totalParts} (${partCount} Qs)`;
+        const docVal = {
+          testId: partId,
+          title: partTitle,
+          chapterIds,
+          chapterNames,
+          questionCount: partCount,
+          questionLimitSec: 70,
+          durationSec: partCount * 70,
+          lockAnswerOnSelect: true,
+          difficultyMode,
+          mistakesOnly,
+          includeHistory: Boolean(body.includeHistory ?? mistakesOnly),
+          hasCustomQuestions: false,
+          customQuestionsCount: 0,
+          partIndex: p + 1,
+          totalParts,
+          savedToBankCount: 0,
+          dueDateKey,
+          status: 'pending',
+          assignedBy: req.auth.user.username,
+          createdAt: Date.now() + p,
+          completedAt: null,
+          lastAttemptId: null,
+          lastScore: null,
+          lastTotal: null,
+          lastPercentage: null
+        };
+        await db.collection('studentProgress').updateOne(
+          { userId: student.userId, recordKey: `assigned_test:${partId}` },
+          {
+            $set: {
+              userId: student.userId,
+              recordKey: `assigned_test:${partId}`,
+              recordType: 'parent_assigned_test',
+              value: docVal,
+              updatedAt: now
+            },
+            $setOnInsert: { createdAt: now }
+          },
+          { upsert: true }
+        );
+        createdTests.push(docVal);
+      }
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      assignedTest: createdTests[0],
+      assignedTests: createdTests,
+      totalParts: createdTests.length,
+      savedToBankCount
+    });
   }
 
   if (action === 'delete_assigned_test') {

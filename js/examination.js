@@ -1726,7 +1726,7 @@
       const customList = Array.isArray(assignedTest.customQuestions) ? assignedTest.customQuestions : [];
       let selected = [];
       if (customList.length > 0) {
-        selected = customList.slice(0, 200);
+        selected = customList.slice(0, 400);
       } else {
         const chSet = new Set(assignedTest.chapterIds);
         const qMap = new Map(allQuestions.map((q) => [q.id, q]));

@@ -797,14 +797,14 @@ module.exports = withAuth(async function handler(req, res) {
       }
       const customQuestions = Array.isArray(testSpec?.customQuestions) ? testSpec.customQuestions : [];
       if (customQuestions.length > 0) {
-        selectedQuestions = customQuestions.slice(0, 200);
+        selectedQuestions = customQuestions.slice(0, 400);
         chapterIds = [...new Set([...chapterIds, ...selectedQuestions.map((q) => q.chapterId || q.chapter).filter(Boolean)])];
         questionLimitSec = 70;
         durationSec = selectedQuestions.length * 70;
         lockAnswerOnSelect = true;
         title = testSpec?.title || `Parent Assigned Test — ${selectedQuestions.length} Qs`;
       } else {
-        const targetCount = Math.min(50, Math.max(5, Number(testSpec?.questionCount || body.questionCount || 25)));
+        const targetCount = Math.min(100, Math.max(5, Number(testSpec?.questionCount || body.questionCount || 25)));
         const difficultyMode = String(testSpec?.difficultyMode || body.difficultyMode || 'Mixed');
         const mistakesOnly = Boolean(testSpec?.mistakesOnly ?? body.mistakesOnly);
 
@@ -818,6 +818,20 @@ module.exports = withAuth(async function handler(req, res) {
           const mistakeQIds = mDocs.map((d) => d.value?.questionId).filter(Boolean);
           if (mistakeQIds.length > 0) {
             pool = await db.collection('questions').find({ id: { $in: mistakeQIds } }).toArray();
+          }
+          // Also bundle history questions from selected chapters when requested
+          if (testSpec?.includeHistory && pool.length < targetCount) {
+            const histAttempts = await db.collection('studentProgress').find({
+              userId: user.userId,
+              recordType: 'attempt',
+              chapterId: { $in: chapterIds }
+            }).limit(200).toArray();
+            const histIds = [...new Set(histAttempts.map((a) => a.value?.questionId).filter(Boolean))];
+            if (histIds.length > 0) {
+              const seenH = new Set(pool.map((q) => q.id));
+              const histQs = await db.collection('questions').find({ id: { $in: histIds }, disabledByParent: { $ne: true } }).toArray();
+              pool = [...pool, ...histQs.filter((q) => !seenH.has(q.id))];
+            }
           }
         }
         if (pool.length < targetCount) {
