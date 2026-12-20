@@ -2213,6 +2213,37 @@
                   </div>
                 ` : ''}
               </div>
+              ${(() => {
+                const wkAssignedTests = (Array.isArray(serverMeta.assignedTests) ? serverMeta.assignedTests : []);
+                const allChOpts = subjects.flatMap((s) => (s.chapters || []).map((c) => `<option value="${esc(c.id)}">${esc(s.shortName || s.name)} — ${esc(c.title)}</option>`)).join('');
+                return `
+                  <div class="card card-compact" style="margin-bottom:10px;background:var(--bg-subtle);border:1px solid var(--border-light);">
+                    <div class="row-wrap" style="gap:8px;align-items:center;">
+                      <select id="par-wk-add-ch" class="select" style="flex:1;min-width:200px;background:var(--white);">
+                        <option value="">+ Manually assign any chapter to Today / Sunday...</option>
+                        ${allChOpts}
+                      </select>
+                      <button type="button" class="btn btn-primary btn-sm" id="par-wk-add-today-btn" ${!navigator.onLine ? 'disabled' : ''}>+ Add to Today</button>
+                    </div>
+                  </div>
+                  ${wkAssignedTests.length > 0 ? `
+                    <div class="card card-compact" style="margin-bottom:10px;background:#fffbeb;border:1px solid #fde68a;">
+                      <strong style="font-size:0.84rem;color:var(--navy-900);display:block;margin-bottom:6px;">Active Assigned / Weekly Tests (${wkAssignedTests.length})</strong>
+                      <div class="stack" style="gap:6px;">
+                        ${wkAssignedTests.map((t) => `
+                          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;background:var(--white);padding:7px 10px;border-radius:10px;border:1px solid var(--border-light);">
+                            <div style="min-width:0;flex:1;">
+                              <strong style="font-size:0.84rem;color:var(--navy-900);">${esc(t.title)}</strong>
+                              <span class="small-note" style="margin-left:6px;">${t.questionCount} Qs &bull; ${t.status === 'completed' ? `${t.lastScore}/${t.lastTotal}` : 'Pending'}</span>
+                            </div>
+                            <button type="button" class="btn btn-danger btn-sm" data-par-del-wk-test="${esc(t.testId)}" ${!navigator.onLine ? 'disabled' : ''}>× Remove</button>
+                          </div>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                `;
+              })()}
               ${weeklyChapterRows.length > 0 ? `
                 <div class="par-compact-list">
                   ${weeklyChapterRows.map((r) => `
@@ -2470,12 +2501,48 @@
         }
       });
 
+      panel.querySelector('#par-wk-add-today-btn')?.addEventListener('click', async () => {
+        const chId = panel.querySelector('#par-wk-add-ch')?.value || '';
+        if (!chId) return global.ARApp.showToast('Pehle dropdown se koi chapter chunein.', 'warning');
+        const btn = panel.querySelector('#par-wk-add-today-btn');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode: 'add', chapterId: chId });
+          if (res?.settings) {
+            effectiveSettings = res.settings;
+            await global.ARStorage.saveSettings(res.settings);
+          }
+          if (res?.studyPlan) serverMeta.studyPlan = res.studyPlan;
+          global.ARApp.showToast('Chapter added to Today / Sunday ✓', 'success');
+          await rerenderParentPreservingScroll(container);
+        } catch (err) {
+          if (btn) btn.disabled = !navigator.onLine;
+          global.ARApp.showToast(err.message || 'Could not add chapter.', 'danger');
+        }
+      });
+      panel.querySelectorAll('[data-par-del-wk-test]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const testId = btn.getAttribute('data-par-del-wk-test');
+          if (!testId) return;
+          btn.disabled = true;
+          try {
+            await global.ARApi.parentAction('delete_assigned_test', { testId });
+            serverMeta.assignedTests = (serverMeta.assignedTests || []).filter((t) => t.testId !== testId);
+            global.ARApp.showToast('Weekly / Assigned Test removed ✓', 'success');
+            await rerenderParentPreservingScroll(container);
+          } catch (err) {
+            btn.disabled = !navigator.onLine;
+            global.ARApp.showToast(err.message || 'Could not remove test.', 'danger');
+          }
+        });
+      });
+
       panel.querySelector('#par-wk-sel-weak')?.addEventListener('click', () => {
         const weakSet = new Set(weeklyChapterRows.filter((r) => r.tier !== 'parent_control').map((r) => r.chapterId));
         panel.querySelectorAll('[data-wk-ch]').forEach((cb) => { cb.checked = weakSet.has(cb.getAttribute('data-wk-ch')); });
       });
       panel.querySelector('#par-wk-assign-test')?.addEventListener('click', async () => {
-        const selIds = [...panel.querySelectorAll('[data-wk-ch]')].filter((cb) => cb.checked).map((cb) => cb.getAttribute('data-wk-ch')).slice(0, 8);
+        const selIds = [...panel.querySelectorAll('[data-wk-ch]')].filter((cb) => cb.checked).map((cb) => cb.getAttribute('data-wk-ch')).slice(0, 25);
         if (selIds.length === 0) return global.ARApp.showToast('Kam se kam 1 chapter select karein.', 'warning');
         const btn = panel.querySelector('#par-wk-assign-test');
         if (btn) btn.disabled = true;

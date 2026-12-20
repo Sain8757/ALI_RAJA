@@ -369,7 +369,7 @@
         </section>
       ` : ''}
 
-      ${memoryQueue.length > 0 ? `
+      ${(settings?.showAutoRevisionQueue === true && memoryQueue.length > 0) ? `
         <section class="card dash-memory-card" style="margin-bottom:18px;" aria-label="Smart Memory Revision Queue">
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;gap:10px;">
             <div class="row-wrap" style="gap:10px;align-items:center;flex:1 1 220px;min-width:0;">

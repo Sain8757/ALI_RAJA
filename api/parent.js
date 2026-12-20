@@ -165,7 +165,7 @@ module.exports = withAuth(async function handler(req, res) {
     const dailyMinutesGoal = Math.min(480, Math.max(10, Number(body.dailyMinutesGoal) || 45));
     const focusNote = String(body.focusNote || '').trim().slice(0, 300);
     const targetChapterIds = Array.isArray(body.targetChapterIds)
-      ? [...new Set(body.targetChapterIds.map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 8)
+      ? [...new Set(body.targetChapterIds.map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 25)
       : [];
     const targetDateMode = body.targetDate === 'tomorrow' ? 'tomorrow' : 'today';
 
@@ -254,12 +254,12 @@ module.exports = withAuth(async function handler(req, res) {
     const currentIds = Array.isArray(existingPlan?.targetChapterIds) ? existingPlan.targetChapterIds : [];
     let nextIds;
     if (mode === 'replace') {
-      nextIds = incomingIds.slice(0, 8);
+      nextIds = incomingIds.slice(0, 25);
     } else if (mode === 'remove') {
       const remSet = new Set(incomingIds);
       nextIds = currentIds.filter((id) => !remSet.has(id));
     } else {
-      nextIds = [...new Set([...currentIds, ...incomingIds])].slice(0, 8);
+      nextIds = [...new Set([...currentIds, ...incomingIds])].slice(0, 25);
     }
     const focusNote = typeof body.focusNote === 'string' && body.focusNote.trim()
       ? body.focusNote.trim().slice(0, 300)
@@ -312,7 +312,7 @@ module.exports = withAuth(async function handler(req, res) {
       if (nextPriority === chapterId) nextPriority = '';
     } else if (mode === 'add' && chapterId) {
       nextExcluded = nextExcluded.filter((id) => id !== chapterId);
-      nextPlanIds = [...new Set([...nextPlanIds, chapterId])].slice(0, 8);
+      nextPlanIds = [...new Set([...nextPlanIds, chapterId])].slice(0, 25);
     } else if (mode === 'restore' && chapterId) {
       nextExcluded = nextExcluded.filter((id) => id !== chapterId);
     } else if (mode === 'clear_excluded') {
@@ -374,7 +374,7 @@ module.exports = withAuth(async function handler(req, res) {
   if (action === 'assign_custom_test') {
     const chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
       .map((id) => String(id || '').trim())
-      .filter(Boolean))].slice(0, 8);
+      .filter(Boolean))].slice(0, 25);
     if (chapterIds.length === 0) {
       return sendError(res, 400, 'Select at least 1 chapter for the assigned test.', 'BAD_REQUEST');
     }
