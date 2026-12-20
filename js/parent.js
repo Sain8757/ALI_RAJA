@@ -870,7 +870,7 @@
     if (document.visibilityState !== 'visible') return;
     if (!activeParentContainer || !activeParentContainer.isConnected) return;
     const now = Date.now();
-    if (!force && (now - lastParentPulseCheckMs) < 3500) return;
+    if (!force && (now - lastParentPulseCheckMs) < 1200) return;
     lastParentPulseCheckMs = now;
     parentLiveInFlight = true;
     try {
@@ -930,6 +930,14 @@
         if (document.visibilityState === 'visible') checkParentLiveSync(true);
       });
       global.addEventListener('focus', () => checkParentLiveSync(true));
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('ali-raja-live-sync');
+          ch.onmessage = (ev) => {
+            if (ev?.data?.source === 'student') checkParentLiveSync(true);
+          };
+        }
+      } catch (_bcErr) {}
     }
     if (!parentLiveTimerId) {
       parentLiveTimerId = global.setInterval(() => {
@@ -939,7 +947,7 @@
           return;
         }
         checkParentLiveSync(false);
-      }, 8000);
+      }, 2000);
     }
   }
 
@@ -1824,9 +1832,12 @@
                     const trackSubs = trackSubMap[item.key] || [];
                     const trackChOptions = subjects
                       .filter((s) => trackSubs.includes(s.id))
-                      .flatMap((s) => (s.chapters || []).map((c) => (
-                        `<option value="${esc(c.id)}" ${c.id === ch?.id ? 'selected' : ''}>${esc(s.shortName || s.name)}: ${esc(c.title)}</option>`
-                      )))
+                      .flatMap((s) => (s.chapters || []).map((c) => {
+                        const cst = summary.chapterStats[c.id] || {};
+                        const accTxt = cst.attemptsCount > 0 ? `${cst.accuracy}%` : 'New';
+                        const doneTxt = cst.isCompleted ? ' • 5/5✓' : '';
+                        return `<option value="${esc(c.id)}" ${c.id === ch?.id ? 'selected' : ''}>${esc(s.shortName || s.name)}: ${esc(c.title)} (${accTxt}${doneTxt})</option>`;
+                      }))
                       .join('');
                     const statusBadge = isLockedSeq
                       ? '<span class="badge badge-neutral">Locked 🔒</span>'
@@ -2247,7 +2258,11 @@
               </div>
               ${(() => {
                 const wkAssignedTests = (Array.isArray(serverMeta.assignedTests) ? serverMeta.assignedTests : []);
-                const allChOpts = subjects.flatMap((s) => (s.chapters || []).map((c) => `<option value="${esc(c.id)}">${esc(s.shortName || s.name)} — ${esc(c.title)}</option>`)).join('');
+                const allChOpts = subjects.flatMap((s) => (s.chapters || []).map((c) => {
+                  const cst = summary.chapterStats[c.id] || {};
+                  const accTxt = cst.attemptsCount > 0 ? `${cst.accuracy}%` : 'New';
+                  return `<option value="${esc(c.id)}">${esc(s.shortName || s.name)} — ${esc(c.title)} (${accTxt})</option>`;
+                })).join('');
                 return `
                   <div class="card card-compact" style="margin-bottom:10px;background:var(--bg-subtle);border:1px solid var(--border-light);">
                     <div class="row-wrap" style="gap:8px;align-items:center;">
@@ -3161,12 +3176,20 @@
                     ${subjects.map((s) => `
                       <div data-pat-group="${esc(s.id)}" style="margin-bottom:6px;">
                         <div style="font-size:0.75rem;font-weight:800;color:var(--sky-700);padding:4px 6px;background:var(--bg-subtle);border-radius:6px;margin-bottom:4px;">${esc(s.name)} (${(s.chapters || []).length})</div>
-                        ${(s.chapters || []).map((c) => `
-                          <label>
+                        ${(s.chapters || []).map((c) => {
+                          const cst = summary.chapterStats[c.id] || {};
+                          const hasAtt = cst.attemptsCount > 0;
+                          const accBadge = hasAtt
+                            ? `<span class="badge ${cst.accuracy >= 90 ? 'badge-success' : (cst.accuracy >= 80 ? 'badge-warning' : 'badge-danger')}" style="font-size:0.68rem;padding:1px 6px;margin-left:auto;">${cst.accuracy}%${cst.isCompleted ? ' ✓' : ''}</span>`
+                            : `<span class="badge badge-neutral" style="font-size:0.68rem;padding:1px 6px;margin-left:auto;">New</span>`;
+                          return `
+                          <label style="display:flex;align-items:center;gap:6px;">
                             <input type="checkbox" data-pat-ch value="${esc(c.id)}">
-                            <span>${esc(c.title)}</span>
+                            <span style="flex:1;">${esc(c.title)}</span>
+                            ${accBadge}
                           </label>
-                        `).join('')}
+                          `;
+                        }).join('')}
                       </div>
                     `).join('')}
                   </div>

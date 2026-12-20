@@ -598,7 +598,7 @@
     if (!global.ARAuth?.isStudent?.() || !navigator.onLine || !global.ARApi?.getCsrfToken?.()) return;
     if (document.visibilityState !== 'visible') return;
     const now = Date.now();
-    if (!force && (now - lastLiveSyncCheckMs) < 3500) return;
+    if (!force && (now - lastLiveSyncCheckMs) < 1200) return;
     lastLiveSyncCheckMs = now;
     studentLiveSyncRunning = true;
     try {
@@ -640,11 +640,19 @@
         if (document.visibilityState === 'visible') checkStudentLiveSync(true);
       });
       global.addEventListener('focus', () => checkStudentLiveSync(true));
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('ali-raja-live-sync');
+          ch.onmessage = (ev) => {
+            if (ev?.data?.source === 'parent') checkStudentLiveSync(true);
+          };
+        }
+      } catch (_bcErr) {}
     }
     checkStudentLiveSync(true);
     studentLiveSyncTimerId = global.setInterval(() => {
       checkStudentLiveSync(false);
-    }, 5000);
+    }, 2000);
   }
 
   function stopStudentLiveSync() {

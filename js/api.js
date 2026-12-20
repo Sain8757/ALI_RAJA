@@ -68,6 +68,16 @@
     return payload;
   }
 
+  function notifySyncChannel(source) {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('ali-raja-live-sync');
+        bc.postMessage({ source, at: Date.now() });
+        bc.close();
+      }
+    } catch (_e) {}
+  }
+
   global.ARApi = {
     setCsrfToken,
     getCsrfToken,
@@ -85,20 +95,20 @@
     fetchPyqPdfChunk: (year, chunkIndex) => request(`/api/data?resource=pyqPdfChunk&year=${encodeURIComponent(year)}&chunkIndex=${encodeURIComponent(chunkIndex)}`),
     saveChapterState: (payload) => request('/api/data?resource=chapterState', { method: 'POST', body: payload }),
     updateVocabularyFlag: (wordId, action) => request('/api/data?resource=vocabulary', { method: 'POST', body: { wordId, action } }),
-    updateMistake: (payload) => request('/api/data?resource=mistake', { method: 'POST', body: payload }),
+    updateMistake: (payload) => request('/api/data?resource=mistake', { method: 'POST', body: payload }).then((r) => { notifySyncChannel('student'); return r; }),
     saveVocabTestHistory: (payload) => request('/api/data?resource=vocabTestHistory', { method: 'POST', body: payload }),
     saveQuestions: (questions) => request('/api/data?resource=question', { method: 'POST', body: { questions } }),
     aiRequest: (body) => request('/api/ai', { method: 'POST', body }),
     fetchTtsAudio: (payload) => request('/api/ai', { method: 'POST', body: { action: 'tts', ...payload } }),
     prepareExam: (body) => request('/api/exams?action=prepare', { method: 'POST', body }),
-    submitExam: (body) => request('/api/exams?action=submit', { method: 'POST', body }),
+    submitExam: (body) => request('/api/exams?action=submit', { method: 'POST', body }).then((r) => { notifySyncChannel('student'); return r; }),
     getExamAttempt: (attemptId) => request(`/api/exams?attemptId=${encodeURIComponent(attemptId)}`),
     saveGeminiLock: (payload) => request('/api/data?resource=geminiLock', { method: 'POST', body: payload }),
     sendStudentDoubt: (payload) => request('/api/data?resource=studentDoubt', { method: 'POST', body: payload }),
     postTelemetry: (payload) => request('/api/data?resource=appTelemetry', { method: 'POST', body: payload }),
-    syncEvents: (events) => request('/api/sync', { method: 'POST', body: { events } }),
+    syncEvents: (events) => request('/api/sync', { method: 'POST', body: { events } }).then((r) => { notifySyncChannel('student'); return r; }),
     getParentOverview: () => request('/api/parent'),
-    parentAction: (action, body) => request(`/api/parent?action=${encodeURIComponent(action)}`, { method: 'POST', body }),
+    parentAction: (action, body) => request(`/api/parent?action=${encodeURIComponent(action)}`, { method: 'POST', body }).then((r) => { notifySyncChannel('parent'); return r; }),
     getVapidPublicKey: () => request('/api/push?action=vapidPublicKey'),
     getPushStatus: () => request('/api/push?action=status'),
     subscribePush: (subscription) => request('/api/push?action=subscribe', { method: 'POST', body: { subscription } }),
