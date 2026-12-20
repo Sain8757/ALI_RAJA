@@ -1536,6 +1536,28 @@
         parentDocAllInOne: Boolean(exam.parentDocAllInOne)
       }, syncedOnSubmit);
     }
+    // Auto-mark any correctly answered mistake questions as revised (essential for Retry Wrong & 100% accuracy sync!)
+    if (Array.isArray(report.items) && global.ARStorage?.updateMistake) {
+      const correctIds = report.items.filter((it) => it && it.isCorrect && it.questionId).map((it) => it.questionId);
+      if (correctIds.length > 0) {
+        const allMis = await global.ARStorage.getAllMistakes().catch(() => []);
+        const pendingSet = new Set(allMis.filter((m) => m && !m.revised).map((m) => m.questionId));
+        for (const qid of correctIds) {
+          if (pendingSet.has(qid)) {
+            await global.ARStorage.updateMistake(qid, {
+              revised: true,
+              revisedAt: Date.now(),
+              lastAttemptDate: global.ARStorage.todayKey(),
+              lastAttemptAt: Date.now()
+            }).catch(() => {});
+          }
+        }
+      }
+    }
+    if (!syncedOnSubmit && navigator.onLine && global.ARStorage?.syncWithServer) {
+      global.ARStorage.syncWithServer().catch(() => {});
+    }
+
     if (exam.usedParentDoc && exam.chapterId && global.ARStorage.saveChapterState) {
       const bId = exam.parentDocBatchId || 'parent_doc';
       const curState = await global.ARStorage.getChapterState(exam.chapterId);

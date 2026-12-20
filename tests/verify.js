@@ -499,12 +499,16 @@ async function run() {
 
   const sstOrdered = getOrderedChaptersForTrack(subjectsData.subjects, flatChapters, 'social');
   assert.strictEqual(sstOrdered[0].subjectId, 'history', 'SST track must start with History');
-  assert.strictEqual(sstOrdered[1].subjectId, 'geography', 'SST track round-robin must interleave Geography at index 1');
-  assert.strictEqual(sstOrdered[2].subjectId, 'civics', 'SST track round-robin must interleave Civics at index 2');
-  assert.strictEqual(sstOrdered[3].subjectId, 'exploring-society', 'SST track round-robin must interleave Exploring Society at index 3');
+  const lastHistIdx = sstOrdered.map((c) => c.subjectId).lastIndexOf('history');
+  assert.strictEqual(sstOrdered[lastHistIdx + 1].subjectId, 'geography', 'SST track must move to Geography only after ALL History chapters');
+  const lastGeoIdx = sstOrdered.map((c) => c.subjectId).lastIndexOf('geography');
+  assert.strictEqual(sstOrdered[lastGeoIdx + 1].subjectId, 'civics', 'SST track must move to Civics only after ALL Geography chapters');
+  const lastCivIdx = sstOrdered.map((c) => c.subjectId).lastIndexOf('civics');
+  assert.strictEqual(sstOrdered[lastCivIdx + 1].subjectId, 'exploring-society', 'SST track must move to Exploring Society after Civics');
   const mathOrdered = getOrderedChaptersForTrack(subjectsData.subjects, flatChapters, 'math');
   assert.strictEqual(mathOrdered[0].subjectId, 'math-old');
-  assert.strictEqual(mathOrdered[1].subjectId, 'math-new', 'Maths track round-robin must interleave Ganita Prakash at index 1');
+  const lastMathOldIdx = mathOrdered.map((c) => c.subjectId).lastIndexOf('math-old');
+  assert.strictEqual(mathOrdered[lastMathOldIdx + 1].subjectId, 'math-new', 'Maths track must finish ALL Old NCERT before Ganita Prakash');
 
   const fullDone = { aiNotesDone: true, dailyMcqDone: true, chapterTestDone: true, revisionDone: true, vocabDone: true };
   assert.strictEqual(getChapterSectionProgress(fullDone).isCompleted, true);

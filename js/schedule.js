@@ -138,13 +138,10 @@
       })
       .filter((list) => list.length > 0);
 
-    // Round-robin interleave across books in each track so all NCERT books progress together
-    const maxLen = orderedBooks.reduce((m, list) => Math.max(m, list.length), 0);
+    // Systematic Book-by-Book order: finish Old NCERT before New NCERT; History -> Geography -> Civics -> Exploring Society
     const out = [];
-    for (let i = 0; i < maxLen; i += 1) {
-      for (const list of orderedBooks) {
-        if (i < list.length) out.push(list[i]);
-      }
+    for (const list of orderedBooks) {
+      for (const ch of list) out.push(ch);
     }
     return out;
   }

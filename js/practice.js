@@ -744,7 +744,7 @@
                   ${computeDifficultyBreakdownHtml(item, esc)}
                 </div>
                 <div class="row-wrap" style="gap:6px;">
-                  ${pendingLen > 0 ? `<button type="button" class="btn btn-warning btn-sm" data-hist-retry="${esc(eid)}" data-hist-mode="${esc(mode)}">Retry ${pendingLen} Wrong</button>` : ''}
+                  ${pendingLen > 0 ? `<button type="button" class="btn btn-warning btn-sm" data-hist-retry="${esc(eid)}" data-hist-mode="${esc(mode)}">Retry ${pendingLen} Wrong (70s/Q)</button>` : ''}
                   ${totalWrong > 0 ? `
                     <button type="button" class="btn ${pendingLen === 0 ? 'btn-success' : 'btn-secondary'} btn-sm" data-hist-view-wrong="${esc(eid)}">
                       ${pendingLen === 0 ? `✓ ${revisedLen} Revised (View)` : `📋 Wrong History (${totalWrong})`}
@@ -787,8 +787,22 @@
       });
     });
 
-    const launchWrongPractice = (qsToRun, labelSuffix) => {
+    const launchWrongPractice = async (qsToRun, labelSuffix, sourceItem = null) => {
       if (!Array.isArray(qsToRun) || qsToRun.length === 0) return;
+      // Launch timed 70s/Q Retry Wrong exam when source attempt items are available (updates accuracy & shows full report!)
+      if (sourceItem && Array.isArray(sourceItem.items) && sourceItem.items.length > 0 && global.ARExamination?.launchWrongRetryExam) {
+        try {
+          const pendingIdSet = new Set(qsToRun.map((q) => q.id).filter(Boolean));
+          const filteredReport = {
+            ...sourceItem,
+            items: sourceItem.items.filter((it) => it && !it.isCorrect && (pendingIdSet.size === 0 || pendingIdSet.has(it.questionId)))
+          };
+          if (filteredReport.items.length > 0) {
+            await global.ARExamination.launchWrongRetryExam(rootContainer, filteredReport);
+            return;
+          }
+        } catch (_err) {}
+      }
       startChapterPractice(
         rootContainer,
         chapter.id,
@@ -826,7 +840,8 @@
         }
         launchWrongPractice(
           wrongInfo.pendingWrongQs,
-          `Retry ${wrongInfo.pendingWrongQs.length} Pending (${emptyTargetTab === 'daily_mcq' ? 'Daily MCQ' : 'Chapter Test'})`
+          `Retry ${wrongInfo.pendingWrongQs.length} Pending (${emptyTargetTab === 'daily_mcq' ? 'Daily MCQ' : 'Chapter Test'})`,
+          target
         );
       });
     });
@@ -901,11 +916,11 @@
         );
         dlg?.querySelector('#hist-dlg-retry-pending')?.addEventListener('click', () => {
           global.ARApp.closeDialog();
-          launchWrongPractice(wrongInfo.pendingWrongQs, `Retry ${wrongInfo.pendingWrongQs.length} Pending`);
+          launchWrongPractice(wrongInfo.pendingWrongQs, `Retry ${wrongInfo.pendingWrongQs.length} Pending`, target);
         });
         dlg?.querySelector('#hist-dlg-practice-all')?.addEventListener('click', () => {
           global.ARApp.closeDialog();
-          launchWrongPractice(wrongInfo.wrongQs, `Re-Practice ${entries.length} Wrong History`);
+          launchWrongPractice(wrongInfo.wrongQs, `Re-Practice ${entries.length} Wrong History`, target);
         });
       });
     });
