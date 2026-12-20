@@ -238,6 +238,39 @@
       }
     }
 
+    // Pre-test readiness popup: remind student to finish Video, Notes & NCERT Book before starting
+    if (global.ARApp?.confirmDialog && !useLockedPaper) {
+      const escHtml = global.ARAnalytics?.escapeHtml || ((s) => String(s || ''));
+      const vidOk = Boolean(chState?.videoDone || chState?.videoDoneByParent || (chState?.watchedVideos && Object.values(chState.watchedVideos).some(Boolean)));
+      const notesOk = Boolean(chState?.aiNotesDone || chState?.notesRead || chState?.notesDoneByParent);
+      const ncertOk = Boolean(chState?.ncertDone || chState?.ncertDoneByParent);
+      const bodyHtml = `
+        <p style="margin:0 0 10px;font-weight:700;color:var(--navy-900);">
+          Aap tabhi is test ko dijiye jab aap <strong>${escHtml(chapter.title)}</strong> ke <strong>Video, Notes aur NCERT Book</strong> padh liye ho.
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+          <span class="badge ${vidOk ? 'badge-success' : 'badge-warning'}">${vidOk ? '✓' : '○'} Video</span>
+          <span class="badge ${notesOk ? 'badge-success' : 'badge-warning'}">${notesOk ? '✓' : '○'} AI Notes</span>
+          <span class="badge ${ncertOk ? 'badge-success' : 'badge-warning'}">${ncertOk ? '✓' : '○'} NCERT Book</span>
+        </div>
+        <p class="small-note" style="margin:0;">
+          ${(vidOk && notesOk && ncertOk)
+            ? 'Shabaash! Teeno cheezein complete hain — ab test start kar sakte ho.'
+            : 'Jo pending hai use pehle padh loge to accuracy aur better aayegi.'}
+        </p>
+      `;
+      const okToStart = await global.ARApp.confirmDialog(
+        'Test Start Karne Se Pehle Check Karein',
+        bodyHtml,
+        'Haan, Maine Padh Liya — Start Test'
+      );
+      if (!okToStart) {
+        const cancelErr = new Error('Test cancelled — pehle Video, Notes aur NCERT Book padh lein.');
+        cancelErr.code = 'USER_CANCELLED';
+        throw cancelErr;
+      }
+    }
+
     const lockEnforced = !effectiveUseParentDoc && Boolean(activeLock?.locked && Array.isArray(activeLock.questionIds) && activeLock.questionIds.length > 0);
     const effectiveUseLocked = !effectiveUseParentDoc && Boolean(useLockedPaper || lockEnforced);
     const effectiveUseGemini = (effectiveUseLocked || effectiveUseParentDoc) ? false : Boolean(useGemini);
