@@ -85,6 +85,16 @@
       if (chapterMap[cId]) chapterMap[cId].totalQuestionsInBank++;
     }
 
+    const updateMastery = (chId, qId, isCorrect, ts) => {
+      if (!chapterMap[chId] || !qId) return;
+      if (!chapterMap[chId].latestByQuestion) chapterMap[chId].latestByQuestion = new Map();
+      const prev = chapterMap[chId].latestByQuestion.get(qId);
+      const tVal = Number(ts) || 0;
+      if (!prev || tVal >= prev.ts) {
+        chapterMap[chId].latestByQuestion.set(qId, { isCorrect: Boolean(isCorrect), ts: tVal });
+      }
+    };
+
     for (const att of attempts) {
       if (subjectMap[att.subject]) {
         subjectMap[att.subject].attempted++;
@@ -96,12 +106,14 @@
         chapterMap[att.chapter].attemptsCount++;
         if (att.isCorrect) chapterMap[att.chapter].correctCount++;
         chapterMap[att.chapter].totalTimeSec += (att.timeSpentSec || 0);
+        updateMastery(att.chapter, att.questionId, att.isCorrect, new Date(att.timestamp || att.submittedAt || 0).getTime());
       }
     }
 
     for (const ct of [...chapterTests, ...dailyChapterExams]) {
       const chId = ct.chapterId;
       const subId = ct.subjectId;
+      const ctTs = new Date(ct.submittedAt || 0).getTime() || 0;
       if (chapterMap[chId]) {
         if (ct.examType === 'daily_chapter') chapterMap[chId].dailyChapterAttempts.push(ct);
         else chapterMap[chId].chapterTestAttempts.push(ct);
@@ -118,11 +130,13 @@
           chapterMap[chId].attemptsCount++;
           if (item.isCorrect) chapterMap[chId].correctCount++;
           chapterMap[chId].totalTimeSec += (item.timeSpentSec || 0);
+          updateMastery(chId, item.questionId, item.isCorrect, ctTs);
         }
       }
     }
 
     for (const mock of mockExams) {
+      const mTs = new Date(mock.submittedAt || 0).getTime() || 0;
       for (const item of (mock.items || [])) {
         if (item.selectedIndex === null || item.selectedIndex === undefined) continue;
         if (subjectMap[item.subject]) {
@@ -135,6 +149,7 @@
           chapterMap[item.chapter].attemptsCount++;
           if (item.isCorrect) chapterMap[item.chapter].correctCount++;
           chapterMap[item.chapter].totalTimeSec += (item.timeSpentSec || 0);
+          updateMastery(item.chapter, item.questionId, item.isCorrect, mTs);
         }
       }
     }
@@ -178,7 +193,12 @@
       }
 
       const uniquePracticed = ch.practicedUniqueIds.size;
-      const accuracy = ch.attemptsCount > 0 ? Math.round((ch.correctCount / ch.attemptsCount) * 100) : 0;
+      const latestMap = ch.latestByQuestion;
+      const masteredCount = latestMap ? [...latestMap.values()].filter((v) => v.isCorrect).length : 0;
+      const masteryTotal = latestMap ? latestMap.size : 0;
+      // Latest per-question mastery accuracy: improves accurately when student retries wrong Qs and gets them right!
+      const rawAccuracy = ch.attemptsCount > 0 ? Math.round((ch.correctCount / ch.attemptsCount) * 100) : 0;
+      const accuracy = masteryTotal > 0 ? Math.round((masteredCount / masteryTotal) * 100) : rawAccuracy;
 
       const sortedTests = [...ch.chapterTestAttempts].sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
       const latestTest = sortedTests[0] || null;

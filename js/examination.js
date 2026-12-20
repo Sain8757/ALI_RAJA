@@ -1812,12 +1812,87 @@
     enterExamSimulator(container);
   }
 
+  async function launchWrongRetryExam(container, sourceReport) {
+    if (!sourceReport || !Array.isArray(sourceReport.items) || sourceReport.items.length === 0) {
+      throw new Error('No question records found for this test.');
+    }
+    const wrongItems = sourceReport.items.filter((it) => it && !it.isCorrect);
+    if (wrongItems.length === 0) {
+      throw new Error('Saare questions pehle se sahi hain — koi wrong question retry ke liye nahi hai!');
+    }
+    stopExamTimer();
+    const [settings, subjects, allQuestions] = await Promise.all([
+      global.ARStorage.getSettings(),
+      global.ARStorage.getSubjects(),
+      global.ARStorage.getQuestions()
+    ]);
+    sectionNameLookup = {
+      pyq: 'JMI PYQ',
+      ...Object.fromEntries(subjects.map((s) => [s.id, s.shortName || s.name]))
+    };
+    const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+    const selected = wrongItems.map((it, idx) => {
+      const snap = it.questionSnapshot || {};
+      const fromBank = qMap.get(it.questionId) || {};
+      return {
+        id: it.questionId || fromBank.id || `retry_q_${idx}`,
+        subjectId: it.subject || snap.subject || snap.subjectId || fromBank.subjectId || sourceReport.subjectId || 'general',
+        chapterId: it.chapter || snap.chapter || snap.chapterId || fromBank.chapterId || sourceReport.chapterId || 'general',
+        subject: it.subject || snap.subject || fromBank.subject || sourceReport.subjectId || 'general',
+        chapter: it.chapter || snap.chapter || fromBank.chapter || sourceReport.chapterId || 'general',
+        topic: it.topic || snap.topic || fromBank.topic || 'Retry Concept',
+        difficulty: it.difficulty || snap.difficulty || fromBank.difficulty || 'Moderate',
+        question: snap.question || fromBank.question || it.question || 'Question',
+        options: Array.isArray(snap.options) && snap.options.length > 0 ? snap.options : (fromBank.options || it.options || []),
+        correctIndex: Number.isInteger(it.correctIndex) ? it.correctIndex : Number(snap.correctIndex ?? fromBank.correctIndex ?? 0),
+        explanation: snap.explanation || fromBank.explanation || it.explanation || '',
+        concept: snap.concept || fromBank.concept || ''
+      };
+    }).filter((q) => q.question && q.options.length >= 2);
+
+    if (selected.length === 0) throw new Error('Retry questions could not be loaded.');
+    const now = Date.now();
+    const durationSec = selected.length * 70;
+    activeExam = {
+      id: `local_wretry_${now}`,
+      attemptId: `local_wretry_${now}`,
+      clientAttemptId: `local_wretry_${now}`,
+      examType: sourceReport.examType || 'chapter_test',
+      chapterId: sourceReport.chapterId || selected[0]?.chapterId || null,
+      chapterIds: sourceReport.chapterIds || (sourceReport.chapterId ? [sourceReport.chapterId] : []),
+      subjectId: sourceReport.subjectId || selected[0]?.subjectId || null,
+      title: `Retry Wrong (${selected.length} Qs • 70s/Q) — ${sourceReport.title || 'Test'}`,
+      isWrongRetry: true,
+      startedAtMs: now,
+      deadlineMs: now + durationSec * 1000,
+      durationSec,
+      questionLimitSec: 70,
+      lockAnswerOnSelect: true,
+      questionDeadlines: {},
+      timedOutQuestions: {},
+      marksPerQuestion: settings.marksPerQuestion || 1,
+      negativeMarking: false,
+      negativeMarkValue: 0,
+      questions: selected,
+      answers: {},
+      markedReview: {},
+      questionTimes: {},
+      currentIndex: 0,
+      lastSwitchMs: now,
+      offlinePrepared: true
+    };
+    ensureCurrentQuestionDeadline();
+    await persistExam();
+    enterExamSimulator(container);
+  }
+
   global.ARExamination = {
     renderExamView,
     launchPreparedChapterExam,
     launchSelectedChaptersExam,
     launchPyqPaperExam,
     launchRetakeExam,
+    launchWrongRetryExam,
     launchParentAssignedTest,
     stopExamTimer
   };

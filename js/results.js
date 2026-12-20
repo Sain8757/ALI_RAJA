@@ -310,6 +310,10 @@
       return cardsHtml + moreHtml;
     }
 
+    const retryableWrongCount = Array.isArray(report.items)
+      ? report.items.filter((it) => it && !it.isCorrect).length
+      : (Number(report.incorrectCount || 0) + Number(report.unattemptedCount || 0));
+
     container.innerHTML = `
       <div class="page-header">
         <div>
@@ -324,6 +328,9 @@
         </div>
         <div class="row-wrap">
           <button type="button" class="btn btn-secondary btn-sm" id="rep-all-perf">&larr; All Performance</button>
+          ${retryableWrongCount > 0 && Array.isArray(report.items) && report.items.length > 0 ? `
+            <button type="button" class="btn btn-warning btn-sm" id="rep-retry-wrong-btn">Retry ${retryableWrongCount} Wrong (70s/Q)</button>
+          ` : ''}
           <button type="button" class="btn btn-sky btn-sm" id="rep-retake-btn">Retake This Exam</button>
           <button type="button" class="btn btn-primary btn-sm" id="rep-mistakes-btn">Mistake Notebook</button>
         </div>
@@ -440,6 +447,19 @@
     container.querySelector('#rep-mistakes-btn').addEventListener('click', () => global.ARApp.navigate('mistakes'));
     container.querySelectorAll('[data-coach-ch]').forEach((btn) => {
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: btn.getAttribute('data-coach-ch'), tab: 'revision' }));
+    });
+    container.querySelector('#rep-retry-wrong-btn')?.addEventListener('click', async () => {
+      const btn = container.querySelector('#rep-retry-wrong-btn');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Starting Wrong Retry...';
+      try {
+        await global.ARExamination.launchWrongRetryExam(container, report);
+      } catch (err) {
+        global.ARApp.showToast(err.message || 'Could not start wrong retry.', 'danger');
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     });
     container.querySelector('#rep-retake-btn')?.addEventListener('click', async () => {
       const btn = container.querySelector('#rep-retake-btn');
