@@ -971,37 +971,88 @@ module.exports = withAuth(async function handler(req, res) {
     }
     const targetSlot = slots[0].slot;
     const targetDb = await getPdfDbBySlot(db, targetSlot);
-    const batchLimit = Math.min(3, Math.max(1, Number(body.batchSize) || 1));
+    const chunkLimit = Math.min(5, Math.max(1, Number(body.chunkLimit) || 3));
 
-    const pendingChapters = await db.collection('chapters').find({
-      'ncertPdf.uploadId': { $exists: true, $ne: null },
-      $or: [
-        { 'ncertPdf.storageDb': { $exists: false } },
-        { 'ncertPdf.storageDb': null },
-        { 'ncertPdf.storageDb': 'primary' }
-      ]
-    }).limit(batchLimit).toArray();
-
-    let migratedChapters = 0;
     let migratedChunks = 0;
     let stoppedOnTargetQuota = false;
-    for (const ch of pendingChapters) {
-      const uploadId = ch.ncertPdf.uploadId;
-      const chunks = await db.collection('chapterPdfChunks')
-        .find({ chapterId: ch.id, uploadId })
-        .sort({ chunkIndex: 1 })
-        .toArray();
-      if (chunks.length > 0) {
-        try {
-          const ops = chunks.map((c) => ({
+    let droppedPrimaryCollection = false;
+    const touchedChapterIds = new Set();
+
+    const rawChunks = await db.collection('chapterPdfChunks').find({}).limit(chunkLimit).toArray();
+    if (rawChunks.length > 0) {
+      const ops = rawChunks.map((c) => {
+        if (c.chapterId) touchedChapterIds.add(c.chapterId);
+        return {
+          updateOne: {
+            filter: { chapterId: c.chapterId, uploadId: c.uploadId, chunkIndex: c.chunkIndex },
+            update: {
+              $set: {
+                chapterId: c.chapterId,
+                uploadId: c.uploadId,
+                chunkIndex: c.chunkIndex,
+                totalChunks: c.totalChunks || 1,
+                dataBinary: extractPdfChunkBuffer(c),
+                updatedAt: now
+              },
+              $unset: { dataBase64: '' },
+              $setOnInsert: { createdAt: c.createdAt || now }
+            },
+            upsert: true
+          }
+        };
+      });
+      try {
+        await targetDb.collection('chapterPdfChunks').bulkWrite(ops, { ordered: false });
+        migratedChunks += rawChunks.length;
+        const movedIds = rawChunks.map((c) => c._id);
+        await db.collection('chapterPdfChunks').deleteMany({ _id: { $in: movedIds } });
+        for (const chId of touchedChapterIds) {
+          await db.collection('chapters').updateOne(
+            { id: chId },
+            { $set: { 'ncertPdf.storageDb': targetSlot, updatedAt: now } }
+          ).catch(() => {});
+        }
+      } catch (writeErr) {
+        if (isMongoQuotaError(writeErr)) {
+          stoppedOnTargetQuota = true;
+        } else {
+          throw writeErr;
+        }
+      }
+    }
+
+    const remainingPrimaryChunks = await db.collection('chapterPdfChunks').estimatedDocumentCount().catch(() => 0);
+    if (remainingPrimaryChunks === 0) {
+      await db.collection('chapterPdfChunks').drop().then(() => { droppedPrimaryCollection = true; }).catch(() => {});
+      await db.collection('chapters').updateMany(
+        {
+          'ncertPdf.uploadId': { $exists: true, $ne: null },
+          $or: [
+            { 'ncertPdf.storageDb': { $exists: false } },
+            { 'ncertPdf.storageDb': null },
+            { 'ncertPdf.storageDb': 'primary' }
+          ]
+        },
+        { $set: { 'ncertPdf.storageDb': targetSlot, updatedAt: now } }
+      ).catch(() => {});
+    }
+
+    let remainingPyqChunks = await db.collection('pyqPdfChunks').estimatedDocumentCount().catch(() => 0);
+    if (!stoppedOnTargetQuota && remainingPrimaryChunks === 0 && remainingPyqChunks > 0) {
+      const pyqChunks = await db.collection('pyqPdfChunks').find({}).limit(chunkLimit).toArray();
+      if (pyqChunks.length > 0) {
+        const touchedYears = new Set();
+        const pyqOps = pyqChunks.map((c) => {
+          if (c.year) touchedYears.add(c.year);
+          return {
             updateOne: {
-              filter: { chapterId: ch.id, uploadId, chunkIndex: c.chunkIndex },
+              filter: { year: c.year, uploadId: c.uploadId, chunkIndex: c.chunkIndex },
               update: {
                 $set: {
-                  chapterId: ch.id,
-                  uploadId,
+                  year: c.year,
+                  uploadId: c.uploadId,
                   chunkIndex: c.chunkIndex,
-                  totalChunks: c.totalChunks || chunks.length,
+                  totalChunks: c.totalChunks || 1,
                   dataBinary: extractPdfChunkBuffer(c),
                   updatedAt: now
                 },
@@ -1010,89 +1061,25 @@ module.exports = withAuth(async function handler(req, res) {
               },
               upsert: true
             }
-          }));
-          await targetDb.collection('chapterPdfChunks').bulkWrite(ops, { ordered: false });
-          migratedChunks += chunks.length;
-        } catch (writeErr) {
-          if (isMongoQuotaError(writeErr)) {
-            await targetDb.collection('chapterPdfChunks').deleteMany({ chapterId: ch.id, uploadId }).catch(() => {});
-            stoppedOnTargetQuota = true;
-            break;
+          };
+        });
+        try {
+          await targetDb.collection('pyqPdfChunks').bulkWrite(pyqOps, { ordered: false });
+          migratedChunks += pyqChunks.length;
+          await db.collection('pyqPdfChunks').deleteMany({ _id: { $in: pyqChunks.map((c) => c._id) } });
+          for (const yr of touchedYears) {
+            await db.collection('studentProgress').updateOne(
+              { userId: student.userId, recordKey: `pyq_paper:${yr}` },
+              { $set: { 'value.storageDb': targetSlot, updatedAt: now } }
+            ).catch(() => {});
           }
-          throw writeErr;
+        } catch (writeErr) {
+          if (isMongoQuotaError(writeErr)) stoppedOnTargetQuota = true;
+          else throw writeErr;
         }
-        await db.collection('chapterPdfChunks').deleteMany({ chapterId: ch.id });
+        remainingPyqChunks = await db.collection('pyqPdfChunks').estimatedDocumentCount().catch(() => 0);
       }
-      await db.collection('chapters').updateOne(
-        { id: ch.id },
-        { $set: { 'ncertPdf.storageDb': targetSlot, updatedAt: now } }
-      ).catch(() => {});
-      migratedChapters += 1;
     }
-
-    const remainingPrimaryChapters = await db.collection('chapters').countDocuments({
-      'ncertPdf.uploadId': { $exists: true, $ne: null },
-      $or: [
-        { 'ncertPdf.storageDb': { $exists: false } },
-        { 'ncertPdf.storageDb': null },
-        { 'ncertPdf.storageDb': 'primary' }
-      ]
-    });
-    const remainingPrimaryChunks = await db.collection('chapterPdfChunks').countDocuments({});
-    let droppedPrimaryCollection = false;
-    if (remainingPrimaryChapters === 0 || remainingPrimaryChunks === 0) {
-      await db.collection('chapterPdfChunks').drop().then(() => { droppedPrimaryCollection = true; }).catch(() => {});
-    }
-
-    const pendingPyqs = await db.collection('studentProgress').find({
-      userId: student.userId,
-      recordType: 'pyq_paper',
-      'value.uploadId': { $exists: true, $ne: null },
-      $or: [
-        { 'value.storageDb': { $exists: false } },
-        { 'value.storageDb': null },
-        { 'value.storageDb': 'primary' }
-      ]
-    }).limit(2).toArray();
-
-    let migratedPyqs = 0;
-    for (const pDoc of pendingPyqs) {
-      const pyq = pDoc.value || {};
-      const chunks = await db.collection('pyqPdfChunks')
-        .find({ year: pyq.year, uploadId: pyq.uploadId })
-        .sort({ chunkIndex: 1 })
-        .toArray();
-      if (chunks.length > 0) {
-        for (const c of chunks) {
-          const buf = extractPdfChunkBuffer(c);
-          await targetDb.collection('pyqPdfChunks').updateOne(
-            { year: pyq.year, uploadId: pyq.uploadId, chunkIndex: c.chunkIndex },
-            {
-              $set: {
-                year: pyq.year,
-                uploadId: pyq.uploadId,
-                chunkIndex: c.chunkIndex,
-                totalChunks: c.totalChunks || chunks.length,
-                dataBinary: buf,
-                updatedAt: now
-              },
-              $unset: { dataBase64: '' },
-              $setOnInsert: { createdAt: c.createdAt || now }
-            },
-            { upsert: true }
-          );
-          migratedChunks += 1;
-        }
-        await db.collection('pyqPdfChunks').deleteMany({ year: pyq.year });
-      }
-      await db.collection('studentProgress').updateOne(
-        { userId: student.userId, recordKey: pDoc.recordKey },
-        { $set: { 'value.storageDb': targetSlot, updatedAt: now } }
-      ).catch(() => {});
-      migratedPyqs += 1;
-    }
-
-    const remainingPyqChunks = await db.collection('pyqPdfChunks').countDocuments({});
     if (remainingPyqChunks === 0) {
       await db.collection('pyqPdfChunks').drop().catch(() => {});
     }
@@ -1100,11 +1087,9 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, {
       ok: true,
       targetSlot,
-      migratedChapters,
-      migratedPyqs,
       migratedChunks,
-      remainingPrimaryChapters,
       remainingPrimaryChunks,
+      remainingPyqChunks,
       droppedPrimaryCollection,
       stoppedOnTargetQuota
     });

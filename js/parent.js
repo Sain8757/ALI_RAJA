@@ -6775,29 +6775,28 @@
       }
       bindRemoveGeminiKeyButtons();
 
-      async function runPdfMigration(maxPdfs = 999) {
+      async function runPdfMigration(maxChunks = 2000) {
         const btnAll = panel.querySelector('#par-migrate-pdfs-btn');
         const btn25 = panel.querySelector('#par-migrate-25-pdfs-btn');
         const statusEl = panel.querySelector('#par-migrate-pdfs-status');
         if (btnAll) btnAll.disabled = true;
         if (btn25) btn25.disabled = true;
-        let totalMoved = 0;
+        let totalChunks = 0;
         try {
-          for (let round = 0; round < 120; round++) {
-            if (totalMoved >= maxPdfs) break;
-            if (statusEl) statusEl.textContent = `Migrating PDF ${round + 1}... (${totalMoved} shifted so far)`;
-            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { batchSize: 1 });
-            const movedNow = Number(res.migratedChapters || 0) + Number(res.migratedPyqs || 0);
-            totalMoved += movedNow;
+          for (let round = 0; round < 500; round++) {
+            if (totalChunks >= maxChunks) break;
+            if (statusEl) statusEl.textContent = `Migrating batch ${round + 1}... (${totalChunks} PDF chunks shifted so far)`;
+            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { chunkLimit: 3 });
+            const movedNow = Number(res.migratedChunks || 0);
+            totalChunks += movedNow;
+            const remTotal = Number(res.remainingPrimaryChunks || 0) + Number(res.remainingPyqChunks || 0);
             if (statusEl) {
-              statusEl.textContent = `Shifted ${totalMoved} PDFs to ${res.targetSlot} • Remaining in primary: ${res.remainingPrimaryChapters || 0} chapters${res.droppedPrimaryCollection ? ' • Primary PDF collection dropped ✓' : ''}${res.stoppedOnTargetQuota ? ' • Extra DB full' : ''}`;
+              statusEl.textContent = `Shifted ${totalChunks} chunks to ${res.targetSlot} • Remaining in primary: ${remTotal} chunks${res.droppedPrimaryCollection ? ' • Primary PDF collection dropped ✓' : ''}${res.stoppedOnTargetQuota ? ' • Extra DB full' : ''}`;
             }
-            if (res.stoppedOnTargetQuota) break;
-            if ((res.remainingPrimaryChapters || 0) === 0 && (res.migratedPyqs || 0) === 0) break;
-            if (movedNow === 0) break;
+            if (res.stoppedOnTargetQuota || remTotal === 0 || movedNow === 0) break;
           }
           await global.ARStorage.syncChaptersFromServer?.();
-          global.ARApp.showToast(`Shifted ${totalMoved} PDF(s) to extra DB!`, 'success');
+          global.ARApp.showToast(`Shifted ${totalChunks} PDF chunk(s) to extra DB!`, 'success');
         } catch (err) {
           if (statusEl) statusEl.textContent = `Migration error: ${err?.message || 'Failed'}`;
           global.ARApp.showToast(err?.message || 'Migration failed.', 'danger');
@@ -6806,8 +6805,8 @@
           if (btn25) btn25.disabled = !navigator.onLine;
         }
       }
-      panel.querySelector('#par-migrate-25-pdfs-btn')?.addEventListener('click', () => runPdfMigration(25));
-      panel.querySelector('#par-migrate-pdfs-btn')?.addEventListener('click', () => runPdfMigration(999));
+      panel.querySelector('#par-migrate-25-pdfs-btn')?.addEventListener('click', () => runPdfMigration(120));
+      panel.querySelector('#par-migrate-pdfs-btn')?.addEventListener('click', () => runPdfMigration(2000));
 
       panel.querySelector('#par-gem-reset-cd')?.addEventListener('click', async () => {
         try {
