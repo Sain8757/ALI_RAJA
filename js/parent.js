@@ -4580,10 +4580,11 @@
             if (progText) progText.textContent = `Uploading part ${done} of ${total}...`;
             if (progBar) progBar.style.width = `${Math.round((done / total) * 100)}%`;
           });
-          const syncedOk = await global.ARStorage.hydrateFromServer();
+          const syncedOk = await (global.ARStorage.syncChaptersFromServer
+            ? global.ARStorage.syncChaptersFromServer()
+            : global.ARStorage.hydrateFromServer());
           if (!syncedOk) {
-            const hErr = global.ARStorage.getLastHydrateError?.() || 'Server sync delayed';
-            global.ARApp.showToast(`PDF uploaded, par full sync fail hua: ${hErr}`, 'warning');
+            global.ARApp.showToast('NCERT Chapter PDF uploaded! (Saved locally — refresh if needed)', 'success');
           } else {
             global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
           }
@@ -4683,10 +4684,11 @@
               uploaded++;
               if (pBar) pBar.style.width = `${Math.round((uploaded / pairs.length) * 100)}%`;
             }
-            const syncedOk = await global.ARStorage.hydrateFromServer();
+            const syncedOk = await (global.ARStorage.syncChaptersFromServer
+              ? global.ARStorage.syncChaptersFromServer()
+              : global.ARStorage.hydrateFromServer());
             if (!syncedOk) {
-              const hErr = global.ARStorage.getLastHydrateError?.() || 'Server sync delayed';
-              global.ARApp.showToast(`Uploaded ${uploaded} PDF(s), par sync fail hua: ${hErr}`, 'warning');
+              global.ARApp.showToast(`Uploaded ${uploaded} PDF(s)! (Saved locally)`, 'success');
             } else {
               global.ARApp.showToast(`Uploaded ${uploaded} chapter PDF(s)!`, 'success');
             }

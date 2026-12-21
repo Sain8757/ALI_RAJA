@@ -117,7 +117,6 @@ module.exports = withAuth(async function handler(req, res) {
     }
 
     if (resource === 'chapters') {
-      await seedSyllabusAndQuestionsIfNeeded(db);
       const [subjects, chapters] = await Promise.all([
         db.collection('subjects').find({}, { projection: { _id: 0 } }).sort({ sectionNumber: 1 }).toArray(),
         db.collection('chapters').find({}, { projection: { _id: 0 } }).sort({ order: 1 }).toArray()

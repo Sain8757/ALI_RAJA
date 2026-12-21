@@ -436,6 +436,21 @@
   /**
    * Pull cloud state from MongoDB Atlas and merge safely into IndexedDB.
    */
+  async function syncChaptersFromServer() {
+    if (!navigator.onLine || !global.ARApi?.fetchChaptersOnly || !global.ARApi?.getCsrfToken?.()) return false;
+    try {
+      const chRes = await global.ARApi.fetchChaptersOnly();
+      if (chRes && chRes.ok && Array.isArray(chRes.subjects) && chRes.subjects.length >= 10) {
+        const existingMeta = (await getKV('subjects', { meta: {} })).meta || {};
+        await setKV('subjects', { meta: existingMeta, subjects: chRes.subjects });
+        return true;
+      }
+    } catch (err) {
+      lastHydrateError = err?.message || 'Chapters sync failed';
+    }
+    return false;
+  }
+
   let lastHydrateError = null;
 
   async function hydrateFromServer() {
@@ -1657,6 +1672,7 @@
     todayKey,
     initSeedData,
     hydrateFromServer,
+    syncChaptersFromServer,
     getLastHydrateError: () => lastHydrateError,
     getSettings,
     saveSettings,
