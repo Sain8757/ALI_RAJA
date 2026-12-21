@@ -5452,6 +5452,7 @@
           `      "correctIndex": 0,`,
           `      "formula": "Exact formula / rule used",`,
           `      "explanation": "Step-by-step clear solution",`,
+          `      "hindiExplain": "आसान हिंदी/Hinglish voice script (2-3 sentences) jo student ko sun kar samajh aa jaaye",`,
           `      "shortcutTrick": "Fast 30-sec exam trick / option elimination method",`,
           `      "commonMistake": "Common trap students fall into"`,
           `    }`,

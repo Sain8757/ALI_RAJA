@@ -2521,6 +2521,22 @@
       const listEl = panel.querySelector('#cg-list');
       const typeSel = panel.querySelector('#cg-type-filter');
       const searchEl = panel.querySelector('#cg-search');
+      let speakingOrder = null;
+      const buildHindiConceptSpeech = (it) => {
+        if (it.hindiExplain && String(it.hindiExplain).trim()) {
+          return String(it.hindiExplain).trim();
+        }
+        const parts = [
+          `Question ${it.order}. ${it.conceptType || ''}.`,
+          it.question ? `Sawaal hai: ${it.question}.` : '',
+          it.formula ? `Isme formula lagega: ${it.formula}.` : '',
+          it.explanation ? `Step by step samjho: ${it.explanation}.` : '',
+          it.answerText ? `Sahi jawab hai: ${it.answerText}.` : '',
+          it.shortcutTrick ? `Exam mein 30 second ka shortcut: ${it.shortcutTrick}.` : '',
+          it.commonMistake ? `Dhyan rakhna, common galti: ${it.commonMistake}.` : ''
+        ];
+        return parts.filter(Boolean).join(' ');
+      };
       const drawItems = () => {
         if (!listEl) return;
         const tVal = typeSel?.value || 'all';
@@ -2532,9 +2548,14 @@
         });
         listEl.innerHTML = filtered.map((it) => `
           <div class="card card-compact" style="border-left:4px solid var(--navy-700);">
-            <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:6px;">
-              <span class="badge badge-navy">Q${it.order} • ${esc(it.conceptKey)}</span>
-              <span class="badge badge-sky">${esc(it.conceptType)}</span>
+            <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:6px;align-items:center;">
+              <div class="row-wrap" style="gap:6px;">
+                <span class="badge badge-navy">Q${it.order} • ${esc(it.conceptKey)}</span>
+                <span class="badge badge-sky">${esc(it.conceptType)}</span>
+              </div>
+              <button type="button" class="btn ${speakingOrder === it.order ? 'btn-danger' : 'btn-secondary'} btn-sm" data-cg-speak="${it.order}">
+                ${speakingOrder === it.order ? '&#9209; Stop Voice' : '&#128266; Hindi Voice Samjhao'}
+              </button>
             </div>
             <div style="font-weight:700;margin-bottom:6px;">${esc(it.question)}</div>
             ${Array.isArray(it.options) && it.options.length > 0 ? `
@@ -2552,6 +2573,34 @@
             ${it.commonMistake ? `<div class="small-note" style="color:var(--warning-text);">&#9888; Common Mistake: ${esc(it.commonMistake)}</div>` : ''}
           </div>
         `).join('') || '<p class="small-note">Koi matching concept question nahi mila.</p>';
+
+        listEl.querySelectorAll('[data-cg-speak]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const ord = Number(btn.getAttribute('data-cg-speak'));
+            const item = items.find((x) => Number(x.order) === ord);
+            if (!item) return;
+            if (speakingOrder === ord) {
+              speakingOrder = null;
+              global.ARSpeech?.stop?.();
+              drawItems();
+              return;
+            }
+            if (!global.ARSpeech?.isSupported?.()) {
+              return global.ARApp.showToast('Voice playback is device par supported nahi hai.', 'warning');
+            }
+            global.ARSpeech.primeForGesture?.();
+            speakingOrder = ord;
+            drawItems();
+            global.ARSpeech.speak(buildHindiConceptSpeech(item), 'hi-IN', 0.96, {
+              onEnd: () => {
+                if (speakingOrder === ord) {
+                  speakingOrder = null;
+                  if (panel.isConnected) drawItems();
+                }
+              }
+            });
+          });
+        });
       };
       drawItems();
       typeSel?.addEventListener('change', drawItems);
