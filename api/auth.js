@@ -96,7 +96,7 @@ module.exports = async function handler(req, res) {
           updates.lockUntil = new Date(now.getTime() + LOGIN_LOCK_WINDOW_MS);
           updates.failedLoginAttempts = 0;
         }
-        await db.collection('users').updateOne({ userId: user.userId }, { $set: updates });
+        await db.collection('users').updateOne({ userId: user.userId }, { $set: updates }).catch(() => {});
         return sendError(res, 401, 'Invalid username or password.', 'INVALID_CREDENTIALS');
       }
 
@@ -118,7 +118,11 @@ module.exports = async function handler(req, res) {
       }
 
       // Ensure syllabus & question bank exist safely on login
-      await seedSyllabusAndQuestionsIfNeeded(db);
+      try {
+        await seedSyllabusAndQuestionsIfNeeded(db);
+      } catch (seedErr) {
+        if (!isMongoQuotaError(seedErr)) throw seedErr;
+      }
 
       let sessionResult;
       try {
