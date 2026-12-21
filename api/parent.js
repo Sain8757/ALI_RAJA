@@ -20,7 +20,7 @@ const {
   extractRawTextFromPdfWithGemini,
   classifyAndFormatDocQuestionsBatch
 } = require('../lib/gemini');
-const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson, parseParentPyqJson } = require('../lib/docParser');
+const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson, parseParentPyqJson, parseMathConceptGuideJson } = require('../lib/docParser');
 const { findBestChapterVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
@@ -1576,6 +1576,44 @@ module.exports = withAuth(async function handler(req, res) {
       savedCount: saved.length,
       questions: saved,
       parentDocMeta
+    });
+  }
+
+  if (action === 'import_math_concept_guide') {
+    const chapterId = String(body.chapterId || '').trim();
+    const rawJson = body.rawJson !== undefined ? body.rawJson : body.conceptGuide;
+    if (!chapterId || !rawJson) {
+      return sendError(res, 400, 'chapterId and conceptGuide JSON are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    let guideDoc;
+    try {
+      guideDoc = parseMathConceptGuideJson(rawJson, {
+        chapterId,
+        subjectId: chapter.subjectId,
+        userId: req.auth.user.userId
+      });
+    } catch (parseErr) {
+      return sendError(res, 400, parseErr.message || 'Invalid Math Concept Guide JSON.', 'INVALID_JSON');
+    }
+
+    await db.collection('aiContent').updateOne(
+      { id: guideDoc.id },
+      { $set: guideDoc },
+      { upsert: true }
+    );
+    await db.collection('chapters').updateOne(
+      { id: chapterId },
+      { $set: { mathConceptGuideCount: guideDoc.items.length, updatedAt: now } }
+    );
+
+    return sendJson(res, 200, {
+      ok: true,
+      chapterId,
+      count: guideDoc.items.length,
+      guide: guideDoc
     });
   }
 

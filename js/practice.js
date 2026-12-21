@@ -645,7 +645,8 @@
       revision: `${stat.revisionDone ? '✓ ' : ''}4. Revision & Mistakes`,
       vocab: `${stat.vocabDone ? '✓ ' : ''}5. Vocabulary (${(ctx.glossaryWords || []).length})`,
       ncert: `${ncertDoneNow ? '✓ ' : ''}6. NCERT Book${chapter?.ncertPdf && !ncertDoneNow ? ' 📄' : ''}`,
-      daily_mcq: `${stat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam`
+      daily_mcq: `${stat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam`,
+      concept_guide: `${chState?.conceptGuideDone ? '✓ ' : ''}8. 50-Q Concept Guide`
     };
     container.querySelectorAll('[data-cp-tab]').forEach((btn) => {
       const k = btn.getAttribute('data-cp-tab');
@@ -972,9 +973,11 @@
     } else if (activeTab === 'notes') {
       renderAiNotesTab(innerPanel, container, section, chapter, chState, aiNotesDoc, glossaryWords, ensureChQuestions(), settings, ctx);
     } else if (activeTab === 'daily_mcq') {
-      renderDailyMcqExamTab(innerPanel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState, ctx.chMistakes);
+      renderDailyMcqExamTab(innerPanel, container, section, chapter, ensureChQuestions(), dailyChapterExams, practiceRotation, ctx.geminiLocks || {}, ctx.strictBlocked, chState, ctx.chMistakes, ctx.mathConceptGuide);
     } else if (activeTab === 'test') {
-      renderChapterTestTab(innerPanel, container, section, chapter, ensureChQuestions(), chStat.testHistory, ctx.chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked, chState);
+      renderChapterTestTab(innerPanel, container, section, chapter, ensureChQuestions(), chStat.testHistory, ctx.chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked, chState, ctx.mathConceptGuide);
+    } else if (activeTab === 'concept_guide') {
+      renderMathConceptGuideTab(innerPanel, container, section, chapter, chState, ctx.mathConceptGuide);
     } else if (activeTab === 'revision') {
       renderRevisionTab(innerPanel, container, chapter, chStat, chState, ctx.chMistakes, aiNotesDoc, glossaryWords, section);
     } else if (activeTab === 'ncert') {
@@ -1102,7 +1105,7 @@
   }
 
   async function renderChapterPage(container, chapterId, activeTab = 'video', options = {}) {
-    const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert']);
+    const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert', 'concept_guide']);
     if (!validTabs.has(activeTab)) activeTab = 'video';
 
     if (!options.forceFullRender && trySwitchChapterTab(container, chapterId, activeTab)) {
@@ -1123,6 +1126,7 @@
       glossaryWords,
       practiceRotation,
       geminiLocks,
+      mathConceptGuide,
       settings
     ] = await Promise.all([
       findChapterAndSection(chapterId),
@@ -1137,6 +1141,7 @@
       global.ARStorage.getAllVocabulary(chapterId),
       global.ARStorage.getChapterPracticeRotation(chapterId),
       global.ARStorage.getGeminiLocks ? global.ARStorage.getGeminiLocks() : {},
+      global.ARStorage.getMathConceptGuide ? global.ARStorage.getMathConceptGuide(chapterId) : null,
       global.ARStorage.getSettings()
     ]);
 
@@ -1274,6 +1279,11 @@
         <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
           ${chStat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam
         </button>
+        ${(section.examSubjectGroup === 'maths' || String(section.id || '').startsWith('math')) ? `
+          <button type="button" class="chapter-tab-btn ${activeTab === 'concept_guide' ? 'active' : ''}" data-cp-tab="concept_guide">
+            ${chState.conceptGuideDone ? '✓ ' : ''}8. 50-Q Concept Guide ${mathConceptGuide?.items?.length ? `(${mathConceptGuide.items.length})` : ''}
+          </button>
+        ` : ''}
       </div>
 
       <div id="cp-tab-panel"></div>
@@ -1320,6 +1330,7 @@
       geminiLocks,
       strictBlocked,
       chMistakes,
+      mathConceptGuide,
       settings,
       activeTab
     };
@@ -2331,7 +2342,224 @@
     };
   }
 
-  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}, strictBlocked = false, chState = {}, chMistakes = []) {
+  function isMathSection(section) {
+    return Boolean(section && (section.examSubjectGroup === 'maths' || String(section.id || '').startsWith('math')));
+  }
+
+  function buildMathPreTestRecapHtml(section, chapter, chState, mathConceptGuide, esc) {
+    if (!isMathSection(section)) return '';
+    const items = Array.isArray(mathConceptGuide?.items) ? mathConceptGuide.items : [];
+    const formulas = Array.isArray(mathConceptGuide?.formulasSummary) && mathConceptGuide.formulasSummary.length > 0
+      ? mathConceptGuide.formulasSummary
+      : (Array.isArray(chapter?.importantConcepts) ? chapter.importantConcepts.slice(0, 10) : []);
+    const recommendedBanner = items.length > 0 && !chState?.conceptGuideDone ? `
+      <div class="notice-banner is-info" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>&#129518; Recommended Before Math Test:</strong>
+          Pehle <strong>${items.length} Solved Concept Questions</strong> (Step-by-step + 30s Tricks) dekh lein taaki har question 70 sec me solve ho!
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-strict-go="concept_guide">Open ${items.length}-Q Concept Guide &rarr;</button>
+      </div>
+    ` : '';
+    const formulaCard = formulas.length > 0 ? `
+      <details class="card card-compact card-sky">
+        <summary style="cursor:pointer;font-weight:700;color:var(--navy-900);">&#9889; 60-Second Formula &amp; Rule Recap (${formulas.length})</summary>
+        <ul style="margin:8px 0 0 18px;padding:0;font-size:0.88rem;line-height:1.5;">
+          ${formulas.map((f) => `<li>${esc(f)}</li>`).join('')}
+        </ul>
+      </details>
+    ` : '';
+    return `${recommendedBanner}${formulaCard}`;
+  }
+
+  function buildMentalMathDrillQuestions() {
+    const qs = [];
+    const sqBase = 12 + Math.floor(Math.random() * 14);
+    qs.push({ q: `${sqBase}² = ?`, ans: String(sqBase * sqBase), opts: [sqBase * sqBase, sqBase * sqBase + 10, sqBase * sqBase - 12, (sqBase + 1) * (sqBase + 1)], hint: 'Squares 1-30 yaad rakhein (5 sec)' });
+    const cbBase = 4 + Math.floor(Math.random() * 8);
+    qs.push({ q: `${cbBase}³ = ?`, ans: String(cbBase * cbBase * cbBase), opts: [cbBase * cbBase * cbBase, cbBase * cbBase * (cbBase - 1), cbBase * cbBase * cbBase + 18, cbBase * cbBase], hint: 'Cubes 1-15 yaad rakhein' });
+    const pctPairs = [
+      ['12.5% of 640 = ?', 80, [80, 64, 96, 72], '12.5% = 1/8 → 640/8 = 80'],
+      ['16.66% of 360 ≈ ?', 60, [60, 48, 72, 54], '16.66% = 1/6 → 360/6 = 60'],
+      ['25% of 480 = ?', 120, [120, 96, 140, 110], '25% = 1/4 → 480/4 = 120'],
+      ['37.5% of 240 = ?', 90, [90, 80, 100, 75], '37.5% = 3/8 → 3 × 30 = 90']
+    ];
+    const p1 = pctPairs[Math.floor(Math.random() * pctPairs.length)];
+    qs.push({ q: p1[0], ans: String(p1[1]), opts: p1[2], hint: p1[3] });
+    const a = 13 + Math.floor(Math.random() * 9);
+    const b = 6 + Math.floor(Math.random() * 7);
+    qs.push({ q: `${a} × ${b} = ?`, ans: String(a * b), opts: [a * b, a * b + a, a * b - b, a * b + 10], hint: `Table of ${a} ya ${a}×(${b}) mental split` });
+    const x = 15 + Math.floor(Math.random() * 10);
+    const y = 5 + Math.floor(Math.random() * 5);
+    qs.push({ q: `${x}² − ${y}² = ?`, ans: String((x - y) * (x + y)), opts: [(x - y) * (x + y), (x - y) * (x - y), x * x + y * y, (x + y) * 2], hint: `a² − b² = (a−b)(a+b) = ${x - y} × ${x + y}` });
+    return qs.map((item) => {
+      const uniq = [...new Set(item.opts.map(String))];
+      while (uniq.length < 4) uniq.push(String(Number(item.ans) + uniq.length * 7));
+      const shuffled = uniq.slice(0, 4).sort(() => Math.random() - 0.5);
+      return { ...item, opts: shuffled, correctIndex: shuffled.indexOf(item.ans) };
+    });
+  }
+
+  function renderMathConceptGuideTab(panel, rootContainer, section, chapter, chState = {}, mathConceptGuide = null) {
+    const esc = global.ARAnalytics.escapeHtml;
+    const items = Array.isArray(mathConceptGuide?.items) ? mathConceptGuide.items : [];
+    const formulas = Array.isArray(mathConceptGuide?.formulasSummary) ? mathConceptGuide.formulasSummary : [];
+    const conceptTypes = [...new Set(items.map((it) => it.conceptType).filter(Boolean))];
+
+    panel.innerHTML = `
+      <div class="stack">
+        <div class="card card-navy">
+          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <span class="badge badge-sky">Math 70-Second Speed Booster</span>
+              <h2 style="margin:8px 0 4px;">5-Minute Mental Math Warmup</h2>
+              <p style="margin:0;color:var(--sky-100);font-size:0.9rem;">
+                Squares, Cubes, % ↔ Fractions, Tables &amp; Identities (15 sec/Q) — basic calculation fast hogi to main question 70 sec me easily banega!
+              </p>
+            </div>
+            <button type="button" class="btn btn-sky" id="mm-start-btn">&#9889; Start 5-Min Warmup</button>
+          </div>
+          <div id="mm-host" class="hidden" style="margin-top:12px;background:var(--white);color:var(--navy-900);border-radius:12px;padding:12px;"></div>
+        </div>
+
+        ${formulas.length > 0 ? `
+          <div class="card card-sky">
+            <h3 class="section-heading" style="margin-top:0;">&#128218; 60-Second Chapter Formulas (${formulas.length})</h3>
+            <ul style="margin:6px 0 0 18px;padding:0;line-height:1.6;">
+              ${formulas.map((f) => `<li><strong>${esc(f)}</strong></li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+
+        ${items.length === 0 ? `
+          <div class="card empty-state">
+            <span class="badge badge-sky">50-Q Math Concept Guide</span>
+            <h3>Is Chapter Ka 50-Q Concept Guide Abhi Upload Nahi Hua Hai</h3>
+            <p class="small-note" style="max-width:500px;margin:8px auto 0;">
+              Parent Portal &rarr; <strong>Syllabus &rarr; Doc / JSON Import</strong> me jakar <strong>&ldquo;Copy Math 50-Concept + Test Prompt&rdquo;</strong> se 50 solved concept questions + 100–500 test questions upload karein.
+            </p>
+          </div>
+        ` : `
+          <div class="card">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+              <div>
+                <h2 class="section-heading" style="margin:0;">${items.length} Solved Concept Questions (${esc(chapter.title)})</h2>
+                <p class="small-note" style="margin:3px 0 0;">Har concept + 30-sec shortcut samjhein, phir Chapter Test / 100-Q Daily MCQ me naye numbers ke saath practice karein.</p>
+              </div>
+              <button type="button" class="btn ${chState.conceptGuideDone ? 'btn-success' : 'btn-primary'} btn-sm" id="cg-mark-done">
+                ${chState.conceptGuideDone ? '✓ Concept Guide Complete' : 'Mark Concept Ready ✓'}
+              </button>
+            </div>
+            <div class="row-wrap" style="gap:8px;margin-bottom:10px;">
+              <select id="cg-type-filter" class="select" style="max-width:260px;">
+                <option value="all">All Concept Types (${items.length})</option>
+                ${conceptTypes.map((ct) => `<option value="${esc(ct)}">${esc(ct)}</option>`).join('')}
+              </select>
+              <input id="cg-search" type="search" class="input" style="flex:1;min-width:180px;" placeholder="Search formula, concept, or question...">
+            </div>
+            <div id="cg-list" class="stack" style="gap:10px;"></div>
+          </div>
+        `}
+      </div>
+    `;
+
+    panel.querySelector('#mm-start-btn')?.addEventListener('click', () => {
+      const host = panel.querySelector('#mm-host');
+      if (!host) return;
+      const drillQs = buildMentalMathDrillQuestions();
+      let idx = 0;
+      let score = 0;
+      host.classList.remove('hidden');
+      const renderDrillQ = () => {
+        if (idx >= drillQs.length) {
+          host.innerHTML = `
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+              <div><strong>&#9889; Warmup Complete!</strong> Score: <strong>${score}/${drillQs.length}</strong></div>
+              <button type="button" class="btn btn-primary btn-sm" id="mm-again">Run Again</button>
+            </div>
+          `;
+          host.querySelector('#mm-again')?.addEventListener('click', () => panel.querySelector('#mm-start-btn')?.click());
+          return;
+        }
+        const cur = drillQs[idx];
+        host.innerHTML = `
+          <div class="small-note" style="font-weight:700;">Drill ${idx + 1}/${drillQs.length}</div>
+          <div style="font-size:1.15rem;font-weight:800;margin:6px 0 10px;">${esc(cur.q)}</div>
+          <div class="row-wrap" style="gap:8px;">
+            ${cur.opts.map((o, oi) => `<button type="button" class="btn btn-secondary btn-sm" data-mm-opt="${oi}">${esc(o)}</button>`).join('')}
+          </div>
+          <div id="mm-fb" class="small-note" style="margin-top:8px;"></div>
+        `;
+        host.querySelectorAll('[data-mm-opt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const picked = Number(btn.getAttribute('data-mm-opt'));
+            const ok = picked === cur.correctIndex;
+            if (ok) score += 1;
+            const fb = host.querySelector('#mm-fb');
+            if (fb) fb.innerHTML = `<strong style="color:${ok ? 'var(--success)' : 'var(--danger)'};">${ok ? '✓ Fast & Correct!' : `✗ Ans: ${esc(cur.ans)}`}</strong> • ${esc(cur.hint)}`;
+            host.querySelectorAll('[data-mm-opt]').forEach((b) => { b.disabled = true; });
+            setTimeout(() => { idx += 1; renderDrillQ(); }, 850);
+          });
+        });
+      };
+      renderDrillQ();
+    });
+
+    if (items.length > 0) {
+      const listEl = panel.querySelector('#cg-list');
+      const typeSel = panel.querySelector('#cg-type-filter');
+      const searchEl = panel.querySelector('#cg-search');
+      const drawItems = () => {
+        if (!listEl) return;
+        const tVal = typeSel?.value || 'all';
+        const qStr = (searchEl?.value || '').trim().toLowerCase();
+        const filtered = items.filter((it) => {
+          if (tVal !== 'all' && it.conceptType !== tVal) return false;
+          if (!qStr) return true;
+          return `${it.conceptType} ${it.question} ${it.formula} ${it.explanation} ${it.shortcutTrick}`.toLowerCase().includes(qStr);
+        });
+        listEl.innerHTML = filtered.map((it) => `
+          <div class="card card-compact" style="border-left:4px solid var(--navy-700);">
+            <div class="row-wrap" style="justify-content:space-between;gap:6px;margin-bottom:6px;">
+              <span class="badge badge-navy">Q${it.order} • ${esc(it.conceptKey)}</span>
+              <span class="badge badge-sky">${esc(it.conceptType)}</span>
+            </div>
+            <div style="font-weight:700;margin-bottom:6px;">${esc(it.question)}</div>
+            ${Array.isArray(it.options) && it.options.length > 0 ? `
+              <div class="row-wrap" style="gap:6px;margin-bottom:8px;">
+                ${it.options.map((opt, oi) => `
+                  <span class="badge ${oi === it.correctIndex ? 'badge-success' : 'badge-neutral'}">
+                    ${['A', 'B', 'C', 'D'][oi]}. ${esc(opt)}${oi === it.correctIndex ? ' ✓' : ''}
+                  </span>
+                `).join('')}
+              </div>
+            ` : (it.answerText ? `<div class="small-note" style="margin-bottom:6px;"><strong>Answer:</strong> ${esc(it.answerText)}</div>` : '')}
+            ${it.formula ? `<div class="small-note" style="margin-bottom:4px;"><strong>&#128208; Formula:</strong> ${esc(it.formula)}</div>` : ''}
+            <div class="small-note" style="margin-bottom:4px;"><strong>&#128221; Step-by-Step:</strong> ${esc(it.explanation)}</div>
+            ${it.shortcutTrick ? `<div class="small-note" style="color:var(--success);font-weight:700;margin-bottom:4px;">&#9889; 30-Sec Shortcut: ${esc(it.shortcutTrick)}</div>` : ''}
+            ${it.commonMistake ? `<div class="small-note" style="color:var(--warning-text);">&#9888; Common Mistake: ${esc(it.commonMistake)}</div>` : ''}
+          </div>
+        `).join('') || '<p class="small-note">Koi matching concept question nahi mila.</p>';
+      };
+      drawItems();
+      typeSel?.addEventListener('change', drawItems);
+      searchEl?.addEventListener('input', drawItems);
+
+      panel.querySelector('#cg-mark-done')?.addEventListener('click', async () => {
+        const nextVal = !chState.conceptGuideDone;
+        await global.ARStorage.saveChapterState(chapter.id, { conceptGuideDone: nextVal });
+        chState.conceptGuideDone = nextVal;
+        global.ARApp.showToast(nextVal ? '50-Q Concept Guide complete! Ab 70s Test start karein.' : 'Concept Guide unmarked.', 'success');
+        if (activeChapterCtx) {
+          activeChapterCtx.chState.conceptGuideDone = nextVal;
+          refreshChapterHeaderIndicators(activeChapterCtx);
+        }
+        renderMathConceptGuideTab(panel, rootContainer, section, chapter, chState, mathConceptGuide);
+      });
+    }
+  }
+
+  function renderDailyMcqExamTab(panel, rootContainer, section, chapter, chQuestions, dailyHistory, practiceRotation, geminiLocks = {}, strictBlocked = false, chState = {}, chMistakes = [], mathConceptGuide = null) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const docInfo = getParentDocSummary(chapter, chQuestions, chState);
@@ -2344,6 +2572,7 @@
 
     panel.innerHTML = `
       <div class="stack">
+        ${buildMathPreTestRecapHtml(section, chapter, chState, mathConceptGuide, esc)}
         ${docInfo.docCount > 0 ? `
           <div class="notice-banner ${docInfo.isLockedByDoc ? 'is-warning' : 'is-success'}">
             <div>
@@ -2687,7 +2916,7 @@
     });
   }
 
-  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = [], geminiLocks = {}, strictBlocked = false, chState = {}) {
+  function renderChapterTestTab(panel, rootContainer, section, chapter, chQuestions, testHistory, chMistakes = [], geminiLocks = {}, strictBlocked = false, chState = {}, mathConceptGuide = null) {
     const esc = global.ARAnalytics.escapeHtml;
     const hasNcertPdf = Boolean(chapter.ncertPdf && chapter.ncertPdf.uploadId);
     const docInfo = getParentDocSummary(chapter, chQuestions, chState);
@@ -2700,6 +2929,7 @@
 
     panel.innerHTML = `
       <div class="stack">
+        ${buildMathPreTestRecapHtml(section, chapter, chState, mathConceptGuide, esc)}
         ${docInfo.docCount > 0 ? `
           <div class="notice-banner ${docInfo.isLockedByDoc ? 'is-warning' : 'is-success'}">
             <div>

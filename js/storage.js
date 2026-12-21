@@ -583,6 +583,13 @@
           .map((note) => ({ ...note, downloadedOffline: true }));
         await idbPutMany('aiNotes', validNotes, { clearFirst: true });
       }
+      if (Array.isArray(data.mathConceptGuides)) {
+        const guideMap = {};
+        for (const g of data.mathConceptGuides) {
+          if (g && g.chapterId) guideMap[g.chapterId] = g;
+        }
+        await setKV('mathConceptGuides', guideMap);
+      }
       if (Array.isArray(data.vocabulary)) {
         const localWords = await idbGetAll('vocabulary');
         const localDictWords = (localWords || []).filter((w) => w && String(w.wordId || '').startsWith('dict_'));
@@ -1395,6 +1402,15 @@
     return idbGetAll('aiNotes');
   }
 
+  async function getMathConceptGuide(chapterId) {
+    const all = (await getKV('mathConceptGuides', {})) || {};
+    return all[chapterId] || null;
+  }
+
+  async function getAllMathConceptGuides() {
+    return (await getKV('mathConceptGuides', {})) || {};
+  }
+
   async function syncVocabularyFlag(wordId, action, active, field) {
     if (navigator.onLine && global.ARApi?.getCsrfToken?.() && global.ARAuth?.isStudent?.()) {
       try {
@@ -1709,6 +1725,8 @@
     saveDownloadedAiNotes,
     getDownloadedAiNotes,
     getAllDownloadedAiNotes,
+    getMathConceptGuide,
+    getAllMathConceptGuides,
     saveVocabularyList,
     syncVocabularyFlag,
     getAllVocabulary,

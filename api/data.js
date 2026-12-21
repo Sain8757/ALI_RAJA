@@ -19,7 +19,7 @@ async function resolveStudentUserId(db, authUser) {
 async function handleGetBootstrap(db, studentUserId) {
   await seedSyllabusAndQuestionsIfNeeded(db);
 
-  const [subjects, chapters, questions, progressDocs, examAttempts, vocabDocs, studyPlan, achievements, aiNotes] = await Promise.all([
+  const [subjects, chapters, questions, progressDocs, examAttempts, vocabDocs, studyPlan, achievements, aiNotes, mathConceptGuides] = await Promise.all([
     db.collection('subjects').find({}, { projection: { _id: 0 } }).sort({ sectionNumber: 1 }).toArray(),
     db.collection('chapters').find({}, { projection: { _id: 0 } }).sort({ order: 1 }).toArray(),
     db.collection('questions').find({ disabledByParent: { $ne: true } }, { projection: { _id: 0 } }).toArray(),
@@ -28,7 +28,8 @@ async function handleGetBootstrap(db, studentUserId) {
     db.collection('vocabulary').find({}, { projection: { _id: 0 } }).toArray(),
     db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }, { projection: { _id: 0 } }),
     db.collection('achievements').find({ userId: studentUserId }, { projection: { _id: 0 } }).sort({ unlockedAt: -1 }).toArray(),
-    db.collection('aiContent').find({ type: 'notes' }, { projection: { _id: 0 } }).toArray()
+    db.collection('aiContent').find({ type: 'notes' }, { projection: { _id: 0 } }).toArray(),
+    db.collection('aiContent').find({ type: 'math_concept_guide' }, { projection: { _id: 0 } }).toArray()
   ]);
 
   const chaptersBySub = new Map();
@@ -101,6 +102,7 @@ async function handleGetBootstrap(db, studentUserId) {
     dailyMission,
     achievements,
     aiNotes,
+    mathConceptGuides,
     syncPulse
   };
 }

@@ -3935,11 +3935,13 @@
                       <select id="pdoc-claude-count" class="select" style="max-width:130px;">
                         <option value="100">100 Qs</option>
                         <option value="130">130 Qs</option>
+                        <option value="150">150 Qs</option>
                         <option value="200">200 Qs</option>
                         <option value="250" selected>250 Qs</option>
                         <option value="500">500 Qs</option>
                       </select>
                       <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-claude-prompt">&#128203; Copy Claude MCQ Prompt</button>
+                      <button type="button" class="btn btn-primary btn-sm" id="pdoc-copy-math-concept-prompt">&#129518; Copy Math 50-Concept + Test Prompt</button>
                     </div>
                   </div>
 
@@ -5420,6 +5422,56 @@
         copyPromptWithFallback(promptText, '#pdoc-paste', `Claude ${qCnt}-Q MCQ JSON Prompt copied! Ab Claude me paste karein.`);
       });
 
+      panel.querySelector('#pdoc-copy-math-concept-prompt')?.addEventListener('click', () => {
+        const chId = pdocChSel?.value;
+        const ch = chapterMap.get(chId);
+        const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        const qCnt = Number(panel.querySelector('#pdoc-claude-count')?.value || 250);
+        const easyCnt = Math.round(qCnt * 0.4);
+        const modCnt = Math.round(qCnt * 0.4);
+        const hardCnt = qCnt - easyCnt - modCnt;
+        const promptText = [
+          `Read the attached Class 8 NCERT Mathematics chapter PDF carefully and create a complete 2-part JSON for JMI Class 9 Entrance:`,
+          `Subject: ${sub?.name || ch?.subjectName || 'Mathematics'}`,
+          `Chapter: ${ch?.title || 'Selected Math Chapter'}`,
+          ``,
+          `PART 1 ("conceptGuide"): EXACTLY 50 solved concept-building questions covering ALL 8-12 concept types of this chapter (grouped by conceptKey "C1".."C10", ~5 Qs per concept from Basic -> Word Problem -> JMI Tricky). Each solved question must make the concept crystal clear and teach a <70-second method.`,
+          `PART 2 ("questions"): EXACTLY ${qCnt} unique test MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard") strictly based on those SAME conceptKeys ("C1".."C10") with DIFFERENT numbers and fresh variations so the student applies the learned concept in under 70 seconds.`,
+          ``,
+          `Return ONLY valid JSON matching this exact schema:`,
+          `{`,
+          `  "formulasSummary": ["Formula 1 with meaning", "Formula 2"],`,
+          `  "conceptGuide": [`,
+          `    {`,
+          `      "conceptKey": "C1",`,
+          `      "conceptType": "Type 1: Short Concept Name",`,
+          `      "question": "Clear solved example / MCQ question",`,
+          `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
+          `      "correctIndex": 0,`,
+          `      "formula": "Exact formula / rule used",`,
+          `      "explanation": "Step-by-step clear solution",`,
+          `      "shortcutTrick": "Fast 30-sec exam trick / option elimination method",`,
+          `      "commonMistake": "Common trap students fall into"`,
+          `    }`,
+          `  ],`,
+          `  "questions": [`,
+          `    {`,
+          `      "conceptKey": "C1",`,
+          `      "topic": "Type 1: Short Concept Name",`,
+          `      "difficulty": "Easy" | "Moderate" | "Hard",`,
+          `      "question": "Fresh variation question with new numbers",`,
+          `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
+          `      "correctIndex": 0,`,
+          `      "explanation": "Step-by-step solution + 30-sec shortcut",`,
+          `      "shortcutTrick": "Fast <70s exam shortcut"`,
+          `    }`,
+          `  ]`,
+          `}`,
+          `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Strictly Class 8 NCERT Mathematics + JMI Class 9 Entrance level.`
+        ].join('\n');
+        copyPromptWithFallback(promptText, '#pdoc-paste', `Math 50-Concept + ${qCnt}-Q Test Prompt copied! Chapter PDF ke saath Claude me paste karein.`);
+      });
+
       panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const chId = pdocChSel?.value;
@@ -5458,25 +5510,43 @@
             const rawJsonText = isJsonFile ? await file.text() : strippedPaste;
             let parsedPreview = null;
             try { parsedPreview = JSON.parse(rawJsonText); } catch (_e) {}
+            const conceptGuideList = Array.isArray(parsedPreview?.conceptGuide)
+              ? parsedPreview.conceptGuide
+              : (Array.isArray(parsedPreview?.guide) ? parsedPreview.guide : (Array.isArray(parsedPreview?.conceptQuestions) ? parsedPreview.conceptQuestions : null));
+            const hasConceptGuide = Array.isArray(conceptGuideList) && conceptGuideList.length > 0;
             const list = Array.isArray(parsedPreview) ? parsedPreview : (parsedPreview?.questions || parsedPreview?.mcqs || parsedPreview?.data);
-            const missingAnswers = Array.isArray(list) && list.length > 0 && list.some((q) =>
+            const hasQuestionsList = Array.isArray(list) && list.length > 0;
+            const missingAnswers = hasQuestionsList && list.some((q) =>
               q && q.correctIndex === undefined && q.correctAnswer === undefined && q.answer === undefined && q.ans === undefined && q.correctOption === undefined
             );
-            if (!missingAnswers) {
+            if ((hasConceptGuide || hasQuestionsList) && !missingAnswers) {
               if (progText) progText.textContent = 'Zero-AI Instant JSON Import chal raha hai (< 1 sec)...';
-              if (progBar) progBar.style.width = '65%';
-              const jRes = await global.ARApi.parentAction('import_doc_json', {
-                chapterId: chId,
-                rawJson: rawJsonText,
-                replaceExisting
-              });
+              if (progBar) progBar.style.width = '45%';
+              let cgCount = 0;
+              if (hasConceptGuide) {
+                const cgRes = await global.ARApi.parentAction('import_math_concept_guide', {
+                  chapterId: chId,
+                  rawJson: parsedPreview
+                });
+                cgCount = Number(cgRes?.count || conceptGuideList.length || 0);
+              }
+              if (progBar) progBar.style.width = '75%';
+              let jRes = null;
+              if (hasQuestionsList) {
+                jRes = await global.ARApi.parentAction('import_doc_json', {
+                  chapterId: chId,
+                  rawJson: Array.isArray(parsedPreview) ? rawJsonText : JSON.stringify({ questions: list }),
+                  replaceExisting
+                });
+              }
               if (progBar) progBar.style.width = '100%';
               await global.ARStorage.hydrateFromServer();
               const m = jRes?.parentDocMeta;
-              const msg = m
-                ? `${m.count} JSON Questions Instantly Saved! (Easy: ${m.easy} • Mod: ${m.moderate} • Hard: ${m.hard})`
-                : `${jRes?.savedCount || 0} JSON Questions Saved!`;
-              global.ARApp.showToast(msg, 'success');
+              const parts = [];
+              if (cgCount > 0) parts.push(`${cgCount} Solved Concept Qs ✓`);
+              if (m) parts.push(`${m.count} Test Qs (Easy: ${m.easy} • Mod: ${m.moderate} • Hard: ${m.hard})`);
+              else if (jRes?.savedCount) parts.push(`${jRes.savedCount} Test Qs`);
+              global.ARApp.showToast(parts.join(' + ') || 'JSON Imported!', 'success');
               rerenderParentPreservingScroll(container);
               return;
             }

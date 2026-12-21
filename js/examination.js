@@ -1164,6 +1164,16 @@
           }
           if (remaining === 0 && !isExpired) advanceAfterQuestionTimeout(container);
         }
+        if (activeExam) {
+          const curQ = activeExam.questions[activeExam.currentIndex];
+          const paceEl = container.querySelector('#exam-q-pace-badge');
+          if (curQ && paceEl) {
+            const curDelta = activeExam.lastSwitchMs ? Math.max(0, Math.round((Date.now() - activeExam.lastSwitchMs) / 1000)) : 0;
+            const elapsed = (activeExam.questionTimes?.[curQ.id] || 0) + curDelta;
+            paceEl.className = `badge ${elapsed <= 45 ? 'badge-success' : elapsed <= 65 ? 'badge-warning' : 'badge-danger'}`;
+            paceEl.textContent = elapsed <= 45 ? `On Pace: ${elapsed}s / 70s` : elapsed <= 65 ? `Wrap Up: ${elapsed}s / 70s` : `Slow (${elapsed}s) — Mark & Move`;
+          }
+        }
       },
       onExpire: () => finalizeExamSubmission(container, true)
     });
@@ -1238,6 +1248,7 @@
               <span class="badge badge-navy">Q${idx + 1}</span>
               <span class="badge badge-sky">${esc(sectionNameLookup[q.subject || q.subjectId] || q.subject || '')}</span>
               <span class="badge badge-neutral">${esc(q.difficulty === 'Difficult' ? 'Hard' : (q.difficulty || 'Moderate'))}</span>
+              <span class="badge badge-success" id="exam-q-pace-badge">${activeExam.questionTimes?.[q.id] || 0}s / 70s</span>
               ${isAnswerLocked ? '<span class="badge badge-warning">Answer Locked</span>' : ''}
               ${isQuestionExpired && !isAnswerLocked ? '<span class="badge badge-danger">Time Up (70s)</span>' : ''}
             </div>
