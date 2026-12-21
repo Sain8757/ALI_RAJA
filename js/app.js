@@ -1065,13 +1065,26 @@
       .replace(/≠/g, ' not equal to ')
       .replace(/≤/g, ' less than or equal to ')
       .replace(/≥/g, ' greater than or equal to ')
+      .replace(/([a-zA-Z0-9]+)\s*\/\s*([a-zA-Z0-9]+)/g, '$1 upon $2')
+      .replace(/\^2\b/g, ' square')
+      .replace(/\^3\b/g, ' cube')
+      .replace(/\^([a-zA-Z0-9-]+)/g, ' to the power $1')
       .replace(/²/g, ' square ')
       .replace(/³/g, ' cube ')
+      .replace(/π/g, ' pi ')
+      .replace(/∠/g, ' angle ')
+      .replace(/△/g, ' triangle ')
+      .replace(/°/g, ' degree ')
+      .replace(/%/g, ' percent ')
       .replace(/×/g, ' into ')
       .replace(/÷/g, ' divided by ')
       .replace(/√/g, ' square root of ')
       .replace(/→/g, ' implies ')
       .replace(/=/g, ' equals ')
+      .replace(/\+/g, ' plus ')
+      .replace(/−/g, ' minus ')
+      .replace(/\s-\s/g, ' minus ')
+      .replace(/\s*•\s*/g, ', ')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -1087,7 +1100,7 @@
         try { opts.onLoading(); } catch (_e) {}
       }
       try {
-        const timeoutMs = Number(opts?.timeoutMs) || 5500;
+        const timeoutMs = Number(opts?.timeoutMs) || 9000;
         const res = await Promise.race([
           global.ARApi.fetchTtsAudio({ text: clean, lang, voiceName }),
           new Promise((_, rej) => setTimeout(() => rej(new Error('TTS_TIMEOUT')), timeoutMs))
