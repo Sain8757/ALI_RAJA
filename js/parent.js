@@ -6783,10 +6783,10 @@
         if (btn25) btn25.disabled = true;
         let totalChunks = 0;
         try {
-          for (let round = 0; round < 500; round++) {
+          for (let round = 0; round < 1200; round++) {
             if (totalChunks >= maxChunks) break;
-            if (statusEl) statusEl.textContent = `Migrating batch ${round + 1}... (${totalChunks} PDF chunks shifted so far)`;
-            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { chunkLimit: 3 });
+            if (statusEl) statusEl.textContent = `Migrating chunk ${round + 1}... (${totalChunks} shifted so far)`;
+            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { chunkLimit: 1 });
             const movedNow = Number(res.migratedChunks || 0);
             totalChunks += movedNow;
             const remTotal = Number(res.remainingPrimaryChunks || 0) + Number(res.remainingPyqChunks || 0);

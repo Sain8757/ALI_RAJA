@@ -1009,7 +1009,7 @@ module.exports = withAuth(async function handler(req, res) {
     }
     const targetSlot = useR2 ? 'r2' : slots[0].slot;
     const targetDb = useR2 ? null : await getPdfDbBySlot(db, targetSlot);
-    const chunkLimit = Math.min(5, Math.max(1, Number(body.chunkLimit) || 3));
+    const chunkLimit = Math.min(3, Math.max(1, Number(body.chunkLimit) || 1));
 
     let migratedChunks = 0;
     let stoppedOnTargetQuota = false;
