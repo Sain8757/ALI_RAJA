@@ -1,6 +1,7 @@
 'use strict';
 
 const { seedSyllabusAndQuestionsIfNeeded, touchSyncPulse, getPdfDbBySlot, getAllPdfDbs, extractPdfChunkBuffer } = require('../lib/db');
+const { isR2Configured, getR2ObjectBuffer, r2ChapterChunkKey, r2PyqChunkKey } = require('../lib/r2');
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
 const { computeNextGeminiLock } = require('../lib/examEngine');
@@ -220,6 +221,23 @@ module.exports = withAuth(async function handler(req, res) {
       if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
         return sendError(res, 404, 'No NCERT PDF uploaded for this chapter.', 'PDF_NOT_FOUND');
       }
+      if (chapter.ncertPdf.storageDb === 'r2' && isR2Configured()) {
+        const buf = await getR2ObjectBuffer(r2ChapterChunkKey(chapterId, chapter.ncertPdf.uploadId, chunkIndex));
+        if (!buf) {
+          return sendError(res, 404, 'PDF chunk not found in R2.', 'PDF_CHUNK_NOT_FOUND');
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          chapterId,
+          uploadId: chapter.ncertPdf.uploadId,
+          fileName: chapter.ncertPdf.fileName,
+          fileSize: chapter.ncertPdf.fileSize,
+          mimeType: chapter.ncertPdf.mimeType || 'application/pdf',
+          totalChunks: chapter.ncertPdf.totalChunks,
+          chunkIndex,
+          dataBase64: buf.toString('base64')
+        });
+      }
       const pdfDb = await getPdfDbBySlot(db, chapter.ncertPdf.storageDb);
       let chunk = await pdfDb.collection('chapterPdfChunks').findOne({
         chapterId,
@@ -280,6 +298,23 @@ module.exports = withAuth(async function handler(req, res) {
       const pyqMeta = metaDoc && metaDoc.value;
       if (!pyqMeta || !pyqMeta.uploadId) {
         return sendError(res, 404, `No question paper PDF uploaded for ${year}.`, 'PDF_NOT_FOUND');
+      }
+      if (pyqMeta.storageDb === 'r2' && isR2Configured()) {
+        const buf = await getR2ObjectBuffer(r2PyqChunkKey(year, pyqMeta.uploadId, chunkIndex));
+        if (!buf) {
+          return sendError(res, 404, 'PYQ PDF chunk not found in R2.', 'PDF_CHUNK_NOT_FOUND');
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          year,
+          uploadId: pyqMeta.uploadId,
+          fileName: pyqMeta.fileName,
+          fileSize: pyqMeta.fileSize,
+          mimeType: pyqMeta.mimeType || 'application/pdf',
+          totalChunks: pyqMeta.totalChunks,
+          chunkIndex,
+          dataBase64: buf.toString('base64')
+        });
       }
       const pdfDb = await getPdfDbBySlot(db, pyqMeta.storageDb);
       let chunk = await pdfDb.collection('pyqPdfChunks').findOne({
