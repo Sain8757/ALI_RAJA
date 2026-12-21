@@ -4536,6 +4536,20 @@
           }
           const localCh = allChapterEntries.find((c) => c.id === chapterId);
           if (localCh) localCh.ncertPdf = lastRes.ncertPdf;
+          try {
+            const storedSubs = await global.ARStorage.getSubjects();
+            let patched = false;
+            for (const sub of storedSubs) {
+              const target = (sub.chapters || []).find((c) => c.id === chapterId);
+              if (target) {
+                target.ncertPdf = lastRes.ncertPdf;
+                patched = true;
+              }
+            }
+            if (patched && global.ARStorage.saveSubjects) {
+              await global.ARStorage.saveSubjects(storedSubs);
+            }
+          } catch (_patchErr) {}
           await global.ARStorage.deleteChapterPdf(chapterId);
         } finally {
           parentUploadInProgress = false;
@@ -4563,8 +4577,13 @@
             if (progText) progText.textContent = `Uploading part ${done} of ${total}...`;
             if (progBar) progBar.style.width = `${Math.round((done / total) * 100)}%`;
           });
-          await global.ARStorage.hydrateFromServer();
-          global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
+          const syncedOk = await global.ARStorage.hydrateFromServer();
+          if (!syncedOk) {
+            const hErr = global.ARStorage.getLastHydrateError?.() || 'Server sync delayed';
+            global.ARApp.showToast(`PDF uploaded, par full sync fail hua: ${hErr}`, 'warning');
+          } else {
+            global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
+          }
           rerenderParentPreservingScroll(container);
         } catch (err) {
           const errMsg = err?.message || 'PDF upload failed.';

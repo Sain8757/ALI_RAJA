@@ -20,15 +20,15 @@ async function handleGetBootstrap(db, studentUserId) {
   await seedSyllabusAndQuestionsIfNeeded(db);
 
   const [subjects, chapters, questions, progressDocs, examAttempts, vocabDocs, studyPlan, achievements, aiNotes] = await Promise.all([
-    db.collection('subjects').find({}).sort({ sectionNumber: 1 }).toArray(),
-    db.collection('chapters').find({}).sort({ order: 1 }).toArray(),
-    db.collection('questions').find({ disabledByParent: { $ne: true } }).toArray(),
-    db.collection('studentProgress').find({ userId: studentUserId }).toArray(),
-    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(400).toArray(),
-    db.collection('vocabulary').find({}).toArray(),
-    db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }),
-    db.collection('achievements').find({ userId: studentUserId }).sort({ unlockedAt: -1 }).toArray(),
-    db.collection('aiContent').find({ type: 'notes' }).toArray()
+    db.collection('subjects').find({}, { projection: { _id: 0 } }).sort({ sectionNumber: 1 }).toArray(),
+    db.collection('chapters').find({}, { projection: { _id: 0 } }).sort({ order: 1 }).toArray(),
+    db.collection('questions').find({ disabledByParent: { $ne: true } }, { projection: { _id: 0 } }).toArray(),
+    db.collection('studentProgress').find({ userId: studentUserId }, { projection: { _id: 0 } }).toArray(),
+    db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { _id: 0, questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(400).toArray(),
+    db.collection('vocabulary').find({}, { projection: { _id: 0 } }).toArray(),
+    db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }, { projection: { _id: 0 } }),
+    db.collection('achievements').find({ userId: studentUserId }, { projection: { _id: 0 } }).sort({ unlockedAt: -1 }).toArray(),
+    db.collection('aiContent').find({ type: 'notes' }, { projection: { _id: 0 } }).toArray()
   ]);
 
   const chaptersBySub = new Map();
@@ -114,6 +114,21 @@ module.exports = withAuth(async function handler(req, res) {
     if (resource === 'bootstrap') {
       const payload = await handleGetBootstrap(db, studentUserId);
       return sendJson(res, 200, { ok: true, ...payload });
+    }
+
+    if (resource === 'chapters') {
+      await seedSyllabusAndQuestionsIfNeeded(db);
+      const [subjects, chapters] = await Promise.all([
+        db.collection('subjects').find({}, { projection: { _id: 0 } }).sort({ sectionNumber: 1 }).toArray(),
+        db.collection('chapters').find({}, { projection: { _id: 0 } }).sort({ order: 1 }).toArray()
+      ]);
+      const chaptersBySub = new Map();
+      for (const ch of chapters) {
+        if (!chaptersBySub.has(ch.subjectId)) chaptersBySub.set(ch.subjectId, []);
+        chaptersBySub.get(ch.subjectId).push(ch);
+      }
+      const mergedSubjects = subjects.map((s) => ({ ...s, chapters: chaptersBySub.get(s.id) || [] }));
+      return sendJson(res, 200, { ok: true, subjects: mergedSubjects });
     }
 
     if (resource === 'syncPulse') {

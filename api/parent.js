@@ -949,10 +949,13 @@ module.exports = withAuth(async function handler(req, res) {
         uploadedAt: now.getTime(),
         uploadedBy: req.auth.user.username
       };
-      await db.collection('chapters').updateOne(
+      const chUpd = await db.collection('chapters').updateOne(
         { id: chapterId },
         { $set: { ncertPdf, updatedAt: now } }
       );
+      if (!chUpd || chUpd.matchedCount === 0) {
+        return sendError(res, 500, 'Could not update chapter PDF metadata in database.', 'CHAPTER_UPDATE_FAILED');
+      }
       await deletePdfChunksAcrossPool('chapterPdfChunks', { chapterId, uploadId: { $ne: uploadId } });
       return sendJson(res, 200, { ok: true, completed: true, chapterId, storageDb, ncertPdf });
     }

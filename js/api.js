@@ -88,6 +88,7 @@
     login: (username, password) => request('/api/auth?action=login', { method: 'POST', body: { username, password } }),
     logout: () => request('/api/auth?action=logout', { method: 'POST', body: {} }),
     fetchBootstrapData: () => request('/api/data?resource=bootstrap'),
+    fetchChaptersOnly: () => request('/api/data?resource=chapters'),
     fetchSyncPulse: (seenParentAt = 0) => request(`/api/data?resource=syncPulse${seenParentAt > 0 ? `&seenParentAt=${encodeURIComponent(seenParentAt)}` : ''}`),
     fetchChapterDetail: (chapterId) => request(`/api/data?resource=chapter&chapterId=${encodeURIComponent(chapterId)}`),
     fetchParentChapterQuestions: (chapterId) => request(`/api/data?resource=parentQuestions&chapterId=${encodeURIComponent(chapterId)}`),
