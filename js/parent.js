@@ -4633,6 +4633,12 @@
             chapterId: bulkPreviewBox.querySelector(`[data-bulk-map-idx="${idx}"]`)?.value || ''
           })).filter((p) => p.chapterId && (/\.pdf$/i.test(p.file.name) || p.file.type === 'application/pdf') && p.file.size <= 25 * 1024 * 1024);
 
+          if (pairs.length === 0) {
+            if (pText) pText.textContent = 'No valid PDFs (max 25 MB each) selected for upload.';
+            startBtn.disabled = !navigator.onLine;
+            return global.ARApp.showToast('No valid PDFs (<= 25 MB) to upload.', 'warning');
+          }
+
           let uploaded = 0;
           try {
             for (const pair of pairs) {
@@ -4646,7 +4652,9 @@
             global.ARApp.showToast(`Uploaded ${uploaded} chapter PDF(s)!`, 'success');
             rerenderParentPreservingScroll(container);
           } catch (err) {
-            global.ARApp.showToast(err.message || `Uploaded ${uploaded} PDFs before error.`, 'danger');
+            const errMsg = err?.message || `Uploaded ${uploaded} PDFs before error.`;
+            if (pText) pText.textContent = `Upload failed after ${uploaded}/${pairs.length}: ${errMsg}`;
+            global.ARApp.showToast(errMsg, 'danger');
             startBtn.disabled = !navigator.onLine;
           }
         });
