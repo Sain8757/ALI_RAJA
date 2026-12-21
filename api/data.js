@@ -1,6 +1,6 @@
 'use strict';
 
-const { seedSyllabusAndQuestionsIfNeeded, touchSyncPulse, getPdfDbBySlot, extractPdfChunkBuffer } = require('../lib/db');
+const { seedSyllabusAndQuestionsIfNeeded, touchSyncPulse, getPdfDbBySlot, getAllPdfDbs, extractPdfChunkBuffer } = require('../lib/db');
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
 const { computeNextGeminiLock } = require('../lib/examEngine');
@@ -221,11 +221,22 @@ module.exports = withAuth(async function handler(req, res) {
         return sendError(res, 404, 'No NCERT PDF uploaded for this chapter.', 'PDF_NOT_FOUND');
       }
       const pdfDb = await getPdfDbBySlot(db, chapter.ncertPdf.storageDb);
-      const chunk = await pdfDb.collection('chapterPdfChunks').findOne({
+      let chunk = await pdfDb.collection('chapterPdfChunks').findOne({
         chapterId,
         uploadId: chapter.ncertPdf.uploadId,
         chunkIndex
       });
+      if (!chunk) {
+        const allDbs = await getAllPdfDbs(db);
+        for (const entry of allDbs) {
+          chunk = await entry.db.collection('chapterPdfChunks').findOne({
+            chapterId,
+            uploadId: chapter.ncertPdf.uploadId,
+            chunkIndex
+          });
+          if (chunk) break;
+        }
+      }
       if (!chunk) {
         return sendError(res, 404, 'PDF chunk not found.', 'PDF_CHUNK_NOT_FOUND');
       }
@@ -271,11 +282,22 @@ module.exports = withAuth(async function handler(req, res) {
         return sendError(res, 404, `No question paper PDF uploaded for ${year}.`, 'PDF_NOT_FOUND');
       }
       const pdfDb = await getPdfDbBySlot(db, pyqMeta.storageDb);
-      const chunk = await pdfDb.collection('pyqPdfChunks').findOne({
+      let chunk = await pdfDb.collection('pyqPdfChunks').findOne({
         year,
         uploadId: pyqMeta.uploadId,
         chunkIndex
       });
+      if (!chunk) {
+        const allDbs = await getAllPdfDbs(db);
+        for (const entry of allDbs) {
+          chunk = await entry.db.collection('pyqPdfChunks').findOne({
+            year,
+            uploadId: pyqMeta.uploadId,
+            chunkIndex
+          });
+          if (chunk) break;
+        }
+      }
       if (!chunk) {
         return sendError(res, 404, 'PYQ PDF chunk not found.', 'PDF_CHUNK_NOT_FOUND');
       }

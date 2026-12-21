@@ -6230,6 +6230,17 @@
                 </div>
               </div>
 
+              <div class="card" style="border-radius:18px;border:1px solid var(--border-sky);">
+                <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                  <div>
+                    <h2 class="section-heading" style="margin:0;">&#128666; Free Primary DB Space (512 MB Quota Fix)</h2>
+                    <p class="small-note" style="margin:3px 0 0;">Purane 64+ PDFs ko primary DB se extra PDF database (<code>ALIRAJA_MONGODB_URI</code>) me move karein taaki writes kabhi block na hon.</p>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" id="par-migrate-pdfs-btn" ${!navigator.onLine ? 'disabled' : ''}>Move Old PDFs &amp; Free Space</button>
+                </div>
+                <div id="par-migrate-pdfs-status" class="small-note"></div>
+              </div>
+
               <div class="card" style="border-radius:18px;">
                 <h2 class="section-heading" style="margin-bottom:4px;">Full Backup &amp; Restore</h2>
                 <p class="small-note" style="margin-top:0;">Apna poora data JSON file me save rakhein, ya purani backup file se Settings &amp; Custom MCQs turant restore karein.</p>
@@ -6760,6 +6771,33 @@
         });
       }
       bindRemoveGeminiKeyButtons();
+
+      panel.querySelector('#par-migrate-pdfs-btn')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#par-migrate-pdfs-btn');
+        const statusEl = panel.querySelector('#par-migrate-pdfs-status');
+        if (btn) btn.disabled = true;
+        let totalMoved = 0;
+        try {
+          for (let round = 0; round < 35; round++) {
+            if (statusEl) statusEl.textContent = `Migrating batch ${round + 1}... (${totalMoved} PDFs moved so far)`;
+            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { batchSize: 3 });
+            const movedNow = Number(res.migratedChapters || 0) + Number(res.migratedPyqs || 0);
+            totalMoved += movedNow;
+            if (statusEl) {
+              statusEl.textContent = `Moved ${totalMoved} PDFs to ${res.targetSlot} • Remaining in primary: ${res.remainingPrimaryChapters || 0} chapters${res.droppedPrimaryCollection ? ' • Primary PDF collection dropped ✓' : ''}`;
+            }
+            if ((res.remainingPrimaryChapters || 0) === 0 && (res.migratedPyqs || 0) === 0) break;
+            if (movedNow === 0) break;
+          }
+          await global.ARStorage.syncChaptersFromServer?.();
+          global.ARApp.showToast(`Primary DB space freed! Moved ${totalMoved} PDF(s) to extra DB.`, 'success');
+          if (btn) btn.disabled = !navigator.onLine;
+        } catch (err) {
+          if (statusEl) statusEl.textContent = `Migration error: ${err?.message || 'Failed'}`;
+          global.ARApp.showToast(err?.message || 'Migration failed.', 'danger');
+          if (btn) btn.disabled = !navigator.onLine;
+        }
+      });
 
       panel.querySelector('#par-gem-reset-cd')?.addEventListener('click', async () => {
         try {
