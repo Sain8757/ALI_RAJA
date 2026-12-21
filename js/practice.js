@@ -2527,13 +2527,9 @@
           return String(it.hindiExplain).trim();
         }
         const parts = [
-          `Question ${it.order}. ${it.conceptType || ''}.`,
-          it.question ? `Sawaal hai: ${it.question}.` : '',
-          it.formula ? `Isme formula lagega: ${it.formula}.` : '',
-          it.explanation ? `Step by step samjho: ${it.explanation}.` : '',
-          it.answerText ? `Sahi jawab hai: ${it.answerText}.` : '',
-          it.shortcutTrick ? `Exam mein 30 second ka shortcut: ${it.shortcutTrick}.` : '',
-          it.commonMistake ? `Dhyan rakhna, common galti: ${it.commonMistake}.` : ''
+          it.question ? `Sawaal ${it.order}: ${it.question}.` : '',
+          it.explanation ? `Iska hal aur jawab: ${it.explanation}.` : '',
+          it.answerText ? `Sahi answer hai: ${it.answerText}.` : ''
         ];
         return parts.filter(Boolean).join(' ');
       };

@@ -3941,8 +3941,7 @@
                         <option value="500">500 Qs</option>
                       </select>
                       <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-claude-prompt">&#128203; Copy Claude MCQ Prompt</button>
-                      <button type="button" class="btn btn-primary btn-sm" id="pdoc-copy-math-concept-only">&#129518; 1. Math 50-Q Deep Concept Prompt</button>
-                      <button type="button" class="btn btn-sky btn-sm" id="pdoc-copy-math-matched-test">&#127919; 2. Matched Test MCQs (Same Chat)</button>
+                      <button type="button" class="btn btn-primary btn-sm" id="pdoc-copy-math-concept-prompt">&#129518; Copy Math 50-Concept + Test Prompt</button>
                     </div>
                   </div>
 
@@ -5425,17 +5424,22 @@
         copyPromptWithFallback(promptText, '#pdoc-paste', `Claude ${qCnt}-Q MCQ JSON Prompt copied! Ab Claude me paste karein.`);
       });
 
-      panel.querySelector('#pdoc-copy-math-concept-only')?.addEventListener('click', () => {
+      panel.querySelector('#pdoc-copy-math-concept-prompt')?.addEventListener('click', () => {
         const chId = pdocChSel?.value;
         const ch = chapterMap.get(chId);
         const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        const qCnt = Number(panel.querySelector('#pdoc-claude-count')?.value || 250);
+        const easyCnt = Math.round(qCnt * 0.4);
+        const modCnt = Math.round(qCnt * 0.4);
+        const hardCnt = qCnt - easyCnt - modCnt;
         const promptText = [
-          `Read the attached Class 8 NCERT Mathematics chapter PDF carefully and create ONLY the 50-Question Deep Solved Concept Guide JSON for JMI Class 9 Entrance:`,
+          `Read the attached Class 8 NCERT Mathematics chapter PDF carefully and create a complete 2-part JSON for JMI Class 9 Entrance:`,
           `Subject: ${sub?.name || ch?.subjectName || 'Mathematics'}`,
           `Chapter: ${ch?.title || 'Selected Math Chapter'}`,
           ``,
-          `GOAL: Cover ALL 8-12 concept types of this chapter ("C1".."C10", ~5 Qs per concept from Basic -> Word Problem -> JMI Tricky) so a Class 8 student understands the ENTIRE chapter deeply.`,
-          `IMPORTANT: Do NOT write short/skipped calculations! Explain EVERY single step line-by-line (Step 1: Given, Step 2: Formula, Step 3: Full arithmetic expansion, Step 4: Final Answer) separated by \\n so a weak student can understand easily.`,
+          `PART 1 ("conceptGuide"): EXACTLY 50 solved concept-building questions covering ALL 8-12 concept types ("C1".."C10") of this chapter.`,
+          `IMPORTANT FOR PART 1: Do NOT skip calculation steps. Write clear, detailed line-by-line solution steps (Step 1, Step 2, Step 3...) separated by \\n so a Class 8 student has zero confusion. For "hindiExplain", give a clear Hindi/Hinglish voice explanation covering ONLY the question (sawaal) and its clear answer/solution.`,
+          `PART 2 ("questions"): EXACTLY ${qCnt} unique test MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard") based on those SAME concepts ("C1".."C10") with DIFFERENT numbers so the student solves each in under 70 seconds.`,
           ``,
           `Return ONLY valid JSON:`,
           `{`,
@@ -5448,35 +5452,12 @@
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctIndex": 0,`,
           `      "formula": "Exact formula / rule used",`,
-          `      "explanation": "Step 1: Given...\\nStep 2: Formula...\\nStep 3: Full calculation without skipping steps...\\nStep 4: Final Answer...",`,
-          `      "hindiExplain": "आसान हिंदी/Hinglish में 3-4 line voice explanation ताकि बच्चा सुनकर पूरा concept समझ जाए",`,
-          `      "shortcutTrick": "Fast 30-sec exam trick / option elimination method",`,
-          `      "commonMistake": "Common trap students fall into"`,
+          `      "explanation": "Step 1: Given...\\nStep 2: Formula...\\nStep 3: Detailed calculation...\\nStep 4: Final Answer...",`,
+          `      "hindiExplain": "सवाल: ... और इसका आसान हल और सही जवाब है: ...",`,
+          `      "shortcutTrick": "Fast 30-sec exam trick",`,
+          `      "commonMistake": "Common trap to avoid"`,
           `    }`,
-          `  ]`,
-          `}`,
-          `Rules: EXACTLY 50 items in conceptGuide. correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct.`
-        ].join('\n');
-        copyPromptWithFallback(promptText, '#pdoc-paste', `Step 1 copied: 50-Q Deep Concept Guide Prompt! Chapter PDF ke saath Claude me paste karein.`);
-      });
-
-      panel.querySelector('#pdoc-copy-math-matched-test')?.addEventListener('click', () => {
-        const chId = pdocChSel?.value;
-        const ch = chapterMap.get(chId);
-        const sub = ch ? subjectMap.get(ch.subjectId) : null;
-        const qCnt = Number(panel.querySelector('#pdoc-claude-count')?.value || 250);
-        const easyCnt = Math.round(qCnt * 0.4);
-        const modCnt = Math.round(qCnt * 0.4);
-        const hardCnt = qCnt - easyCnt - modCnt;
-        const promptText = [
-          `In this SAME chat (using the exact NCERT PDF and the exact 50 concepts C1..C10 you just taught above), now generate ONLY the Practice/Test MCQs JSON:`,
-          `Subject: ${sub?.name || ch?.subjectName || 'Mathematics'}`,
-          `Chapter: ${ch?.title || 'Selected Math Chapter'}`,
-          `Count: EXACTLY ${qCnt} unique MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard").`,
-          `IMPORTANT: Every question MUST match one of the conceptKeys ("C1".."C10") from the 50-Q Concept Guide above, but with DIFFERENT numbers and fresh variations so the student applies the learned concept in under 70 seconds.`,
-          ``,
-          `Return ONLY valid JSON:`,
-          `{`,
+          `  ],`,
           `  "questions": [`,
           `    {`,
           `      "conceptKey": "C1",`,
@@ -5485,14 +5466,14 @@
           `      "question": "Fresh variation question with new numbers",`,
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctIndex": 0,`,
-          `      "explanation": "Step-by-step solution + 30-sec shortcut",`,
+          `      "explanation": "Clear step-by-step solution + 30-sec shortcut",`,
           `      "shortcutTrick": "Fast <70s exam shortcut"`,
           `    }`,
           `  ]`,
           `}`,
           `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Strictly Class 8 NCERT Mathematics + JMI Class 9 Entrance level.`
         ].join('\n');
-        copyPromptWithFallback(promptText, '#pdoc-paste', `Step 2 copied: ${qCnt}-Q Matched Test Prompt! Isi same Claude chat me paste karein.`);
+        copyPromptWithFallback(promptText, '#pdoc-paste', `Math 50-Concept + ${qCnt}-Q Test Prompt copied! Chapter PDF ke saath Claude me paste karein.`);
       });
 
       panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {
