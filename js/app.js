@@ -1158,9 +1158,10 @@
         if (typeof global.speechSynthesis !== 'undefined') global.speechSynthesis.cancel();
       } catch (_err) {}
 
-      const useAi = opts.preferAi !== false && aiAudioEl && clean.length >= 6 &&
-        (ttsMemCache.has(ttsCacheKey(clean.slice(0, 550), lang, opts.voiceName || 'Aoede')) ||
-          (navigator.onLine && Boolean(global.ARApi?.getCsrfToken?.())));
+      const hasNativeSpeech = typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined';
+      const cacheHit = ttsMemCache.has(ttsCacheKey(clean.slice(0, 550), lang, opts.voiceName || 'Aoede'));
+      const useAi = (opts.preferAi === true || !hasNativeSpeech || cacheHit) && aiAudioEl && clean.length >= 6 &&
+        (cacheHit || (navigator.onLine && Boolean(global.ARApi?.getCsrfToken?.())));
 
       if (useAi) {
         playAiSpeech(clean, lang, opts.voiceName || 'Aoede', mySeq, customRate);
@@ -1185,7 +1186,8 @@
       } catch (_err) {}
 
       const combined = [enClean, hiClean].filter(Boolean).join('. ');
-      if (aiAudioEl && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
+      const hasNativeSpeech = typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined';
+      if (!hasNativeSpeech && aiAudioEl && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
         playAiSpeech(combined, hiClean ? 'hi-IN' : 'en-IN', 'Aoede', mySeq, 0.95);
         return true;
       }
