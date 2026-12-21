@@ -5,7 +5,6 @@ const fs = require('fs');
 const path = require('path');
 const { MongoClient } = require('mongodb');
 
-// Load .env / .env.local if present (without requiring dotenv)
 for (const envFile of ['.env.local', '.env']) {
   const full = path.join(process.cwd(), envFile);
   if (!fs.existsSync(full)) continue;
@@ -27,23 +26,46 @@ for (const envFile of ['.env.local', '.env']) {
 const { extractPdfChunkBuffer } = require('../lib/db');
 const { isR2Configured, putR2Object, r2ChapterChunkKey, r2PyqChunkKey } = require('../lib/r2');
 
+async function withRetry(fn, label) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      console.warn(`  [Retry ${attempt}/4] ${label}: ${err.message}`);
+      await new Promise((r) => setTimeout(r, 1500 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
 async function migrateClusterChunks(sourceDb, primaryDb, label) {
   const chCount = await sourceDb.collection('chapterPdfChunks').estimatedDocumentCount().catch(() => 0);
   console.log(`[${label}] Found ~${chCount} chapter PDF chunks.`);
 
   let movedChChunks = 0;
   const touchedChapters = new Set();
-  const cursor = sourceDb.collection('chapterPdfChunks').find({}).batchSize(3);
-  for await (const c of cursor) {
+  while (true) {
+    const c = await withRetry(
+      () => sourceDb.collection('chapterPdfChunks').findOne({}),
+      `${label} read chapter chunk`
+    );
+    if (!c) break;
+
     const key = r2ChapterChunkKey(c.chapterId, c.uploadId, c.chunkIndex);
     const buf = extractPdfChunkBuffer(c);
-    await putR2Object(key, buf, 'application/octet-stream');
-    await sourceDb.collection('chapterPdfChunks').deleteOne({ _id: c._id });
+    await withRetry(
+      () => putR2Object(key, buf, 'application/octet-stream'),
+      `R2 PUT ${key}`
+    );
+    await withRetry(
+      () => sourceDb.collection('chapterPdfChunks').deleteOne({ _id: c._id }),
+      `${label} delete chapter chunk`
+    );
     if (c.chapterId) touchedChapters.add(c.chapterId);
     movedChChunks++;
-    if (movedChChunks % 5 === 0 || movedChChunks === chCount) {
-      console.log(`  [${label}] Chapter chunks shifted to R2: ${movedChChunks}${chCount ? ` / ~${chCount}` : ''}`);
-    }
+    console.log(`  [${label}] Chapter chunk ${movedChChunks}${chCount ? ` / ~${chCount}` : ''} -> R2 ✓ (${c.chapterId} #${c.chunkIndex})`);
   }
 
   for (const chId of touchedChapters) {
@@ -63,17 +85,26 @@ async function migrateClusterChunks(sourceDb, primaryDb, label) {
   console.log(`[${label}] Found ~${pyqCount} PYQ PDF chunks.`);
   let movedPyqChunks = 0;
   const touchedYears = new Set();
-  const pyqCursor = sourceDb.collection('pyqPdfChunks').find({}).batchSize(3);
-  for await (const c of pyqCursor) {
+  while (true) {
+    const c = await withRetry(
+      () => sourceDb.collection('pyqPdfChunks').findOne({}),
+      `${label} read PYQ chunk`
+    );
+    if (!c) break;
+
     const key = r2PyqChunkKey(c.year, c.uploadId, c.chunkIndex);
     const buf = extractPdfChunkBuffer(c);
-    await putR2Object(key, buf, 'application/octet-stream');
-    await sourceDb.collection('pyqPdfChunks').deleteOne({ _id: c._id });
+    await withRetry(
+      () => putR2Object(key, buf, 'application/octet-stream'),
+      `R2 PUT ${key}`
+    );
+    await withRetry(
+      () => sourceDb.collection('pyqPdfChunks').deleteOne({ _id: c._id }),
+      `${label} delete PYQ chunk`
+    );
     if (c.year) touchedYears.add(c.year);
     movedPyqChunks++;
-    if (movedPyqChunks % 5 === 0 || movedPyqChunks === pyqCount) {
-      console.log(`  [${label}] PYQ chunks shifted to R2: ${movedPyqChunks}${pyqCount ? ` / ~${pyqCount}` : ''}`);
-    }
+    console.log(`  [${label}] PYQ chunk ${movedPyqChunks}${pyqCount ? ` / ~${pyqCount}` : ''} -> R2 ✓ (${c.year} #${c.chunkIndex})`);
   }
 
   for (const yr of touchedYears) {
@@ -108,7 +139,7 @@ async function main() {
   }
 
   console.log('Connecting to Primary MongoDB...');
-  const primaryClient = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 15000, socketTimeoutMS: 60000 });
+  const primaryClient = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 20000, socketTimeoutMS: 300000 });
   await primaryClient.connect();
   const primaryDb = primaryClient.db(dbName);
   console.log(`Connected to Primary DB: ${dbName}`);
@@ -124,7 +155,7 @@ async function main() {
 
     if (pdfUri && pdfUri !== mongoUri) {
       console.log('\nConnecting to Secondary PDF MongoDB...');
-      pdfClient = new MongoClient(pdfUri, { serverSelectionTimeoutMS: 15000, socketTimeoutMS: 60000 });
+      pdfClient = new MongoClient(pdfUri, { serverSelectionTimeoutMS: 20000, socketTimeoutMS: 300000 });
       await pdfClient.connect();
       const pdfDb = pdfClient.db(pdfDbName);
       console.log(`Connected to Secondary PDF DB: ${pdfDbName}`);
