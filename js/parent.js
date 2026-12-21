@@ -4516,12 +4516,15 @@
           const mimeType = file.type || 'application/pdf';
           const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
+          let activeStorageDb = null;
           for (let idx = 0; idx < totalChunks; idx++) {
             const dataBase64 = encodeBytesToBase64(bytes.subarray(idx * chunkSize, Math.min(bytes.length, (idx + 1) * chunkSize)));
             onProgress(idx + 1, totalChunks);
-            await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
-              chapterId, uploadId, fileName: safeFileName, mimeType, fileSize: file.size, chunkIndex: idx, totalChunks, dataBase64
+            const res = await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
+              chapterId, uploadId, fileName: safeFileName, mimeType, fileSize: file.size, chunkIndex: idx, totalChunks, dataBase64,
+              ...(activeStorageDb ? { storageDb: activeStorageDb } : {})
             });
+            if (res && res.storageDb) activeStorageDb = res.storageDb;
           }
           await global.ARStorage.deleteChapterPdf(chapterId);
         } finally {
@@ -5801,14 +5804,17 @@
           const chunkSize = 1500 * 1024;
           const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
           const uploadId = `pyq_${yr}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          let activeStorageDb = null;
           for (let idx = 0; idx < totalChunks; idx++) {
             const dataBase64 = encodeBytesToBase64(bytes.subarray(idx * chunkSize, Math.min(bytes.length, (idx + 1) * chunkSize)));
             if (progText) progText.textContent = `Uploading JMI ${yr} PDF: ${idx + 1}/${totalChunks}...`;
             if (progBar) progBar.style.width = `${Math.round(((idx + 1) / totalChunks) * 100)}%`;
-            await global.ARApi.parentAction('upload_pyq_pdf_chunk', {
+            const res = await global.ARApi.parentAction('upload_pyq_pdf_chunk', {
               year: yr, uploadId, fileName: file.name, fileSize: file.size, chunkIndex: idx, totalChunks, dataBase64,
+              ...(activeStorageDb ? { storageDb: activeStorageDb } : {}),
               ...(idx === totalChunks - 1 && pendingPyqPreviewUrl ? { coverPreviewDataUrl: pendingPyqPreviewUrl } : {})
             });
+            if (res && res.storageDb) activeStorageDb = res.storageDb;
           }
           await global.ARStorage.deletePyqPdf(yr);
           await global.ARStorage.hydrateFromServer();

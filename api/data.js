@@ -1,6 +1,6 @@
 'use strict';
 
-const { seedSyllabusAndQuestionsIfNeeded, touchSyncPulse } = require('../lib/db');
+const { seedSyllabusAndQuestionsIfNeeded, touchSyncPulse, getPdfDbBySlot, extractPdfChunkBuffer } = require('../lib/db');
 const { withAuth, sendJson, sendError, readJsonBody } = require('../lib/http');
 const { sanitizeSectionFlags, validateQuestionInput } = require('../lib/validation');
 const { computeNextGeminiLock } = require('../lib/examEngine');
@@ -202,7 +202,8 @@ module.exports = withAuth(async function handler(req, res) {
       if (!chapter.ncertPdf || !chapter.ncertPdf.uploadId) {
         return sendError(res, 404, 'No NCERT PDF uploaded for this chapter.', 'PDF_NOT_FOUND');
       }
-      const chunk = await db.collection('chapterPdfChunks').findOne({
+      const pdfDb = await getPdfDbBySlot(db, chapter.ncertPdf.storageDb);
+      const chunk = await pdfDb.collection('chapterPdfChunks').findOne({
         chapterId,
         uploadId: chapter.ncertPdf.uploadId,
         chunkIndex
@@ -219,7 +220,7 @@ module.exports = withAuth(async function handler(req, res) {
         mimeType: chapter.ncertPdf.mimeType || 'application/pdf',
         totalChunks: chapter.ncertPdf.totalChunks,
         chunkIndex,
-        dataBase64: chunk.dataBase64
+        dataBase64: chunk.dataBase64 || extractPdfChunkBuffer(chunk).toString('base64')
       });
     }
 
@@ -251,7 +252,8 @@ module.exports = withAuth(async function handler(req, res) {
       if (!pyqMeta || !pyqMeta.uploadId) {
         return sendError(res, 404, `No question paper PDF uploaded for ${year}.`, 'PDF_NOT_FOUND');
       }
-      const chunk = await db.collection('pyqPdfChunks').findOne({
+      const pdfDb = await getPdfDbBySlot(db, pyqMeta.storageDb);
+      const chunk = await pdfDb.collection('pyqPdfChunks').findOne({
         year,
         uploadId: pyqMeta.uploadId,
         chunkIndex
@@ -268,7 +270,7 @@ module.exports = withAuth(async function handler(req, res) {
         mimeType: pyqMeta.mimeType || 'application/pdf',
         totalChunks: pyqMeta.totalChunks,
         chunkIndex,
-        dataBase64: chunk.dataBase64
+        dataBase64: chunk.dataBase64 || extractPdfChunkBuffer(chunk).toString('base64')
       });
     }
 
