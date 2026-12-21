@@ -1,6 +1,6 @@
 'use strict';
 
-const { getDb, seedSyllabusAndQuestionsIfNeeded, isMongoQuotaError, autoRelievePrimaryQuota } = require('../lib/db');
+const { getDb, seedSyllabusAndQuestionsIfNeeded, isMongoQuotaError, autoRelievePrimaryQuota, getConfiguredPdfSlots, getPdfDbBySlot } = require('../lib/db');
 const {
   LOGIN_MAX_ATTEMPTS,
   LOGIN_LOCK_WINDOW_MS,
@@ -125,8 +125,14 @@ module.exports = async function handler(req, res) {
         sessionResult = await createSession(db, user, req);
       } catch (sErr) {
         if (isMongoQuotaError(sErr)) {
-          await autoRelievePrimaryQuota(db);
-          sessionResult = await createSession(db, user, req);
+          const slots = getConfiguredPdfSlots();
+          if (slots.length > 0) {
+            const fallbackDb = await getPdfDbBySlot(db, slots[0].slot);
+            sessionResult = await createSession(fallbackDb, user, req);
+          } else {
+            await autoRelievePrimaryQuota(db);
+            sessionResult = await createSession(db, user, req);
+          }
         } else {
           throw sErr;
         }
