@@ -1290,7 +1290,7 @@
         <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
           ${chStat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam
         </button>
-        ${(section.examSubjectGroup === 'maths' || String(section.id || '').startsWith('math')) ? `
+        ${(section.examSubjectGroup === 'maths' || section.examSubjectGroup === 'science' || String(section.id || '').startsWith('math') || String(section.id || '').startsWith('sci') || /grammar|tense|voice|narration|modal|preposition|clause|article|determiner/i.test(chapter?.title || '') || (mathConceptGuide?.items?.length > 0)) ? `
           <button type="button" class="chapter-tab-btn ${activeTab === 'concept_guide' ? 'active' : ''}" data-cp-tab="concept_guide">
             ${chState.conceptGuideDone ? '✓ ' : ''}8. 50-Q Concept Guide ${mathConceptGuide?.items?.length ? `(${mathConceptGuide.items.length})` : ''}
           </button>
@@ -2358,8 +2358,16 @@
     return Boolean(section && (section.examSubjectGroup === 'maths' || String(section.id || '').startsWith('math')));
   }
 
+  function supportsConceptGuide(section, chapter = null, mathConceptGuide = null) {
+    if (!section) return false;
+    if (isMathSection(section)) return true;
+    if (section.examSubjectGroup === 'science' || String(section.id || '').startsWith('sci')) return true;
+    if (/grammar|tense|voice|narration|modal|preposition|clause|article|determiner/i.test(chapter?.title || '')) return true;
+    return Boolean(mathConceptGuide?.items?.length > 0);
+  }
+
   function buildMathPreTestRecapHtml(section, chapter, chState, mathConceptGuide, esc) {
-    if (!isMathSection(section)) return '';
+    if (!supportsConceptGuide(section, chapter, mathConceptGuide)) return '';
     const items = Array.isArray(mathConceptGuide?.items) ? mathConceptGuide.items : [];
     const formulas = Array.isArray(mathConceptGuide?.formulasSummary) && mathConceptGuide.formulasSummary.length > 0
       ? mathConceptGuide.formulasSummary
@@ -2367,7 +2375,7 @@
     const recommendedBanner = items.length > 0 && !chState?.conceptGuideDone ? `
       <div class="notice-banner is-warning" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
-          <strong>&#128274; Math Rule Active (Required Before Test):</strong>
+          <strong>&#128274; Concept Rule Active (Required Before Test):</strong>
           Pehle <strong>${items.length} Solved Concept Guide</strong> padhein aur <strong>15–20 Q Formula &amp; Concept Check Test</strong> pass karein — tabhi Chapter Test aur Daily MCQ unlock honge!
         </div>
         <button type="button" class="btn btn-primary btn-sm" data-strict-go="concept_guide">Open ${items.length}-Q Concept Guide &rarr;</button>
@@ -2420,19 +2428,21 @@
 
     panel.innerHTML = `
       <div class="stack">
-        <div class="card card-navy">
-          <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
-            <div>
-              <span class="badge badge-sky">Math 70-Second Speed Booster</span>
-              <h2 style="margin:8px 0 4px;">5-Minute Mental Math Warmup</h2>
-              <p style="margin:0;color:rgba(255,255,255,0.9);font-size:0.9rem;">
-                Squares, Cubes, % ↔ Fractions, Tables &amp; Identities (15 sec/Q) — basic calculation fast hogi to main question 70 sec me easily banega!
-              </p>
+        ${isMathSection(section) ? `
+          <div class="card card-navy">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+              <div>
+                <span class="badge badge-sky">Math 70-Second Speed Booster</span>
+                <h2 style="margin:8px 0 4px;">5-Minute Mental Math Warmup</h2>
+                <p style="margin:0;color:rgba(255,255,255,0.9);font-size:0.9rem;">
+                  Squares, Cubes, % ↔ Fractions, Tables &amp; Identities (15 sec/Q) — basic calculation fast hogi to main question 70 sec me easily banega!
+                </p>
+              </div>
+              <button type="button" class="btn btn-sky" id="mm-start-btn">&#9889; Start 5-Min Warmup</button>
             </div>
-            <button type="button" class="btn btn-sky" id="mm-start-btn">&#9889; Start 5-Min Warmup</button>
+            <div id="mm-host" class="hidden" style="margin-top:12px;background:var(--white);color:var(--navy-900);border-radius:12px;padding:12px;"></div>
           </div>
-          <div id="mm-host" class="hidden" style="margin-top:12px;background:var(--white);color:var(--navy-900);border-radius:12px;padding:12px;"></div>
-        </div>
+        ` : ''}
 
         ${formulas.length > 0 ? `
           <div class="card card-sky">
@@ -3042,7 +3052,7 @@
 
     bindChapterExamHistoryCardActions(panel, rootContainer, chapter, dailyHistory, 'daily_mcq', chMistakes);
 
-    const isConceptBlocked = isMathSection(section) && Array.isArray(mathConceptGuide?.items) && mathConceptGuide.items.length > 0 && !chState?.conceptGuideDone;
+    const isConceptBlocked = supportsConceptGuide(section, chapter, mathConceptGuide) && Array.isArray(mathConceptGuide?.items) && mathConceptGuide.items.length > 0 && !chState?.conceptGuideDone;
     const ensureConceptReady = () => {
       if (!isConceptBlocked) return true;
       global.ARApp.showToast('Pehle 8. 50-Q Concept Guide padhein aur 15–20 Q Formula+Concept Test pass karein!', 'warning');
@@ -3352,7 +3362,7 @@
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
     });
 
-    const isConceptBlocked = isMathSection(section) && Array.isArray(mathConceptGuide?.items) && mathConceptGuide.items.length > 0 && !chState?.conceptGuideDone;
+    const isConceptBlocked = supportsConceptGuide(section, chapter, mathConceptGuide) && Array.isArray(mathConceptGuide?.items) && mathConceptGuide.items.length > 0 && !chState?.conceptGuideDone;
     const ensureConceptReady = () => {
       if (!isConceptBlocked) return true;
       global.ARApp.showToast('Pehle 8. 50-Q Concept Guide padhein aur 15–20 Q Formula+Concept Test pass karein!', 'warning');

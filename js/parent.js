@@ -3941,7 +3941,7 @@
                         <option value="500">500 Qs</option>
                       </select>
                       <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-claude-prompt">&#128203; Copy Claude MCQ Prompt</button>
-                      <button type="button" class="btn btn-primary btn-sm" id="pdoc-copy-math-concept-prompt">&#129518; Copy Math 50-Concept + Test Prompt</button>
+                      <button type="button" class="btn btn-primary btn-sm" id="pdoc-copy-math-concept-prompt">&#129518; Copy 50-Concept + Test Prompt</button>
                     </div>
                   </div>
 
@@ -5433,18 +5433,27 @@
         const easyCnt = Math.round(qCnt * 0.4);
         const modCnt = Math.round(qCnt * 0.4);
         const hardCnt = qCnt - easyCnt - modCnt;
+        const grp = String(sub?.examSubjectGroup || sub?.id || '').toLowerCase();
+        const subjectFocus = grp.includes('math')
+          ? 'Mathematics: include exact formulas, step-by-step arithmetic calculations without skipping steps, 30-sec exam shortcuts, and common calculation traps.'
+          : grp.includes('sci')
+            ? 'Science: include exact laws/formulas/equations, NCERT activities/experiments, exceptions, and clear cause-effect reasoning.'
+            : grp.includes('eng')
+              ? 'English: include exact grammar rules/usage patterns, sentence structure logic, exceptions, and common error traps.'
+              : 'Social Science: include key dates/articles/definitions, cause-effect reasoning, and common fact traps.';
         const promptText = [
-          `Read the attached Class 8 NCERT Mathematics chapter PDF carefully and create a complete 2-part JSON for JMI Class 9 Entrance:`,
-          `Subject: ${sub?.name || ch?.subjectName || 'Mathematics'}`,
-          `Chapter: ${ch?.title || 'Selected Math Chapter'}`,
+          `Read the attached Class 8 NCERT chapter PDF carefully and create a complete 2-part JSON STRICTLY from this NCERT PDF for JMI Class 9 Entrance:`,
+          `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
+          `Chapter: ${ch?.title || 'Selected Chapter'}`,
+          `Subject Focus: ${subjectFocus}`,
           ``,
           `PART 1 ("conceptGuide"): EXACTLY 50 solved concept-building questions covering ALL 8-12 concept types ("C1".."C10") of this chapter.`,
-          `IMPORTANT FOR PART 1: Do NOT skip calculation steps. Write clear, detailed line-by-line solution steps (Step 1, Step 2, Step 3...) separated by \\n so a Class 8 student has zero confusion. For "hindiExplain", give a clear Hindi/Hinglish voice explanation covering ONLY the question (sawaal) and its clear answer/solution.`,
-          `PART 2 ("questions"): EXACTLY ${qCnt} unique test MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard") based on those SAME concepts ("C1".."C10") with DIFFERENT numbers so the student solves each in under 70 seconds.`,
+          `IMPORTANT FOR PART 1: Do NOT skip steps. Write clear, detailed line-by-line solution steps (Step 1, Step 2, Step 3...) separated by \\n so a Class 8 student has zero confusion. For "hindiExplain", give a clear Hindi/Hinglish voice explanation covering ONLY the question (sawaal) and its clear answer/solution.`,
+          `PART 2 ("questions"): EXACTLY ${qCnt} unique test MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard") based on those SAME concepts ("C1".."C10") with DIFFERENT variations/numbers so the student solves each in under 70 seconds.`,
           ``,
           `Return ONLY valid JSON:`,
           `{`,
-          `  "formulasSummary": ["Formula 1 with meaning", "Formula 2"],`,
+          `  "formulasSummary": ["Key Formula / Rule 1 with meaning", "Key Formula / Rule 2"],`,
           `  "conceptGuide": [`,
           `    {`,
           `      "conceptKey": "C1",`,
@@ -5452,8 +5461,8 @@
           `      "question": "Clear solved example / MCQ question",`,
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctIndex": 0,`,
-          `      "formula": "Exact formula / rule used",`,
-          `      "explanation": "Step 1: Given...\\nStep 2: Formula...\\nStep 3: Detailed calculation...\\nStep 4: Final Answer...",`,
+          `      "formula": "Exact formula / rule / law used",`,
+          `      "explanation": "Step 1: Given...\\nStep 2: Rule/Formula...\\nStep 3: Detailed explanation...\\nStep 4: Final Answer...",`,
           `      "hindiExplain": "सवाल: ... और इसका आसान हल और सही जवाब है: ...",`,
           `      "shortcutTrick": "Fast 30-sec exam trick",`,
           `      "commonMistake": "Common trap to avoid"`,
@@ -5464,7 +5473,7 @@
           `      "conceptKey": "C1",`,
           `      "topic": "Type 1: Short Concept Name",`,
           `      "difficulty": "Easy" | "Moderate" | "Hard",`,
-          `      "question": "Fresh variation question with new numbers",`,
+          `      "question": "Fresh variation question from NCERT PDF",`,
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctIndex": 0,`,
           `      "explanation": "Clear step-by-step solution + 30-sec shortcut",`,
@@ -5472,9 +5481,9 @@
           `    }`,
           `  ]`,
           `}`,
-          `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Strictly Class 8 NCERT Mathematics + JMI Class 9 Entrance level.`
+          `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Strictly Class 8 NCERT + JMI Class 9 Entrance level.`
         ].join('\n');
-        copyPromptWithFallback(promptText, '#pdoc-paste', `Math 50-Concept + ${qCnt}-Q Test Prompt copied! Chapter PDF ke saath Claude me paste karein.`);
+        copyPromptWithFallback(promptText, '#pdoc-paste', `${sub?.shortName || 'Subject'} 50-Concept + ${qCnt}-Q Test Prompt copied! Chapter ke NCERT PDF ke saath Claude me paste karein.`);
       });
 
       panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {
