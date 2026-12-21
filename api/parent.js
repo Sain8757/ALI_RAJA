@@ -861,13 +861,13 @@ module.exports = withAuth(async function handler(req, res) {
     if (!chapterId || !uploadId || !fileName || !dataBase64) {
       return sendError(res, 400, 'Missing required PDF upload fields.', 'BAD_REQUEST');
     }
-    if (!/\.pdf$/i.test(fileName)) {
+    if (!/\.pdf$/i.test(fileName) && body.mimeType !== 'application/pdf') {
       return sendError(res, 400, 'Only PDF (.pdf) files are allowed.', 'INVALID_FILE_TYPE');
     }
     if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 25 * 1024 * 1024) {
       return sendError(res, 400, 'PDF size must be between 1 byte and 25 MB.', 'INVALID_FILE_SIZE');
     }
-    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 20) {
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 50) {
       return sendError(res, 400, 'Invalid PDF chunk count.', 'INVALID_CHUNKS');
     }
     if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
@@ -1048,13 +1048,13 @@ module.exports = withAuth(async function handler(req, res) {
     if (!uploadId || !fileName || !dataBase64) {
       return sendError(res, 400, 'Missing required PYQ PDF upload fields.', 'BAD_REQUEST');
     }
-    if (!/\.pdf$/i.test(fileName)) {
+    if (!/\.pdf$/i.test(fileName) && body.mimeType !== 'application/pdf') {
       return sendError(res, 400, 'Only PDF (.pdf) files are allowed.', 'INVALID_FILE_TYPE');
     }
     if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 25 * 1024 * 1024) {
       return sendError(res, 400, 'PDF size must be between 1 byte and 25 MB.', 'INVALID_FILE_SIZE');
     }
-    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 20) {
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 50) {
       return sendError(res, 400, 'Invalid PDF chunk count.', 'INVALID_CHUNKS');
     }
     if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {

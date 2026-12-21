@@ -770,7 +770,10 @@
   let activeParentContainer = null;
   let activeParentChapterMap = null;
 
+  let parentUploadInProgress = false;
+
   function canSafelyAutoRefreshParent(container) {
+    if (parentUploadInProgress) return false;
     if (!global.ARAuth?.isParent?.() || !container || !container.isConnected) return false;
     // Never yank DOM while Parent recently scrolled or touched the page!
     if ((Date.now() - lastParentScrollMs) < 3000) return false;
@@ -4503,26 +4506,34 @@
       });
 
       async function uploadSingleChapterPdf(chapterId, file, onProgress = () => {}) {
-        const buffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        const chunkSize = 1500 * 1024;
-        const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
-        const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        parentUploadInProgress = true;
+        try {
+          const buffer = await file.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          const chunkSize = 650 * 1024;
+          const totalChunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
+          const safeFileName = /\.pdf$/i.test(file.name) ? file.name : `${file.name}.pdf`;
+          const mimeType = file.type || 'application/pdf';
+          const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
-        for (let idx = 0; idx < totalChunks; idx++) {
-          const dataBase64 = encodeBytesToBase64(bytes.subarray(idx * chunkSize, Math.min(bytes.length, (idx + 1) * chunkSize)));
-          onProgress(idx + 1, totalChunks);
-          await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
-            chapterId, uploadId, fileName: file.name, fileSize: file.size, chunkIndex: idx, totalChunks, dataBase64
-          });
+          for (let idx = 0; idx < totalChunks; idx++) {
+            const dataBase64 = encodeBytesToBase64(bytes.subarray(idx * chunkSize, Math.min(bytes.length, (idx + 1) * chunkSize)));
+            onProgress(idx + 1, totalChunks);
+            await global.ARApi.parentAction('upload_chapter_pdf_chunk', {
+              chapterId, uploadId, fileName: safeFileName, mimeType, fileSize: file.size, chunkIndex: idx, totalChunks, dataBase64
+            });
+          }
+          await global.ARStorage.deleteChapterPdf(chapterId);
+        } finally {
+          parentUploadInProgress = false;
         }
-        await global.ARStorage.deleteChapterPdf(chapterId);
       }
 
       panel.querySelector('#par-pdf-upload')?.addEventListener('click', async () => {
         const chapterId = mediaChapterSelect?.value;
         const file = panel.querySelector('#par-pdf-file')?.files?.[0];
         if (!chapterId || !file) return global.ARApp.showToast('Choose a PDF file first.', 'warning');
+        if (!navigator.onLine) return global.ARApp.showToast('You are offline. Connect to internet before uploading PDF.', 'warning');
         if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return global.ARApp.showToast('Select a valid .pdf file.', 'warning');
         if (file.size > 25 * 1024 * 1024) return global.ARApp.showToast('PDF size must be 25 MB or less.', 'warning');
 
@@ -4532,6 +4543,8 @@
         const progBar = panel.querySelector('#par-pdf-progress-bar');
         uploadBtn.disabled = true;
         progWrap?.classList.remove('hidden');
+        if (progText) progText.textContent = 'Preparing PDF upload...';
+        if (progBar) progBar.style.width = '0%';
         try {
           await uploadSingleChapterPdf(chapterId, file, (done, total) => {
             if (progText) progText.textContent = `Uploading part ${done} of ${total}...`;
@@ -4541,7 +4554,10 @@
           global.ARApp.showToast('NCERT Chapter PDF uploaded!', 'success');
           rerenderParentPreservingScroll(container);
         } catch (err) {
-          global.ARApp.showToast(err.message || 'PDF upload failed.', 'danger');
+          const errMsg = err?.message || 'PDF upload failed.';
+          if (progText) progText.textContent = `Upload failed: ${errMsg}`;
+          if (progBar) progBar.style.width = '0%';
+          global.ARApp.showToast(errMsg, 'danger');
           uploadBtn.disabled = false;
         }
       });
