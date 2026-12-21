@@ -971,7 +971,7 @@ module.exports = withAuth(async function handler(req, res) {
     }
     const targetSlot = slots[0].slot;
     const targetDb = await getPdfDbBySlot(db, targetSlot);
-    const batchLimit = Math.min(6, Math.max(1, Number(body.batchSize) || 3));
+    const batchLimit = Math.min(3, Math.max(1, Number(body.batchSize) || 1));
 
     const pendingChapters = await db.collection('chapters').find({
       'ncertPdf.uploadId': { $exists: true, $ne: null },
@@ -993,26 +993,26 @@ module.exports = withAuth(async function handler(req, res) {
         .toArray();
       if (chunks.length > 0) {
         try {
-          for (const c of chunks) {
-            const buf = extractPdfChunkBuffer(c);
-            await targetDb.collection('chapterPdfChunks').updateOne(
-              { chapterId: ch.id, uploadId, chunkIndex: c.chunkIndex },
-              {
+          const ops = chunks.map((c) => ({
+            updateOne: {
+              filter: { chapterId: ch.id, uploadId, chunkIndex: c.chunkIndex },
+              update: {
                 $set: {
                   chapterId: ch.id,
                   uploadId,
                   chunkIndex: c.chunkIndex,
                   totalChunks: c.totalChunks || chunks.length,
-                  dataBinary: buf,
+                  dataBinary: extractPdfChunkBuffer(c),
                   updatedAt: now
                 },
                 $unset: { dataBase64: '' },
                 $setOnInsert: { createdAt: c.createdAt || now }
               },
-              { upsert: true }
-            );
-            migratedChunks += 1;
-          }
+              upsert: true
+            }
+          }));
+          await targetDb.collection('chapterPdfChunks').bulkWrite(ops, { ordered: false });
+          migratedChunks += chunks.length;
         } catch (writeErr) {
           if (isMongoQuotaError(writeErr)) {
             await targetDb.collection('chapterPdfChunks').deleteMany({ chapterId: ch.id, uploadId }).catch(() => {});

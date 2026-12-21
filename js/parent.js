@@ -6783,11 +6783,10 @@
         if (btn25) btn25.disabled = true;
         let totalMoved = 0;
         try {
-          for (let round = 0; round < 35; round++) {
+          for (let round = 0; round < 120; round++) {
             if (totalMoved >= maxPdfs) break;
-            const batchSize = Math.min(3, maxPdfs - totalMoved);
-            if (statusEl) statusEl.textContent = `Migrating batch ${round + 1}... (${totalMoved} PDFs shifted so far)`;
-            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { batchSize });
+            if (statusEl) statusEl.textContent = `Migrating PDF ${round + 1}... (${totalMoved} shifted so far)`;
+            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { batchSize: 1 });
             const movedNow = Number(res.migratedChapters || 0) + Number(res.migratedPyqs || 0);
             totalMoved += movedNow;
             if (statusEl) {
