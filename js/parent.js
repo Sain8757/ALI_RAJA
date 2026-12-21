@@ -1127,10 +1127,13 @@
     };
 
     function buildSubjectOptions(selSubId = 'all', includeAll = true) {
-      const allOpt = includeAll ? `<option value="all" ${selSubId === 'all' ? 'selected' : ''}>All Subjects (${subjects.length} • ${allChapterEntries.length} Ch)</option>` : '';
-      return allOpt + subjects.map((s) => (
-        `<option value="${esc(s.id)}" ${s.id === selSubId ? 'selected' : ''}>${esc(s.name)} (${(s.chapters || []).length} Ch)</option>`
-      )).join('');
+      const totalPdfs = allChapterEntries.filter((c) => c.ncertPdf && c.ncertPdf.uploadId).length;
+      const allOpt = includeAll ? `<option value="all" ${selSubId === 'all' ? 'selected' : ''}>All Subjects (${subjects.length} • ${allChapterEntries.length} Ch • ${totalPdfs}/${allChapterEntries.length} PDF ✓)</option>` : '';
+      return allOpt + subjects.map((s) => {
+        const chs = s.chapters || [];
+        const pdfCnt = chs.filter((c) => c.ncertPdf && c.ncertPdf.uploadId).length;
+        return `<option value="${esc(s.id)}" ${s.id === selSubId ? 'selected' : ''}>${esc(s.name)} (${chs.length} Ch • ${pdfCnt}/${chs.length} PDF)</option>`;
+      }).join('');
     }
 
     function buildCategorizedChapterOptions(selectedChId, subjectFilter = 'all', tagFn = null, includeNoneLabel = '') {
@@ -3984,7 +3987,7 @@
                   <select id="par-media-ch" class="select">
                     ${buildCategorizedChapterOptions(curChId, curSubFilter, (c) => {
                       const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
-                      const pdfTag = c.ncertPdf ? 'PDF ✓' : '';
+                      const pdfTag = (c.ncertPdf && c.ncertPdf.uploadId) ? 'PDF ✓' : '';
                       const vidTag = vCount > 0 ? `${vCount} Vid` : '';
                       return [vidTag, pdfTag].filter(Boolean).join(' • ');
                     })}
@@ -4344,7 +4347,7 @@
         mediaChapterSelect.addEventListener('change', () => syncMediaEditorForChapter(mediaChapterSelect.value));
         wireSubjectChapterPair(panel, 'par-media-sub', 'par-media-ch', (c) => {
           const vCount = Array.isArray(c.youtubeVideos) ? c.youtubeVideos.length : 0;
-          return [vCount > 0 ? `${vCount} Vid` : '', c.ncertPdf ? 'PDF ✓' : ''].filter(Boolean).join(' • ');
+          return [vCount > 0 ? `${vCount} Vid` : '', (c.ncertPdf && c.ncertPdf.uploadId) ? 'PDF ✓' : ''].filter(Boolean).join(' • ');
         }, (newChId) => syncMediaEditorForChapter(newChId), 'par-media-sub-stats');
       }
       wireSubjectChapterPair(panel, 'pmq-sub', 'pmq-ch', null);
@@ -4517,6 +4520,7 @@
           const uploadId = `pdf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
           let activeStorageDb = null;
+          let lastRes = null;
           for (let idx = 0; idx < totalChunks; idx++) {
             const dataBase64 = encodeBytesToBase64(bytes.subarray(idx * chunkSize, Math.min(bytes.length, (idx + 1) * chunkSize)));
             onProgress(idx + 1, totalChunks);
@@ -4525,7 +4529,13 @@
               ...(activeStorageDb ? { storageDb: activeStorageDb } : {})
             });
             if (res && res.storageDb) activeStorageDb = res.storageDb;
+            lastRes = res;
           }
+          if (!lastRes || !lastRes.completed || !lastRes.ncertPdf) {
+            throw new Error('Server did not confirm PDF upload completion. Please try again.');
+          }
+          const localCh = allChapterEntries.find((c) => c.id === chapterId);
+          if (localCh) localCh.ncertPdf = lastRes.ncertPdf;
           await global.ARStorage.deleteChapterPdf(chapterId);
         } finally {
           parentUploadInProgress = false;
@@ -4842,11 +4852,15 @@
                   ${label} ${ok ? '✓' : '—'}
                 </button>
               `;
+              const hasChapterPdf = Boolean(ch.ncertPdf && ch.ncertPdf.uploadId);
               return `
                 <div class="par-item-card">
                   <div class="par-item-head">
                     <strong>${esc(ch.title)}</strong>
-                    ${isLocked ? '<span class="badge badge-warning">Locked</span>' : `<span class="badge ${st.isCompleted ? 'badge-success' : 'badge-navy'}">${st.sectionsCompletedCount || 0}/5</span>`}
+                    <div class="row-wrap" style="gap:4px;">
+                      <span class="badge ${hasChapterPdf ? 'badge-success' : 'badge-neutral'}">${hasChapterPdf ? 'PDF ✓' : 'No PDF'}</span>
+                      ${isLocked ? '<span class="badge badge-warning">Locked</span>' : `<span class="badge ${st.isCompleted ? 'badge-success' : 'badge-navy'}">${st.sectionsCompletedCount || 0}/5</span>`}
+                    </div>
                   </div>
                   <div class="par-item-metrics">
                     ${chipBtn('Vid', 'videoDone', hasVid)}
