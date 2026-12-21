@@ -1016,7 +1016,7 @@
   }
 
   function trySwitchChapterTab(container, chapterId, tab = 'video') {
-    const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert']);
+    const validTabs = new Set(['video', 'notes', 'daily_mcq', 'test', 'revision', 'vocab', 'ncert', 'concept_guide']);
     const nextTab = validTabs.has(tab) ? tab : 'video';
     if (!activeChapterCtx || activeChapterCtx.container !== container || activeChapterCtx.chapter.id !== chapterId) {
       return false;
