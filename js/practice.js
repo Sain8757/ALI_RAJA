@@ -2437,9 +2437,17 @@
         ${formulas.length > 0 ? `
           <div class="card card-sky">
             <h3 class="section-heading" style="margin-top:0;">&#128218; 60-Second Chapter Formulas (${formulas.length})</h3>
-            <ul style="margin:6px 0 0 18px;padding:0;line-height:1.6;">
-              ${formulas.map((f) => `<li><strong>${esc(f)}</strong></li>`).join('')}
-            </ul>
+            <div class="grid-2" id="cg-formulas-grid" style="gap:10px;margin-top:8px;">
+              ${formulas.map((f, fIdx) => `
+                <div class="card card-compact" style="background:var(--white);border:1px solid var(--border-sky);border-left:4px solid var(--sky-600);">
+                  <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+                    <span class="badge badge-sky">Formula #${fIdx + 1}</span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-cg-formula-speak="${fIdx}">&#128266; Formula Samjhao</button>
+                  </div>
+                  <div style="font-weight:700;color:var(--navy-900);line-height:1.5;">${esc(f)}</div>
+                </div>
+              `).join('')}
+            </div>
           </div>
         ` : ''}
 
@@ -2516,6 +2524,67 @@
       };
       renderDrillQ();
     });
+
+    if (formulas.length > 0) {
+      let speakingFormulaIdx = null;
+      let loadingFormulaIdx = null;
+      const buildFormulaSpeech = (fText, fIdx) => `Formula number ${fIdx + 1}. ${fText}. Is formula ko achhe se yaad rakho taaki question 70 second mein solve ho jaaye.`;
+      const updateFormulaBtns = () => {
+        panel.querySelectorAll('[data-cg-formula-speak]').forEach((btn) => {
+          const i = Number(btn.getAttribute('data-cg-formula-speak'));
+          const isLoad = loadingFormulaIdx === i;
+          const isPlay = speakingFormulaIdx === i;
+          btn.className = `btn ${isPlay ? 'btn-danger' : 'btn-secondary'} btn-sm`;
+          btn.innerHTML = isLoad ? '&#9203; Loading...' : (isPlay ? '&#9209; Stop Voice' : '&#128266; Formula Samjhao');
+        });
+      };
+      panel.querySelectorAll('[data-cg-formula-speak]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fIdx = Number(btn.getAttribute('data-cg-formula-speak'));
+          const fText = formulas[fIdx];
+          if (!fText) return;
+          if (speakingFormulaIdx === fIdx) {
+            speakingFormulaIdx = null;
+            loadingFormulaIdx = null;
+            global.ARSpeech?.stop?.();
+            updateFormulaBtns();
+            return;
+          }
+          if (!global.ARSpeech?.isSupported?.()) {
+            return global.ARApp.showToast('Voice playback is device par supported nahi hai.', 'warning');
+          }
+          global.ARSpeech.primeForGesture?.();
+          speakingFormulaIdx = fIdx;
+          loadingFormulaIdx = null;
+          updateFormulaBtns();
+          global.ARSpeech.speak(buildFormulaSpeech(fText, fIdx), 'hi-IN', 0.94, {
+            preferAi: true,
+            onLoading: () => {
+              if (speakingFormulaIdx === fIdx) {
+                loadingFormulaIdx = fIdx;
+                updateFormulaBtns();
+              }
+            },
+            onStart: () => {
+              if (loadingFormulaIdx === fIdx) {
+                loadingFormulaIdx = null;
+                updateFormulaBtns();
+              }
+            },
+            onEnd: () => {
+              if (speakingFormulaIdx === fIdx) {
+                speakingFormulaIdx = null;
+                loadingFormulaIdx = null;
+                updateFormulaBtns();
+              }
+            }
+          });
+        });
+      });
+      if (global.ARSpeech?.prefetch && navigator.onLine) {
+        global.ARSpeech.prefetch(formulas.slice(0, 4).map((f, i) => buildFormulaSpeech(f, i)), 'hi-IN', 'Aoede');
+      }
+    }
 
     if (items.length > 0) {
       const listEl = panel.querySelector('#cg-list');
