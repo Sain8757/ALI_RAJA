@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ali-raja-jmi-v3.95.0';
+const CACHE_NAME = 'ali-raja-jmi-v3.95.1';
 
 const PRECACHE_ASSETS = [
   './',

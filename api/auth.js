@@ -1,6 +1,6 @@
 'use strict';
 
-const { getDb, seedSyllabusAndQuestionsIfNeeded } = require('../lib/db');
+const { getDb, seedSyllabusAndQuestionsIfNeeded, isMongoQuotaError, autoRelievePrimaryQuota } = require('../lib/db');
 const {
   LOGIN_MAX_ATTEMPTS,
   LOGIN_LOCK_WINDOW_MS,
@@ -100,15 +100,38 @@ module.exports = async function handler(req, res) {
         return sendError(res, 401, 'Invalid username or password.', 'INVALID_CREDENTIALS');
       }
 
-      await db.collection('users').updateOne(
-        { userId: user.userId },
-        { $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: now, updatedAt: now } }
-      );
+      try {
+        await db.collection('users').updateOne(
+          { userId: user.userId },
+          { $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: now, updatedAt: now } }
+        );
+      } catch (uErr) {
+        if (isMongoQuotaError(uErr)) {
+          await autoRelievePrimaryQuota(db).catch(() => {});
+          await db.collection('users').updateOne(
+            { userId: user.userId },
+            { $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: now, updatedAt: now } }
+          ).catch(() => {});
+        } else {
+          throw uErr;
+        }
+      }
 
       // Ensure syllabus & question bank exist safely on login
       await seedSyllabusAndQuestionsIfNeeded(db);
 
-      const { rawToken, session } = await createSession(db, user, req);
+      let sessionResult;
+      try {
+        sessionResult = await createSession(db, user, req);
+      } catch (sErr) {
+        if (isMongoQuotaError(sErr)) {
+          await autoRelievePrimaryQuota(db);
+          sessionResult = await createSession(db, user, req);
+        } else {
+          throw sErr;
+        }
+      }
+      const { rawToken, session } = sessionResult;
       res.setHeader('Set-Cookie', buildSessionCookie(rawToken, SESSION_COOKIE_MAX_AGE_SEC, req));
 
       return sendJson(res, 200, {
