@@ -4532,7 +4532,10 @@
             lastRes = res;
           }
           if (!lastRes || !lastRes.completed || !lastRes.ncertPdf) {
-            throw new Error('Server did not confirm PDF upload completion. Please try again.');
+            const info = lastRes
+              ? `completed=${Boolean(lastRes.completed)}, chunks=${lastRes.uploadedCount ?? '?'}/${lastRes.totalChunks ?? totalChunks}, db=${lastRes.storageDb || activeStorageDb || '?'}`
+              : 'empty response';
+            throw new Error(`Server did not confirm PDF upload completion (${info}). Please try again.`);
           }
           const localCh = allChapterEntries.find((c) => c.id === chapterId);
           if (localCh) localCh.ncertPdf = lastRes.ncertPdf;
@@ -4680,8 +4683,13 @@
               uploaded++;
               if (pBar) pBar.style.width = `${Math.round((uploaded / pairs.length) * 100)}%`;
             }
-            await global.ARStorage.hydrateFromServer();
-            global.ARApp.showToast(`Uploaded ${uploaded} chapter PDF(s)!`, 'success');
+            const syncedOk = await global.ARStorage.hydrateFromServer();
+            if (!syncedOk) {
+              const hErr = global.ARStorage.getLastHydrateError?.() || 'Server sync delayed';
+              global.ARApp.showToast(`Uploaded ${uploaded} PDF(s), par sync fail hua: ${hErr}`, 'warning');
+            } else {
+              global.ARApp.showToast(`Uploaded ${uploaded} chapter PDF(s)!`, 'success');
+            }
             rerenderParentPreservingScroll(container);
           } catch (err) {
             const errMsg = err?.message || `Uploaded ${uploaded} PDFs before error.`;
