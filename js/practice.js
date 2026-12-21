@@ -1085,6 +1085,17 @@
         }
       }
 
+      if (detail.mathConceptGuide && Array.isArray(detail.mathConceptGuide.items)) {
+        const nextCgSig = `${detail.mathConceptGuide.items.length}:${detail.mathConceptGuide.updatedAt || ''}`;
+        const prevCgSig = snapshot.mathConceptGuide && Array.isArray(snapshot.mathConceptGuide.items)
+          ? `${snapshot.mathConceptGuide.items.length}:${snapshot.mathConceptGuide.updatedAt || ''}`
+          : '';
+        if (nextCgSig !== prevCgSig) {
+          await global.ARStorage.saveMathConceptGuide?.(chapterId, detail.mathConceptGuide);
+          changed = true;
+        }
+      }
+
       if (Array.isArray(detail.glossary) && detail.glossary.length > 0) {
         const nextVocabSig = `${detail.glossary.length}:${detail.glossary[0]?.wordId || ''}:${detail.glossary[detail.glossary.length - 1]?.wordId || ''}`;
         const prevVocabSig = `${snapshot.glossaryWords.length}:${snapshot.glossaryWords[0]?.wordId || ''}:${snapshot.glossaryWords[snapshot.glossaryWords.length - 1]?.wordId || ''}`;
@@ -1343,6 +1354,7 @@
         section,
         subjects,
         aiNotesDoc,
+        mathConceptGuide,
         glossaryWords
       });
     }
@@ -2413,7 +2425,7 @@
             <div>
               <span class="badge badge-sky">Math 70-Second Speed Booster</span>
               <h2 style="margin:8px 0 4px;">5-Minute Mental Math Warmup</h2>
-              <p style="margin:0;color:var(--sky-100);font-size:0.9rem;">
+              <p style="margin:0;color:rgba(255,255,255,0.9);font-size:0.9rem;">
                 Squares, Cubes, % ↔ Fractions, Tables &amp; Identities (15 sec/Q) — basic calculation fast hogi to main question 70 sec me easily banega!
               </p>
             </div>

@@ -1402,6 +1402,14 @@
     return idbGetAll('aiNotes');
   }
 
+  async function saveMathConceptGuide(chapterId, guideDoc) {
+    if (!chapterId || !guideDoc) return null;
+    const all = (await getKV('mathConceptGuides', {})) || {};
+    all[chapterId] = guideDoc;
+    await setKV('mathConceptGuides', all);
+    return guideDoc;
+  }
+
   async function getMathConceptGuide(chapterId) {
     const all = (await getKV('mathConceptGuides', {})) || {};
     return all[chapterId] || null;
@@ -1725,6 +1733,7 @@
     saveDownloadedAiNotes,
     getDownloadedAiNotes,
     getAllDownloadedAiNotes,
+    saveMathConceptGuide,
     getMathConceptGuide,
     getAllMathConceptGuides,
     saveVocabularyList,

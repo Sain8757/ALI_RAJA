@@ -5161,6 +5161,7 @@
         const unlocked = count === 0 || (ctDone && dtDone);
         const hasNotes = aiNotesByChapter.has(chId);
         const vocabCnt = vocabCountByChapter.get(chId) || 0;
+        const cgCnt = Number(ch?.mathConceptGuideCount || 0);
 
         pdocStatusBox.innerHTML = `
           <div class="par-item-head">
@@ -5177,6 +5178,7 @@
             ` : ''}
             <span class="par-metric-chip ${hasNotes ? 'is-right' : ''}">AI Notes: ${hasNotes ? 'Ready ✓' : 'None'}</span>
             <span class="par-metric-chip ${vocabCnt >= 25 ? 'is-right' : ''}">Vocabulary: ${vocabCnt} Words</span>
+            ${cgCnt > 0 ? `<span class="par-metric-chip is-right">50-Q Concept Guide: ${cgCnt} Qs ✓</span>` : ''}
           </div>
           <div class="row-wrap" style="gap:6px;margin-top:4px;">
             ${count > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="pdoc-view-bank">View / Edit MCQs</button>` : ''}
@@ -5512,7 +5514,9 @@
             try { parsedPreview = JSON.parse(rawJsonText); } catch (_e) {}
             const conceptGuideList = Array.isArray(parsedPreview?.conceptGuide)
               ? parsedPreview.conceptGuide
-              : (Array.isArray(parsedPreview?.guide) ? parsedPreview.guide : (Array.isArray(parsedPreview?.conceptQuestions) ? parsedPreview.conceptQuestions : null));
+              : (Array.isArray(parsedPreview?.concept_guide)
+                ? parsedPreview.concept_guide
+                : (Array.isArray(parsedPreview?.guide) ? parsedPreview.guide : (Array.isArray(parsedPreview?.conceptQuestions) ? parsedPreview.conceptQuestions : null)));
             const hasConceptGuide = Array.isArray(conceptGuideList) && conceptGuideList.length > 0;
             const list = Array.isArray(parsedPreview) ? parsedPreview : (parsedPreview?.questions || parsedPreview?.mcqs || parsedPreview?.data);
             const hasQuestionsList = Array.isArray(list) && list.length > 0;

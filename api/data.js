@@ -184,19 +184,21 @@ module.exports = withAuth(async function handler(req, res) {
     if (resource === 'chapter') {
       const chapterId = String((req.query && req.query.chapterId) || '').trim();
       if (!chapterId) return sendError(res, 400, 'chapterId is required', 'BAD_REQUEST');
-      const [chapter, aiNotes, glossary, chapterQuestions, progressDoc, chapterAttempts] = await Promise.all([
-        db.collection('chapters').findOne({ id: chapterId }),
-        db.collection('aiContent').findOne({ chapterId, type: 'notes' }),
-        db.collection('vocabulary').find({ chapterId }).toArray(),
-        db.collection('questions').find({ chapterId, disabledByParent: { $ne: true } }).toArray(),
-        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `chapter:${chapterId}` }),
-        db.collection('examAttempts').find({ userId: studentUserId, chapterId, status: 'submitted' }, { projection: { questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).toArray()
+      const [chapter, aiNotes, mathConceptGuide, glossary, chapterQuestions, progressDoc, chapterAttempts] = await Promise.all([
+        db.collection('chapters').findOne({ id: chapterId }, { projection: { _id: 0 } }),
+        db.collection('aiContent').findOne({ chapterId, type: 'notes' }, { projection: { _id: 0 } }),
+        db.collection('aiContent').findOne({ chapterId, type: 'math_concept_guide' }, { projection: { _id: 0 } }),
+        db.collection('vocabulary').find({ chapterId }, { projection: { _id: 0 } }).toArray(),
+        db.collection('questions').find({ chapterId, disabledByParent: { $ne: true } }, { projection: { _id: 0 } }).toArray(),
+        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `chapter:${chapterId}` }, { projection: { _id: 0 } }),
+        db.collection('examAttempts').find({ userId: studentUserId, chapterId, status: 'submitted' }, { projection: { _id: 0, questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).toArray()
       ]);
       if (!chapter) return sendError(res, 404, 'Chapter not found', 'NOT_FOUND');
       return sendJson(res, 200, {
         ok: true,
         chapter,
         aiNotes,
+        mathConceptGuide,
         glossary,
         questions: chapterQuestions,
         state: progressDoc ? progressDoc.value : null,
