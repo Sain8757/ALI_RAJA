@@ -2568,7 +2568,7 @@
               </div>
             ` : (it.answerText ? `<div class="small-note" style="margin-bottom:6px;"><strong>Answer:</strong> ${esc(it.answerText)}</div>` : '')}
             ${it.formula ? `<div class="small-note" style="margin-bottom:4px;"><strong>&#128208; Formula:</strong> ${esc(it.formula)}</div>` : ''}
-            <div class="small-note" style="margin-bottom:4px;"><strong>&#128221; Step-by-Step:</strong> ${esc(it.explanation)}</div>
+            <div class="small-note" style="margin-bottom:4px;line-height:1.55;"><strong>&#128221; Step-by-Step:</strong><br>${esc(it.explanation).replace(/\n/g, '<br>')}</div>
             ${it.shortcutTrick ? `<div class="small-note" style="color:var(--success);font-weight:700;margin-bottom:4px;">&#9889; 30-Sec Shortcut: ${esc(it.shortcutTrick)}</div>` : ''}
             ${it.commonMistake ? `<div class="small-note" style="color:var(--warning-text);">&#9888; Common Mistake: ${esc(it.commonMistake)}</div>` : ''}
           </div>
