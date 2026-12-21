@@ -984,6 +984,7 @@ module.exports = withAuth(async function handler(req, res) {
 
     let migratedChapters = 0;
     let migratedChunks = 0;
+    let stoppedOnTargetQuota = false;
     for (const ch of pendingChapters) {
       const uploadId = ch.ncertPdf.uploadId;
       const chunks = await db.collection('chapterPdfChunks')
@@ -991,25 +992,34 @@ module.exports = withAuth(async function handler(req, res) {
         .sort({ chunkIndex: 1 })
         .toArray();
       if (chunks.length > 0) {
-        for (const c of chunks) {
-          const buf = extractPdfChunkBuffer(c);
-          await targetDb.collection('chapterPdfChunks').updateOne(
-            { chapterId: ch.id, uploadId, chunkIndex: c.chunkIndex },
-            {
-              $set: {
-                chapterId: ch.id,
-                uploadId,
-                chunkIndex: c.chunkIndex,
-                totalChunks: c.totalChunks || chunks.length,
-                dataBinary: buf,
-                updatedAt: now
+        try {
+          for (const c of chunks) {
+            const buf = extractPdfChunkBuffer(c);
+            await targetDb.collection('chapterPdfChunks').updateOne(
+              { chapterId: ch.id, uploadId, chunkIndex: c.chunkIndex },
+              {
+                $set: {
+                  chapterId: ch.id,
+                  uploadId,
+                  chunkIndex: c.chunkIndex,
+                  totalChunks: c.totalChunks || chunks.length,
+                  dataBinary: buf,
+                  updatedAt: now
+                },
+                $unset: { dataBase64: '' },
+                $setOnInsert: { createdAt: c.createdAt || now }
               },
-              $unset: { dataBase64: '' },
-              $setOnInsert: { createdAt: c.createdAt || now }
-            },
-            { upsert: true }
-          );
-          migratedChunks += 1;
+              { upsert: true }
+            );
+            migratedChunks += 1;
+          }
+        } catch (writeErr) {
+          if (isMongoQuotaError(writeErr)) {
+            await targetDb.collection('chapterPdfChunks').deleteMany({ chapterId: ch.id, uploadId }).catch(() => {});
+            stoppedOnTargetQuota = true;
+            break;
+          }
+          throw writeErr;
         }
         await db.collection('chapterPdfChunks').deleteMany({ chapterId: ch.id });
       }
@@ -1095,7 +1105,8 @@ module.exports = withAuth(async function handler(req, res) {
       migratedChunks,
       remainingPrimaryChapters,
       remainingPrimaryChunks,
-      droppedPrimaryCollection
+      droppedPrimaryCollection,
+      stoppedOnTargetQuota
     });
   }
 

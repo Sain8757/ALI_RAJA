@@ -6236,7 +6236,10 @@
                     <h2 class="section-heading" style="margin:0;">&#128666; Free Primary DB Space (512 MB Quota Fix)</h2>
                     <p class="small-note" style="margin:3px 0 0;">Purane 64+ PDFs ko primary DB se extra PDF database (<code>ALIRAJA_MONGODB_URI</code>) me move karein taaki writes kabhi block na hon.</p>
                   </div>
-                  <button type="button" class="btn btn-primary btn-sm" id="par-migrate-pdfs-btn" ${!navigator.onLine ? 'disabled' : ''}>Move Old PDFs &amp; Free Space</button>
+                  <div class="row-wrap" style="gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="par-migrate-25-pdfs-btn" ${!navigator.onLine ? 'disabled' : ''}>Shift 25 PDFs</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="par-migrate-pdfs-btn" ${!navigator.onLine ? 'disabled' : ''}>Shift All Old PDFs</button>
+                  </div>
                 </div>
                 <div id="par-migrate-pdfs-status" class="small-note"></div>
               </div>
@@ -6772,32 +6775,40 @@
       }
       bindRemoveGeminiKeyButtons();
 
-      panel.querySelector('#par-migrate-pdfs-btn')?.addEventListener('click', async () => {
-        const btn = panel.querySelector('#par-migrate-pdfs-btn');
+      async function runPdfMigration(maxPdfs = 999) {
+        const btnAll = panel.querySelector('#par-migrate-pdfs-btn');
+        const btn25 = panel.querySelector('#par-migrate-25-pdfs-btn');
         const statusEl = panel.querySelector('#par-migrate-pdfs-status');
-        if (btn) btn.disabled = true;
+        if (btnAll) btnAll.disabled = true;
+        if (btn25) btn25.disabled = true;
         let totalMoved = 0;
         try {
           for (let round = 0; round < 35; round++) {
-            if (statusEl) statusEl.textContent = `Migrating batch ${round + 1}... (${totalMoved} PDFs moved so far)`;
-            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { batchSize: 3 });
+            if (totalMoved >= maxPdfs) break;
+            const batchSize = Math.min(3, maxPdfs - totalMoved);
+            if (statusEl) statusEl.textContent = `Migrating batch ${round + 1}... (${totalMoved} PDFs shifted so far)`;
+            const res = await global.ARApi.parentAction('migrate_pdfs_to_pool', { batchSize });
             const movedNow = Number(res.migratedChapters || 0) + Number(res.migratedPyqs || 0);
             totalMoved += movedNow;
             if (statusEl) {
-              statusEl.textContent = `Moved ${totalMoved} PDFs to ${res.targetSlot} • Remaining in primary: ${res.remainingPrimaryChapters || 0} chapters${res.droppedPrimaryCollection ? ' • Primary PDF collection dropped ✓' : ''}`;
+              statusEl.textContent = `Shifted ${totalMoved} PDFs to ${res.targetSlot} • Remaining in primary: ${res.remainingPrimaryChapters || 0} chapters${res.droppedPrimaryCollection ? ' • Primary PDF collection dropped ✓' : ''}${res.stoppedOnTargetQuota ? ' • Extra DB full' : ''}`;
             }
+            if (res.stoppedOnTargetQuota) break;
             if ((res.remainingPrimaryChapters || 0) === 0 && (res.migratedPyqs || 0) === 0) break;
             if (movedNow === 0) break;
           }
           await global.ARStorage.syncChaptersFromServer?.();
-          global.ARApp.showToast(`Primary DB space freed! Moved ${totalMoved} PDF(s) to extra DB.`, 'success');
-          if (btn) btn.disabled = !navigator.onLine;
+          global.ARApp.showToast(`Shifted ${totalMoved} PDF(s) to extra DB!`, 'success');
         } catch (err) {
           if (statusEl) statusEl.textContent = `Migration error: ${err?.message || 'Failed'}`;
           global.ARApp.showToast(err?.message || 'Migration failed.', 'danger');
-          if (btn) btn.disabled = !navigator.onLine;
+        } finally {
+          if (btnAll) btnAll.disabled = !navigator.onLine;
+          if (btn25) btn25.disabled = !navigator.onLine;
         }
-      });
+      }
+      panel.querySelector('#par-migrate-25-pdfs-btn')?.addEventListener('click', () => runPdfMigration(25));
+      panel.querySelector('#par-migrate-pdfs-btn')?.addEventListener('click', () => runPdfMigration(999));
 
       panel.querySelector('#par-gem-reset-cd')?.addEventListener('click', async () => {
         try {
