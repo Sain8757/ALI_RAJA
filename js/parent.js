@@ -5188,6 +5188,7 @@
             ${count > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-doc" ${!navigator.onLine ? 'disabled' : ''}>Clear MCQs</button>` : ''}
             ${hasNotes ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-notes" ${!navigator.onLine ? 'disabled' : ''}>Clear Notes</button>` : ''}
             ${vocabCnt > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-vocab" ${!navigator.onLine ? 'disabled' : ''}>Clear Vocab</button>` : ''}
+            ${cgCnt > 0 ? `<button type="button" class="btn btn-danger btn-sm" id="pdoc-clear-concept" ${!navigator.onLine ? 'disabled' : ''}>Clear Concept Guide</button>` : ''}
           </div>
         `;
 
@@ -5210,36 +5211,71 @@
           }
         });
 
-        pdocStatusBox.querySelector('#pdoc-clear-doc')?.addEventListener('click', async () => {
+        pdocStatusBox.querySelector('#pdoc-clear-doc')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = 'Clearing...';
           try {
             const res = await global.ARApi.parentAction('clear_parent_doc_questions', { chapterId: chId });
-            await global.ARStorage.hydrateFromServer();
+            await global.ARStorage.clearLocalParentDocQuestions?.(chId);
+            global.ARStorage.hydrateFromServer().catch(() => {});
             global.ARApp.showToast(`Cleared ${res.deletedCount || 0} Parent Doc question(s). AI Generate is now open!`, 'success');
             rerenderParentPreservingScroll(container);
           } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Clear MCQs';
             global.ARApp.showToast(err.message || 'Could not clear Doc questions.', 'danger');
           }
         });
 
-        pdocStatusBox.querySelector('#pdoc-clear-notes')?.addEventListener('click', async () => {
+        pdocStatusBox.querySelector('#pdoc-clear-notes')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = 'Clearing...';
           try {
             await global.ARApi.parentAction('clear_chapter_ai_notes', { chapterId: chId });
-            await global.ARStorage.hydrateFromServer();
+            await global.ARStorage.clearLocalChapterAiNotes?.(chId);
+            global.ARStorage.hydrateFromServer().catch(() => {});
             global.ARApp.showToast('Chapter AI Notes cleared.', 'success');
             rerenderParentPreservingScroll(container);
           } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Clear Notes';
             global.ARApp.showToast(err.message || 'Could not clear AI Notes.', 'danger');
           }
         });
 
-        pdocStatusBox.querySelector('#pdoc-clear-vocab')?.addEventListener('click', async () => {
+        pdocStatusBox.querySelector('#pdoc-clear-vocab')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = 'Clearing...';
           try {
             const res = await global.ARApi.parentAction('clear_chapter_vocab', { chapterId: chId });
-            await global.ARStorage.hydrateFromServer();
+            await global.ARStorage.clearLocalChapterVocab?.(chId);
+            global.ARStorage.hydrateFromServer().catch(() => {});
             global.ARApp.showToast(`Cleared ${res.deletedCount || 0} vocabulary word(s).`, 'success');
             rerenderParentPreservingScroll(container);
           } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Clear Vocab';
             global.ARApp.showToast(err.message || 'Could not clear vocabulary.', 'danger');
+          }
+        });
+
+        pdocStatusBox.querySelector('#pdoc-clear-concept')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = 'Clearing...';
+          try {
+            await global.ARApi.parentAction('clear_math_concept_guide', { chapterId: chId });
+            await global.ARStorage.clearLocalMathConceptGuide?.(chId);
+            global.ARStorage.hydrateFromServer().catch(() => {});
+            global.ARApp.showToast('50-Q Concept Guide cleared.', 'success');
+            rerenderParentPreservingScroll(container);
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Clear Concept Guide';
+            global.ARApp.showToast(err.message || 'Could not clear Concept Guide.', 'danger');
           }
         });
       }

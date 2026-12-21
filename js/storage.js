@@ -1426,6 +1426,51 @@
     return (await getKV('mathConceptGuides', {})) || {};
   }
 
+  async function clearLocalParentDocQuestions(chapterId) {
+    if (!chapterId) return;
+    const qs = await getQuestions();
+    await setKV('questions', qs.filter((q) => !(q && q.chapterId === chapterId && q.isParentDoc)));
+    const subs = await getSubjects();
+    let patched = false;
+    for (const s of subs) {
+      const ch = (s.chapters || []).find((c) => c.id === chapterId);
+      if (ch && ch.parentDocMeta) {
+        ch.parentDocMeta = null;
+        patched = true;
+      }
+    }
+    if (patched) await saveSubjects(subs);
+  }
+
+  async function clearLocalChapterAiNotes(chapterId) {
+    if (!chapterId) return;
+    const allNotes = await idbGetAll('aiNotes');
+    await idbPutMany('aiNotes', (allNotes || []).filter((n) => n && n.chapterId !== chapterId), { clearFirst: true });
+  }
+
+  async function clearLocalChapterVocab(chapterId) {
+    if (!chapterId) return;
+    const allVocab = await idbGetAll('vocabulary');
+    await idbPutMany('vocabulary', (allVocab || []).filter((w) => w && w.chapterId !== chapterId), { clearFirst: true });
+  }
+
+  async function clearLocalMathConceptGuide(chapterId) {
+    if (!chapterId) return;
+    const all = (await getKV('mathConceptGuides', {})) || {};
+    delete all[chapterId];
+    await setKV('mathConceptGuides', all);
+    const subs = await getSubjects();
+    let patched = false;
+    for (const s of subs) {
+      const ch = (s.chapters || []).find((c) => c.id === chapterId);
+      if (ch && ch.mathConceptGuideCount) {
+        ch.mathConceptGuideCount = 0;
+        patched = true;
+      }
+    }
+    if (patched) await saveSubjects(subs);
+  }
+
   async function syncVocabularyFlag(wordId, action, active, field) {
     if (navigator.onLine && global.ARApi?.getCsrfToken?.() && global.ARAuth?.isStudent?.()) {
       try {
@@ -1743,6 +1788,10 @@
     saveMathConceptGuide,
     getMathConceptGuide,
     getAllMathConceptGuides,
+    clearLocalParentDocQuestions,
+    clearLocalChapterAiNotes,
+    clearLocalChapterVocab,
+    clearLocalMathConceptGuide,
     saveVocabularyList,
     syncVocabularyFlag,
     getAllVocabulary,

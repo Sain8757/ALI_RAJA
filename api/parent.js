@@ -1771,8 +1771,19 @@ module.exports = withAuth(async function handler(req, res) {
   if (action === 'clear_chapter_ai_notes') {
     const chapterId = String(body.chapterId || '').trim();
     if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
-    await db.collection('aiContent').deleteOne({ id: `ainotes_${chapterId}` });
-    return sendJson(res, 200, { ok: true, chapterId });
+    const delRes = await db.collection('aiContent').deleteMany({ chapterId, type: 'notes' });
+    return sendJson(res, 200, { ok: true, chapterId, deletedCount: delRes.deletedCount || 0 });
+  }
+
+  if (action === 'clear_math_concept_guide') {
+    const chapterId = String(body.chapterId || '').trim();
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+    const delRes = await db.collection('aiContent').deleteMany({ chapterId, type: 'math_concept_guide' });
+    await db.collection('chapters').updateOne(
+      { id: chapterId },
+      { $set: { mathConceptGuideCount: 0, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, chapterId, deletedCount: delRes.deletedCount || 0 });
   }
 
   if (action === 'import_vocab_json') {
