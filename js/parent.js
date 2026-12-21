@@ -4901,6 +4901,7 @@
                     ${chipBtn('Test', 'chapterTestDone', st.chapterTestDone)}
                     ${chipBtn('Rev', 'revisionDone', st.revisionDone)}
                     ${chipBtn('100Q', 'dailyMcqDone', st.dailyMcqDone)}
+                    ${chipBtn('Concept', 'conceptGuideDone', Boolean(chState.conceptGuideDone))}
                   </div>
                   <div class="small-note" style="margin-top:6px;font-size:0.75rem;">
                     ⏱ Notes: <strong>${fmtSpent(chState.notesTimeSec)}</strong>/${notesReqMin}m •

@@ -1826,7 +1826,7 @@ module.exports = withAuth(async function handler(req, res) {
     const chapterId = String(body.chapterId || '').trim();
     const field = String(body.field || '').trim();
     const value = Boolean(body.value);
-    const ALLOWED_SECTION_FIELDS = new Set(['videoDone', 'aiNotesDone', 'vocabDone', 'ncertDone', 'chapterTestDone', 'dailyMcqDone', 'revisionDone']);
+    const ALLOWED_SECTION_FIELDS = new Set(['videoDone', 'aiNotesDone', 'vocabDone', 'ncertDone', 'chapterTestDone', 'dailyMcqDone', 'revisionDone', 'conceptGuideDone']);
     if (!chapterId || !ALLOWED_SECTION_FIELDS.has(field)) {
       return sendError(res, 400, 'Valid chapterId and section field are required.', 'BAD_REQUEST');
     }
@@ -1843,6 +1843,8 @@ module.exports = withAuth(async function handler(req, res) {
       if (!value) patch.watchedVideos = {};
     } else if (field === 'aiNotesDone') {
       patch.notesRead = value;
+    } else if (field === 'conceptGuideDone') {
+      patch.conceptQuizPassed = value;
       patch.notesDoneByParent = value;
     } else if (field === 'vocabDone') {
       patch.vocabDoneByParent = value;
