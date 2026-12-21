@@ -1059,15 +1059,39 @@
     }
   }
 
-  async function playAiSpeech(text, lang = 'hi-IN', voiceName = 'Aoede', mySeq = 0, fallbackRate = null) {
+  function normalizeMathSpeechText(text) {
+    return String(text || '')
+      .replace(/!=/g, ' not equal to ')
+      .replace(/≠/g, ' not equal to ')
+      .replace(/≤/g, ' less than or equal to ')
+      .replace(/≥/g, ' greater than or equal to ')
+      .replace(/²/g, ' square ')
+      .replace(/³/g, ' cube ')
+      .replace(/×/g, ' into ')
+      .replace(/÷/g, ' divided by ')
+      .replace(/√/g, ' square root of ')
+      .replace(/→/g, ' implies ')
+      .replace(/=/g, ' equals ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  async function playAiSpeech(text, lang = 'hi-IN', voiceName = 'Aoede', mySeq = 0, fallbackRate = null, opts = {}) {
     if (!aiAudioEl) return speakNativeFallback(text, lang, fallbackRate, mySeq);
-    const clean = String(text || '').trim().slice(0, 550);
+    const clean = normalizeMathSpeechText(text).slice(0, 550);
     const key = ttsCacheKey(clean, lang, voiceName);
 
     let dataUrl = await getCachedTtsDataUrl(key);
     if (!dataUrl && navigator.onLine && global.ARApi?.getCsrfToken?.() && global.ARApi?.fetchTtsAudio) {
+      if (typeof opts?.onLoading === 'function') {
+        try { opts.onLoading(); } catch (_e) {}
+      }
       try {
-        const res = await global.ARApi.fetchTtsAudio({ text: clean, lang, voiceName });
+        const timeoutMs = Number(opts?.timeoutMs) || 5500;
+        const res = await Promise.race([
+          global.ARApi.fetchTtsAudio({ text: clean, lang, voiceName }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('TTS_TIMEOUT')), timeoutMs))
+        ]);
         if (res && res.audioBase64) {
           dataUrl = `data:${res.mimeType || 'audio/wav'};base64,${res.audioBase64}`;
           putCachedTtsDataUrl(key, dataUrl);
@@ -1079,10 +1103,16 @@
 
     if (mySeq !== speechSeq) return false;
     if (!dataUrl) {
+      if (typeof opts?.onStart === 'function') {
+        try { opts.onStart('native'); } catch (_e) {}
+      }
       return speakNativeFallback(clean, lang, fallbackRate, mySeq);
     }
 
     try {
+      if (typeof opts?.onStart === 'function') {
+        try { opts.onStart('ai'); } catch (_e) {}
+      }
       aiAudioEl.pause();
       aiAudioEl.src = dataUrl;
       aiAudioEl.currentTime = 0;
@@ -1158,20 +1188,42 @@
         if (typeof global.speechSynthesis !== 'undefined') global.speechSynthesis.cancel();
       } catch (_err) {}
 
-      const hasNativeSpeech = typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined';
-      const cacheHit = ttsMemCache.has(ttsCacheKey(clean.slice(0, 550), lang, opts.voiceName || 'Aoede'));
-      const useAi = (opts.preferAi === true || !hasNativeSpeech || cacheHit) && aiAudioEl && clean.length >= 6 &&
+      const cacheHit = ttsMemCache.has(ttsCacheKey(normalizeMathSpeechText(clean).slice(0, 550), lang, opts.voiceName || 'Aoede'));
+      const useAi = opts.preferAi !== false && aiAudioEl && clean.length >= 6 &&
         (cacheHit || (navigator.onLine && Boolean(global.ARApi?.getCsrfToken?.())));
 
       if (useAi) {
-        playAiSpeech(clean, lang, opts.voiceName || 'Aoede', mySeq, customRate);
+        playAiSpeech(clean, lang, opts.voiceName || 'Aoede', mySeq, customRate, opts);
         return true;
+      }
+      if (typeof opts?.onStart === 'function') {
+        try { opts.onStart('native'); } catch (_e) {}
       }
       if (!speakNativeFallback(clean, lang, customRate, mySeq)) {
         showToast('Audio read-aloud is not supported in this browser.', 'warning');
         return false;
       }
       return true;
+    },
+    prefetch: async (texts = [], lang = 'hi-IN', voiceName = 'Aoede') => {
+      if (!aiAudioEl || !navigator.onLine || !global.ARApi?.getCsrfToken?.() || !global.ARApi?.fetchTtsAudio) return;
+      const list = (Array.isArray(texts) ? texts : [texts])
+        .map((t) => normalizeMathSpeechText(t).slice(0, 550))
+        .filter((t) => t.length >= 6);
+      for (const clean of list) {
+        const key = ttsCacheKey(clean, lang, voiceName);
+        if (ttsMemCache.has(key)) continue;
+        const cached = await getCachedTtsDataUrl(key);
+        if (cached) continue;
+        try {
+          const res = await global.ARApi.fetchTtsAudio({ text: clean, lang, voiceName });
+          if (res && res.audioBase64) {
+            await putCachedTtsDataUrl(key, `data:${res.mimeType || 'audio/wav'};base64,${res.audioBase64}`);
+          }
+        } catch (_err) {
+          break;
+        }
+      }
     },
     speakBilingual: (englishText, hindiText) => {
       const enClean = String(englishText || '').trim();
@@ -1186,8 +1238,7 @@
       } catch (_err) {}
 
       const combined = [enClean, hiClean].filter(Boolean).join('. ');
-      const hasNativeSpeech = typeof global.speechSynthesis !== 'undefined' && typeof global.SpeechSynthesisUtterance !== 'undefined';
-      if (!hasNativeSpeech && aiAudioEl && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
+      if (aiAudioEl && navigator.onLine && global.ARApi?.getCsrfToken?.()) {
         playAiSpeech(combined, hiClean ? 'hi-IN' : 'en-IN', 'Aoede', mySeq, 0.95);
         return true;
       }

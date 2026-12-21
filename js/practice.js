@@ -2522,6 +2522,7 @@
       const typeSel = panel.querySelector('#cg-type-filter');
       const searchEl = panel.querySelector('#cg-search');
       let speakingOrder = null;
+      let loadingOrder = null;
       const buildHindiConceptSpeech = (it) => {
         if (it.hindiExplain && String(it.hindiExplain).trim()) {
           return String(it.hindiExplain).trim();
@@ -2532,6 +2533,11 @@
           it.answerText ? `Sahi answer hai: ${it.answerText}.` : ''
         ];
         return parts.filter(Boolean).join(' ');
+      };
+      const prefetchSlice = (startIdx = 0, count = 5) => {
+        if (!global.ARSpeech?.prefetch || !navigator.onLine) return;
+        const slice = items.slice(startIdx, startIdx + count).map(buildHindiConceptSpeech);
+        if (slice.length > 0) global.ARSpeech.prefetch(slice, 'hi-IN', 'Aoede');
       };
       const drawItems = () => {
         if (!listEl) return;
@@ -2550,7 +2556,7 @@
                 <span class="badge badge-sky">${esc(it.conceptType)}</span>
               </div>
               <button type="button" class="btn ${speakingOrder === it.order ? 'btn-danger' : 'btn-secondary'} btn-sm" data-cg-speak="${it.order}">
-                ${speakingOrder === it.order ? '&#9209; Stop Voice' : '&#128266; Hindi Voice Samjhao'}
+                ${loadingOrder === it.order ? '&#9203; Loading Gemini Voice...' : (speakingOrder === it.order ? '&#9209; Stop Voice' : '&#128266; Hindi Voice Samjhao')}
               </button>
             </div>
             <div style="font-weight:700;margin-bottom:6px;">${esc(it.question)}</div>
@@ -2573,10 +2579,12 @@
         listEl.querySelectorAll('[data-cg-speak]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const ord = Number(btn.getAttribute('data-cg-speak'));
-            const item = items.find((x) => Number(x.order) === ord);
+            const itemIdx = items.findIndex((x) => Number(x.order) === ord);
+            const item = itemIdx >= 0 ? items[itemIdx] : null;
             if (!item) return;
             if (speakingOrder === ord) {
               speakingOrder = null;
+              loadingOrder = null;
               global.ARSpeech?.stop?.();
               drawItems();
               return;
@@ -2586,19 +2594,36 @@
             }
             global.ARSpeech.primeForGesture?.();
             speakingOrder = ord;
+            loadingOrder = null;
             drawItems();
             global.ARSpeech.speak(buildHindiConceptSpeech(item), 'hi-IN', 0.96, {
+              preferAi: true,
+              onLoading: () => {
+                if (speakingOrder === ord) {
+                  loadingOrder = ord;
+                  if (panel.isConnected) drawItems();
+                }
+              },
+              onStart: () => {
+                if (loadingOrder === ord) {
+                  loadingOrder = null;
+                  if (panel.isConnected) drawItems();
+                }
+              },
               onEnd: () => {
                 if (speakingOrder === ord) {
                   speakingOrder = null;
+                  loadingOrder = null;
                   if (panel.isConnected) drawItems();
                 }
               }
             });
+            prefetchSlice(itemIdx + 1, 3);
           });
         });
       };
       drawItems();
+      prefetchSlice(0, 5);
       typeSel?.addEventListener('change', drawItems);
       searchEl?.addEventListener('input', drawItems);
 
