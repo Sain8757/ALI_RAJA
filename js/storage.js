@@ -497,7 +497,8 @@
               notesTimeSec: Math.max(Number(loc.notesTimeSec || 0), Number(rem.notesTimeSec || 0)),
               vocabTimeSec: Math.max(Number(loc.vocabTimeSec || 0), Number(rem.vocabTimeSec || 0)),
               ncertTimeSec: Math.max(Number(loc.ncertTimeSec || 0), Number(rem.ncertTimeSec || 0)),
-              videoTimeSec: Math.max(Number(loc.videoTimeSec || 0), Number(rem.videoTimeSec || 0))
+              videoTimeSec: Math.max(Number(loc.videoTimeSec || 0), Number(rem.videoTimeSec || 0)),
+              conceptTimeSec: Math.max(Number(loc.conceptTimeSec || 0), Number(rem.conceptTimeSec || 0))
             };
           } else if (pendingChSet.has(chId) || Number(loc.updatedAt || 0) > Number(rem.updatedAt || 0)) {
             mergedStates[chId] = { ...rem, ...loc };
@@ -1213,6 +1214,9 @@
       vocabTimeSec: 0,
       ncertTimeSec: 0,
       videoTimeSec: 0,
+      conceptTimeSec: 0,
+      conceptGuideDone: false,
+      conceptQuizPassed: false,
       customNotes: '',
       lastVisitedAt: null
     };
@@ -1235,6 +1239,9 @@
       vocabTimeSec: 0,
       ncertTimeSec: 0,
       videoTimeSec: 0,
+      conceptTimeSec: 0,
+      conceptGuideDone: false,
+      conceptQuizPassed: false,
       customNotes: '',
       lastVisitedAt: null
     };

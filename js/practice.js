@@ -2365,10 +2365,10 @@
       ? mathConceptGuide.formulasSummary
       : (Array.isArray(chapter?.importantConcepts) ? chapter.importantConcepts.slice(0, 10) : []);
     const recommendedBanner = items.length > 0 && !chState?.conceptGuideDone ? `
-      <div class="notice-banner is-info" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div class="notice-banner is-warning" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
-          <strong>&#129518; Recommended Before Math Test:</strong>
-          Pehle <strong>${items.length} Solved Concept Questions</strong> (Step-by-step + 30s Tricks) dekh lein taaki har question 70 sec me solve ho!
+          <strong>&#128274; Math Rule Active (Required Before Test):</strong>
+          Pehle <strong>${items.length} Solved Concept Guide</strong> padhein aur <strong>15–20 Q Formula &amp; Concept Check Test</strong> pass karein — tabhi Chapter Test aur Daily MCQ unlock honge!
         </div>
         <button type="button" class="btn btn-primary btn-sm" data-strict-go="concept_guide">Open ${items.length}-Q Concept Guide &rarr;</button>
       </div>
@@ -2460,14 +2460,27 @@
             </p>
           </div>
         ` : `
+          <div class="card card-sky" id="cg-quiz-card">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+              <div>
+                <span class="badge ${chState.conceptQuizPassed ? 'badge-success' : 'badge-navy'}">${chState.conceptQuizPassed ? `✓ Formula + Concept Check Passed (${chState.conceptQuizBestPct || 100}%)` : 'Required to Unlock Chapter Test & Daily MCQ'}</span>
+                <h2 class="section-heading" style="margin:6px 0 2px;">&#128221; Formula &amp; Concept Check Test (15–20 Qs)</h2>
+                <p class="small-note" style="margin:0;">50 Concept Guide padhne ke baad ye 15–20 Q test (70%+ score) pass karein — tabhi Chapter Test aur Daily MCQ khulega.</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="cg-quiz-start">${chState.conceptQuizPassed ? 'Retake 15–20 Q Check' : 'Start 15–20 Q Test &rarr;'}</button>
+            </div>
+            <div id="cg-quiz-host" class="hidden" style="margin-top:12px;background:var(--white);border-radius:12px;padding:12px;"></div>
+          </div>
+
           <div class="card">
+            <div id="cg-timer-host" style="margin-bottom:10px;"></div>
             <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
               <div>
                 <h2 class="section-heading" style="margin:0;">${items.length} Solved Concept Questions (${esc(chapter.title)})</h2>
-                <p class="small-note" style="margin:3px 0 0;">Har concept + 30-sec shortcut samjhein, phir Chapter Test / 100-Q Daily MCQ me naye numbers ke saath practice karein.</p>
+                <p class="small-note" style="margin:3px 0 0;">Har concept + formula + 30-sec shortcut samjhein, phir upar wala 15–20 Q test pass karke Complete mark karein.</p>
               </div>
               <button type="button" class="btn ${chState.conceptGuideDone ? 'btn-success' : 'btn-primary'} btn-sm" id="cg-mark-done">
-                ${chState.conceptGuideDone ? '✓ Concept Guide Complete' : 'Mark Concept Ready ✓'}
+                ${chState.conceptGuideDone ? '✓ Concept Guide Complete' : 'Mark as Complete ✓'}
               </button>
             </div>
             <div class="row-wrap" style="gap:8px;margin-bottom:10px;">
@@ -2696,11 +2709,157 @@
       typeSel?.addEventListener('change', drawItems);
       searchEl?.addEventListener('input', drawItems);
 
+      const cgTimerCtrl = attachSectionStudyTimer({
+        panel,
+        chapterId: chapter.id,
+        timeField: 'conceptTimeSec',
+        doneField: 'conceptGuideDone',
+        parentOverrideField: null,
+        chState,
+        requiredSeconds: 10 * 60,
+        toggleBtnSelector: '#cg-mark-done',
+        statusHostSelector: '#cg-timer-host',
+        sectionLabel: 'Concept Guide'
+      });
+
+      const buildConceptQuizPool = () => {
+        const withOpts = items.filter((it) => Array.isArray(it.options) && it.options.length === 4 && Number.isInteger(it.correctIndex) && it.correctIndex >= 0 && it.correctIndex <= 3);
+        const formulaItems = withOpts.filter((it) => it.formula && String(it.formula).trim().length > 2);
+        const nonFormulaItems = withOpts.filter((it) => !formulaItems.includes(it));
+        const picked = [];
+        const usedIds = new Set();
+        const shuffleCopy = (arr) => [...arr].sort(() => Math.random() - 0.5);
+        for (const it of shuffleCopy(formulaItems).slice(0, 5)) {
+          usedIds.add(it.id);
+          picked.push({ ...it, quizTag: 'Formula Check' });
+        }
+        for (const it of shuffleCopy([...nonFormulaItems, ...formulaItems])) {
+          if (picked.length >= 20) break;
+          if (usedIds.has(it.id)) continue;
+          usedIds.add(it.id);
+          picked.push({ ...it, quizTag: it.conceptType || 'Concept Check' });
+        }
+        if (picked.length < 15 && formulas.length >= 4) {
+          for (let fi = 0; fi < formulas.length && picked.length < 18; fi++) {
+            const targetF = formulas[fi];
+            const distractors = shuffleCopy(formulas.filter((_, idx) => idx !== fi)).slice(0, 3);
+            if (distractors.length === 3) {
+              const opts = shuffleCopy([targetF, ...distractors]);
+              picked.push({
+                id: `fchk_${fi}`,
+                quizTag: 'Formula Recall',
+                question: `Is chapter (${chapter.title}) ka sahi Formula #${fi + 1} kaunsa hai?`,
+                options: opts,
+                correctIndex: opts.indexOf(targetF),
+                explanation: targetF
+              });
+            }
+          }
+        }
+        return picked.slice(0, 20);
+      };
+
+      panel.querySelector('#cg-quiz-start')?.addEventListener('click', () => {
+        const host = panel.querySelector('#cg-quiz-host');
+        if (!host) return;
+        const quizQs = buildConceptQuizPool();
+        if (quizQs.length === 0) {
+          return global.ARApp.showToast('Is Concept Guide me MCQ options nahi hain.', 'warning');
+        }
+        let qIdx = 0;
+        let correctCnt = 0;
+        host.classList.remove('hidden');
+        const renderQuizStep = () => {
+          if (qIdx >= quizQs.length) {
+            const pct = Math.round((correctCnt / quizQs.length) * 100);
+            const passed = pct >= 70;
+            if (passed) {
+              cgTimerCtrl.flush();
+              const bestPct = Math.max(Number(chState.conceptQuizBestPct || 0), pct);
+              global.ARStorage.saveChapterState(chapter.id, {
+                conceptQuizPassed: true,
+                conceptGuideDone: true,
+                conceptQuizBestPct: bestPct,
+                conceptTimeSec: cgTimerCtrl.getTotalSec()
+              }).then(() => {
+                chState.conceptQuizPassed = true;
+                chState.conceptGuideDone = true;
+                chState.conceptQuizBestPct = bestPct;
+                if (activeChapterCtx) {
+                  activeChapterCtx.chState.conceptQuizPassed = true;
+                  activeChapterCtx.chState.conceptGuideDone = true;
+                  refreshChapterHeaderIndicators(activeChapterCtx);
+                }
+                global.ARApp.showToast(`Awesome! ${correctCnt}/${quizQs.length} (${pct}%) — Chapter Test & Daily MCQ ab unlock ho gaye!`, 'success');
+              });
+            }
+            host.innerHTML = `
+              <div class="stack" style="gap:8px;">
+                <div>
+                  <span class="badge ${passed ? 'badge-success' : 'badge-warning'}">${passed ? 'PASSED ✓' : 'Try Again (70%+ Required)'}</span>
+                  <h3 style="margin:6px 0 4px;">Score: ${correctCnt}/${quizQs.length} (${pct}%)</h3>
+                  <p class="small-note" style="margin:0;">${passed ? 'Concept Guide complete ho gaya! Ab aap Chapter Test aur Daily MCQ Exam de sakte hain.' : '70% ya usse zyada laane par Chapter Test aur Daily MCQ unlock honge.'}</p>
+                </div>
+                <div class="row-wrap" style="gap:8px;">
+                  <button type="button" class="btn btn-secondary btn-sm" id="cg-quiz-retry">Retake Test</button>
+                  ${passed ? `<button type="button" class="btn btn-primary btn-sm" id="cg-go-test">Open Chapter Test &rarr;</button>` : ''}
+                </div>
+              </div>
+            `;
+            host.querySelector('#cg-quiz-retry')?.addEventListener('click', () => panel.querySelector('#cg-quiz-start')?.click());
+            host.querySelector('#cg-go-test')?.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: 'test' }));
+            return;
+          }
+          const cur = quizQs[qIdx];
+          host.innerHTML = `
+            <div class="row-wrap" style="justify-content:space-between;margin-bottom:6px;">
+              <span class="badge badge-navy">Q${qIdx + 1} / ${quizQs.length}</span>
+              <span class="badge badge-sky">${esc(cur.quizTag || 'Concept Check')}</span>
+            </div>
+            <div style="font-weight:700;margin-bottom:8px;">${esc(cur.question)}</div>
+            <div class="stack" style="gap:6px;">
+              ${cur.options.map((opt, oi) => `<button type="button" class="btn btn-secondary btn-sm" style="text-align:left;justify-content:flex-start;" data-cgq-opt="${oi}">${['A', 'B', 'C', 'D'][oi]}. ${esc(opt)}</button>`).join('')}
+            </div>
+            <div id="cgq-fb" class="small-note" style="margin-top:8px;"></div>
+          `;
+          host.querySelectorAll('[data-cgq-opt]').forEach((b) => {
+            b.addEventListener('click', () => {
+              const picked = Number(b.getAttribute('data-cgq-opt'));
+              const ok = picked === cur.correctIndex;
+              if (ok) correctCnt += 1;
+              const fb = host.querySelector('#cgq-fb');
+              if (fb) {
+                fb.innerHTML = `<strong style="color:${ok ? 'var(--success)' : 'var(--danger)'};">${ok ? '✓ Sahi Jawab!' : `✗ Sahi Answer: ${['A', 'B', 'C', 'D'][cur.correctIndex]}. ${esc(cur.options[cur.correctIndex])}`}</strong><br>${esc(cur.explanation || '')}`;
+              }
+              host.querySelectorAll('[data-cgq-opt]').forEach((x) => { x.disabled = true; });
+              const nextBtn = document.createElement('button');
+              nextBtn.type = 'button';
+              nextBtn.className = 'btn btn-primary btn-sm';
+              nextBtn.style.marginTop = '8px';
+              nextBtn.textContent = qIdx + 1 < quizQs.length ? 'Next Question →' : 'See Result →';
+              nextBtn.addEventListener('click', () => { qIdx += 1; renderQuizStep(); });
+              fb?.appendChild(document.createElement('br'));
+              fb?.appendChild(nextBtn);
+            });
+          });
+        };
+        renderQuizStep();
+      });
+
       panel.querySelector('#cg-mark-done')?.addEventListener('click', async () => {
+        cgTimerCtrl.flush();
+        if (!chState.conceptGuideDone && items.length > 0 && !chState.conceptQuizPassed) {
+          global.ARApp.showToast('Pehle upar wala 15–20 Q Formula & Concept Test (70%+) pass karein!', 'warning');
+          panel.querySelector('#cg-quiz-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
         const nextVal = !chState.conceptGuideDone;
-        await global.ARStorage.saveChapterState(chapter.id, { conceptGuideDone: nextVal });
+        await global.ARStorage.saveChapterState(chapter.id, {
+          conceptGuideDone: nextVal,
+          conceptTimeSec: cgTimerCtrl.getTotalSec()
+        });
         chState.conceptGuideDone = nextVal;
-        global.ARApp.showToast(nextVal ? '50-Q Concept Guide complete! Ab 70s Test start karein.' : 'Concept Guide unmarked.', 'success');
+        global.ARApp.showToast(nextVal ? '50-Q Concept Guide complete! Ab Chapter Test & Daily MCQ de sakte hain.' : 'Concept Guide unmarked.', 'success');
         if (activeChapterCtx) {
           activeChapterCtx.chState.conceptGuideDone = nextVal;
           refreshChapterHeaderIndicators(activeChapterCtx);
@@ -2883,8 +3042,17 @@
 
     bindChapterExamHistoryCardActions(panel, rootContainer, chapter, dailyHistory, 'daily_mcq', chMistakes);
 
+    const isConceptBlocked = isMathSection(section) && Array.isArray(mathConceptGuide?.items) && mathConceptGuide.items.length > 0 && !chState?.conceptGuideDone;
+    const ensureConceptReady = () => {
+      if (!isConceptBlocked) return true;
+      global.ARApp.showToast('Pehle 8. 50-Q Concept Guide padhein aur 15–20 Q Formula+Concept Test pass karein!', 'warning');
+      global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: 'concept_guide' });
+      return false;
+    };
+
     panel.querySelectorAll('[data-dc-doc-set]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (!ensureConceptReady()) return;
         const setIdx = Number(btn.getAttribute('data-dc-doc-set'));
         const chosenSet = docInfo.sets.find((s) => s.setIndex === setIdx) || docInfo.sets[0];
         const qLen = chosenSet ? (chosenSet.questions.length || (chosenSet.endNum - chosenSet.startNum + 1)) : Math.min(100, docInfo.docCount);
@@ -2912,6 +3080,7 @@
     });
 
     panel.querySelector('#dc-parent-all-btn')?.addEventListener('click', async () => {
+      if (!ensureConceptReady()) return;
       const btn = panel.querySelector('#dc-parent-all-btn');
       const origLabel = btn.textContent;
       btn.disabled = true;
@@ -2936,6 +3105,7 @@
     });
 
     panel.querySelector('#dc-start-btn')?.addEventListener('click', async () => {
+      if (!ensureConceptReady()) return;
       if (docInfo.isLockedByDoc) {
         global.ARApp.showToast(`Pehle Parent ke ${docInfo.docCount} Questions ka Chapter Test + Daily Test complete karein!`, 'warning');
         return;
@@ -3182,8 +3352,17 @@
       btn.addEventListener('click', () => global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: btn.getAttribute('data-strict-go') }));
     });
 
+    const isConceptBlocked = isMathSection(section) && Array.isArray(mathConceptGuide?.items) && mathConceptGuide.items.length > 0 && !chState?.conceptGuideDone;
+    const ensureConceptReady = () => {
+      if (!isConceptBlocked) return true;
+      global.ARApp.showToast('Pehle 8. 50-Q Concept Guide padhein aur 15–20 Q Formula+Concept Test pass karein!', 'warning');
+      global.ARApp.navigate('chapter', { chapterId: chapter.id, tab: 'concept_guide' });
+      return false;
+    };
+
     panel.querySelectorAll('[data-ct-doc-diff]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (!ensureConceptReady()) return;
         const diff = btn.getAttribute('data-ct-doc-diff');
         const origLabel = btn.textContent;
         btn.disabled = true;
@@ -3208,6 +3387,7 @@
 
     panel.querySelectorAll('[data-ct-doc-size]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (!ensureConceptReady()) return;
         const desired = Number(btn.getAttribute('data-ct-doc-size')) || 25;
         const size = Math.min(docInfo.docCount, desired);
         const origLabel = btn.textContent;
@@ -3233,6 +3413,7 @@
     });
 
     panel.querySelector('#ct-retake-locked')?.addEventListener('click', async () => {
+      if (!ensureConceptReady()) return;
       const btn = panel.querySelector('#ct-retake-locked');
       btn.disabled = true;
       btn.textContent = 'Loading Locked Paper...';

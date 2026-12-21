@@ -4906,6 +4906,7 @@
                     ⏱ Notes: <strong>${fmtSpent(chState.notesTimeSec)}</strong>/${notesReqMin}m •
                     Vocab: <strong>${fmtSpent(chState.vocabTimeSec)}</strong>/${vocabReqMin}m (${wordsCount}w) •
                     Book: <strong>${fmtSpent(chState.ncertTimeSec)}</strong>/${ncertReqMin}m
+                    ${(ch.mathConceptGuideCount > 0 || chState.conceptTimeSec > 0 || chState.conceptGuideDone) ? `• Concept: <strong>${fmtSpent(chState.conceptTimeSec)}</strong>${chState.conceptGuideDone ? ' ✓' : ''}` : ''}
                     • Tap any chip to Mark/Unmark
                   </div>
                 </div>
