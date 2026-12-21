@@ -5268,7 +5268,7 @@
         const ch = chapterMap.get(chId);
         const sub = ch ? subjectMap.get(ch.subjectId) : null;
         const promptText = [
-          `Create complete, exam-ready Class 8 NCERT / JMI Class 9 Entrance Study Notes JSON for:`,
+          `Read the attached Class 8 NCERT chapter PDF carefully and create complete, exam-ready Study Notes JSON STRICTLY from this NCERT PDF (covering every heading, definition, box, table, activity, and key point):`,
           `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
           `Chapter: ${ch?.title || 'Selected Chapter'}`,
           `Return ONLY valid JSON with EXACT keys:`,
@@ -5302,7 +5302,7 @@
           `}`,
           `Include 10-12 key glossaryWords inside glossaryWords. Return ONLY valid JSON.`
         ].join('\n');
-        copyPromptWithFallback(promptText, '#pdoc-notes-paste', 'Claude AI Notes JSON Prompt copied!');
+        copyPromptWithFallback(promptText, '#pdoc-notes-paste', 'Claude NCERT PDF Notes Prompt copied! Chapter ke NCERT PDF ke saath Claude me paste karein.');
       });
 
       panel.querySelector('#pdoc-copy-vocab-prompt')?.addEventListener('click', () => {
@@ -5311,7 +5311,7 @@
         const sub = ch ? subjectMap.get(ch.subjectId) : null;
         const vCnt = Number(panel.querySelector('#pdoc-vocab-count')?.value || 40);
         const promptText = [
-          `Generate EXACTLY ${vCnt} important chapter vocabulary / terminology entries for Class 8 NCERT / JMI Class 9 Entrance:`,
+          `Read the attached Class 8 NCERT chapter PDF carefully and extract EXACTLY ${vCnt} important chapter vocabulary / key terminology entries STRICTLY from this NCERT PDF for JMI Class 9 Entrance:`,
           `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
           `Chapter: ${ch?.title || 'Selected Chapter'}`,
           `Return ONLY valid JSON with EXACT keys:`,
@@ -5402,7 +5402,7 @@
         const modCnt = Math.round(qCnt * 0.4);
         const hardCnt = qCnt - easyCnt - modCnt;
         const promptText = [
-          `Generate EXACTLY ${qCnt} unique, exam-ready MCQs for Class 8 NCERT / JMI Class 9 Entrance:`,
+          `Read the attached Class 8 NCERT chapter PDF carefully and generate EXACTLY ${qCnt} unique, exam-ready MCQs STRICTLY based on this NCERT PDF (every paragraph, table, box, activity, and exercise) for JMI Class 9 Entrance:`,
           `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
           `Chapter: ${ch?.title || 'Selected Chapter'}`,
           `Difficulty Split: ${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard".`,
@@ -5421,7 +5421,7 @@
           `}`,
           `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Include NCERT conceptual, formula, and JMI entrance twist questions.`
         ].join('\n');
-        copyPromptWithFallback(promptText, '#pdoc-paste', `Claude ${qCnt}-Q MCQ JSON Prompt copied! Ab Claude me paste karein.`);
+        copyPromptWithFallback(promptText, '#pdoc-paste', `Claude ${qCnt}-Q NCERT PDF MCQ Prompt copied! Chapter ke NCERT PDF ke saath Claude me paste karein.`);
       });
 
       panel.querySelector('#pdoc-copy-math-concept-prompt')?.addEventListener('click', () => {
