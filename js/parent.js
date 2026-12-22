@@ -3158,10 +3158,119 @@
         return '<span class="badge badge-neutral">Exam</span>';
       };
 
-      const filteredExams = dateScopedExams.filter((ex) => {
-        if (historyFilter === 'all') return true;
-        return (ex.examType || 'chapter_test') === historyFilter;
+      const historyViewMode = global._parentHistoryViewMode === 'timeline' ? 'timeline' : 'folders';
+      const historySearch = String(global._parentHistorySearch || '');
+      const historySearchNorm = historySearch.trim().toLowerCase();
+
+      const filteredExams = dateScopedExams
+        .filter((ex) => {
+          if (historyFilter !== 'all' && (ex.examType || 'chapter_test') !== historyFilter) return false;
+          if (historySearchNorm) {
+            const ch = ex.chapterId ? chapterMap.get(ex.chapterId) : null;
+            const hay = `${ex.title || ''} ${ch?.title || ''} ${ch?.subjectName || ''}`.toLowerCase();
+            if (!hay.includes(historySearchNorm)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => Number(b.submittedAt || 0) - Number(a.submittedAt || 0));
+
+      const fmtTestWhen = (ts) => {
+        const d = new Date(ts || Date.now());
+        const dk = global.ARStorage.todayKey(d);
+        const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (dk === todayKeyVal) return `Aaj • ${timeStr}`;
+        if (dk === yesterdayKeyVal) return `Kal • ${timeStr}`;
+        return `${d.toLocaleDateString([], { day: '2-digit', month: 'short' })} • ${timeStr}`;
+      };
+
+      const renderExamCardHtml = (ex) => {
+        const pct = Number(ex.percentage || 0);
+        const scoreCls = pct >= 75 ? 'badge-success' : (pct >= 50 ? 'badge-warning' : 'badge-danger');
+        const ch = ex.chapterId ? chapterMap.get(ex.chapterId) : null;
+        return `
+          <div class="par-item-card" style="padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="min-width:190px;flex:1;">
+              <div style="font-weight:700;font-size:0.88rem;color:var(--navy-900);margin-bottom:3px;">${esc(ex.title || ch?.title || 'Test')}</div>
+              <div class="row-wrap" style="gap:6px;align-items:center;font-size:0.76rem;color:var(--text-muted);">
+                ${typeLabel(ex.examType)}
+                <span>🕒 ${esc(fmtTestWhen(ex.submittedAt))}</span>
+                ${ch?.subjectName ? `<span>• ${esc(ch.subjectName)}</span>` : ''}
+              </div>
+            </div>
+            <div class="row-wrap" style="gap:6px;align-items:center;">
+              <span class="par-metric-chip is-right" style="font-weight:700;">${ex.correctCount ?? ex.score}/${ex.totalQuestions ?? ex.maxScore}</span>
+              <span class="badge ${scoreCls}" style="font-size:0.8rem;padding:4px 8px;">${pct}%</span>
+              <span class="par-metric-chip">${ico('clock', 12)} ${global.ARTimer.formatHumanDuration(ex.timeUsedSec || 0)}</span>
+              <button type="button" class="btn btn-secondary btn-sm" data-par-inspect="${esc(ex.id || ex.attemptId)}">View Qs &rarr;</button>
+            </div>
+          </div>
+        `;
+      };
+
+      const folderMap = new Map();
+      filteredExams.forEach((ex) => {
+        const singleCid = ex.chapterId || (Array.isArray(ex.chapterIds) && ex.chapterIds.length === 1 ? ex.chapterIds[0] : '');
+        let fKey = '';
+        let fTitle = '';
+        let fSub = '';
+        let fIcon = '📁';
+        if (singleCid) {
+          const ch = chapterMap.get(singleCid);
+          fKey = `ch:${singleCid}`;
+          fTitle = ch?.title || singleCid;
+          fSub = ch?.subjectName || 'Chapter';
+          fIcon = '📁';
+        } else if (ex.examType === 'mock_exam') {
+          fKey = 'type:mock_exam';
+          fTitle = 'Full Mock Exams';
+          fSub = 'Complete Syllabus';
+          fIcon = '📝';
+        } else if (ex.examType === 'pyq_paper') {
+          fKey = 'type:pyq_paper';
+          fTitle = 'Previous Year Papers (PYQ)';
+          fSub = 'JMI Past Papers';
+          fIcon = '📄';
+        } else {
+          fKey = 'type:mixed';
+          fTitle = 'Multi-Chapter / Parent Tests';
+          fSub = 'Combined Practice';
+          fIcon = '📂';
+        }
+        const cur = folderMap.get(fKey) || {
+          key: fKey,
+          title: fTitle,
+          sub: fSub,
+          icon: fIcon,
+          latestAt: 0,
+          bestPct: 0,
+          latestPct: Number(ex.percentage || 0),
+          exams: []
+        };
+        const ts = Number(ex.submittedAt || 0);
+        if (ts > cur.latestAt) {
+          cur.latestAt = ts;
+          cur.latestPct = Number(ex.percentage || 0);
+        }
+        if (Number(ex.percentage || 0) > cur.bestPct) cur.bestPct = Number(ex.percentage || 0);
+        cur.exams.push(ex);
+        folderMap.set(fKey, cur);
       });
+      const chapterFolders = [...folderMap.values()].sort((a, b) => b.latestAt - a.latestAt);
+
+      const dateGroupMap = new Map();
+      filteredExams.forEach((ex) => {
+        const dk = exDateKey(ex);
+        const cur = dateGroupMap.get(dk) || { dateKey: dk, exams: [] };
+        cur.exams.push(ex);
+        dateGroupMap.set(dk, cur);
+      });
+      const dateGroups = [...dateGroupMap.values()].sort((a, b) => String(b.dateKey).localeCompare(String(a.dateKey)));
+      const fmtDateGroupHeader = (dk) => {
+        if (dk === todayKeyVal) return `Aaj (${dk})`;
+        if (dk === yesterdayKeyVal) return `Kal (${dk})`;
+        const d = new Date(`${dk}T00:00:00`);
+        return Number.isNaN(d.getTime()) ? dk : d.toLocaleDateString([], { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      };
 
       const dateFilterLabel = historyDateMode === 'today'
         ? `Aaj (${todayKeyVal})`
@@ -3497,37 +3606,72 @@
                 <button type="button" class="par-subpill ${historyFilter === 'pyq_paper' ? 'active' : ''}" data-par-hf="pyq_paper">PYQs (${scopedPyq.length})</button>
               </div>
 
-              ${filteredExams.length > 0 ? `
-                <div class="par-compact-list">
-                  ${filteredExams.slice(0, 40).map((ex) => `
-                    <details class="par-exam-row">
-                      <summary>
-                        <div class="par-exam-row-main">
-                          <div class="par-exam-row-title">${esc(ex.title)}</div>
-                          <div class="par-exam-row-meta">
-                            ${typeLabel(ex.examType)}
-                            <span>${new Date(ex.submittedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                <div class="par-subpills" style="padding:0;">
+                  <button type="button" class="par-subpill ${historyViewMode === 'folders' ? 'active' : ''}" data-par-hview="folders">📁 Chapter Folders (${chapterFolders.length})</button>
+                  <button type="button" class="par-subpill ${historyViewMode === 'timeline' ? 'active' : ''}" data-par-hview="timeline">📅 Latest Date View</button>
+                </div>
+                <input id="par-hist-search" type="search" class="input" style="max-width:220px;padding:6px 10px;" value="${esc(historySearch)}" placeholder="Search chapter / test...">
+              </div>
+
+              ${filteredExams.length > 0 ? (
+                historyViewMode === 'folders' ? `
+                  <div class="stack" style="gap:10px;">
+                    ${chapterFolders.map((folder, idx) => {
+                      const latestBadgeCls = folder.latestPct >= 75 ? 'badge-success' : (folder.latestPct >= 50 ? 'badge-warning' : 'badge-danger');
+                      return `
+                        <details class="par-acc" ${idx < 2 ? 'open' : ''}>
+                          <summary style="padding:11px 14px;">
+                            <div class="par-acc-left">
+                              <span style="font-size:1.25rem;line-height:1;">${folder.icon}</span>
+                              <div class="par-acc-title-wrap">
+                                <span class="par-acc-title">${esc(folder.title)}</span>
+                                <span class="par-acc-sub">${esc(folder.sub)} &bull; Latest: ${esc(fmtTestWhen(folder.latestAt))}</span>
+                              </div>
+                            </div>
+                            <div class="par-acc-right" style="gap:6px;">
+                              <span class="badge badge-navy">${folder.exams.length} ${folder.exams.length === 1 ? 'Test' : 'Tests'}</span>
+                              <span class="badge ${latestBadgeCls}" title="Latest Test Score">Latest ${folder.latestPct}%</span>
+                              <span class="par-metric-chip" style="font-size:0.72rem;">Best ${folder.bestPct}%</span>
+                              <span class="par-acc-chevron">▾</span>
+                            </div>
+                          </summary>
+                          <div class="par-acc-body" style="padding:10px 12px;background:var(--bg-subtle);">
+                            <div class="stack" style="gap:8px;">
+                              ${folder.exams.map((ex) => renderExamCardHtml(ex)).join('')}
+                            </div>
+                          </div>
+                        </details>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : `
+                  <div class="stack" style="gap:12px;">
+                    ${dateGroups.map((grp, idx) => `
+                      <details class="par-acc" ${idx < 3 ? 'open' : ''}>
+                        <summary style="padding:10px 14px;">
+                          <div class="par-acc-left">
+                            <span style="font-size:1.15rem;line-height:1;">📅</span>
+                            <div class="par-acc-title-wrap">
+                              <span class="par-acc-title">${esc(fmtDateGroupHeader(grp.dateKey))}</span>
+                              <span class="par-acc-sub">${grp.exams.length} ${grp.exams.length === 1 ? 'Test' : 'Tests'} completed</span>
+                            </div>
+                          </div>
+                          <div class="par-acc-right">
+                            <span class="badge badge-navy">${grp.exams.length} Tests</span>
+                            <span class="par-acc-chevron">▾</span>
+                          </div>
+                        </summary>
+                        <div class="par-acc-body" style="padding:10px 12px;background:var(--bg-subtle);">
+                          <div class="stack" style="gap:8px;">
+                            ${grp.exams.map((ex) => renderExamCardHtml(ex)).join('')}
                           </div>
                         </div>
-                        <div class="par-acc-right">
-                          <span class="badge ${ex.percentage >= 75 ? 'badge-success' : (ex.percentage >= 50 ? 'badge-warning' : 'badge-danger')}">${ex.percentage}%</span>
-                          <span class="par-acc-chevron">▾</span>
-                        </div>
-                      </summary>
-                      <div class="par-exam-row-body">
-                        <div class="par-item-metrics">
-                          <span class="par-metric-chip is-right">Score: ${ex.correctCount ?? ex.score}/${ex.totalQuestions ?? ex.maxScore}</span>
-                          <span class="par-metric-chip">Acc: ${ex.accuracy}%</span>
-                          <span class="par-metric-chip">${ico('clock', 12)} ${global.ARTimer.formatHumanDuration(ex.timeUsedSec || 0)}</span>
-                        </div>
-                        <div>
-                          <button type="button" class="btn btn-secondary btn-sm" data-par-inspect="${esc(ex.id || ex.attemptId)}">View Questions &amp; Time &rarr;</button>
-                        </div>
-                      </div>
-                    </details>
-                  `).join('')}
-                </div>
-              ` : '<p class="small-note" style="margin:0;">Is date/category mein koi completed test nahi hai.</p>'}
+                      </details>
+                    `).join('')}
+                  </div>
+                `
+              ) : '<p class="small-note" style="margin:0;">Is date/category mein koi completed test nahi hai.</p>'}
             </div>
           `}
         </div>
@@ -3843,6 +3987,25 @@
           global._parentHistoryFilter = historyFilter;
           renderHistoryTab(panel);
         });
+      });
+
+      panel.querySelectorAll('[data-par-hview]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          global._parentHistoryViewMode = btn.getAttribute('data-par-hview') || 'folders';
+          renderHistoryTab(panel);
+        });
+      });
+
+      panel.querySelector('#par-hist-search')?.addEventListener('input', (ev) => {
+        global._parentHistorySearch = ev.target.value || '';
+        const val = global._parentHistorySearch;
+        const pos = ev.target.selectionStart || val.length;
+        renderHistoryTab(panel);
+        const inp = panel.querySelector('#par-hist-search');
+        if (inp) {
+          inp.focus();
+          try { inp.setSelectionRange(pos, pos); } catch (_e) {}
+        }
       });
 
       panel.querySelectorAll('[data-par-inspect]').forEach((btn) => {
