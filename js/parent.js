@@ -957,7 +957,7 @@
           return;
         }
         checkParentLiveSync(false);
-      }, 2000);
+      }, 5000);
     }
   }
 

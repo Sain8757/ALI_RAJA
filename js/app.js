@@ -683,7 +683,7 @@
     checkStudentLiveSync(true);
     studentLiveSyncTimerId = global.setInterval(() => {
       checkStudentLiveSync(false);
-    }, 2000);
+    }, 5000);
   }
 
   function stopStudentLiveSync() {

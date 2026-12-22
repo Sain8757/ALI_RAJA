@@ -211,12 +211,16 @@ module.exports = withAuth(async function handler(req, res) {
           { upsert: true }
         );
       }
-      const [pulseDoc, heartbeatDoc, studyLogDoc, vcDoc] = await Promise.all([
-        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'syncPulse' }),
-        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'studyHeartbeat' }),
-        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: `study_log:${todayKey()}` }),
-        db.collection('studentProgress').findOne({ userId: studentUserId, recordKey: 'vc:activeCall' })
-      ]);
+      const tKey = todayKey();
+      const pulseDocs = await db.collection('studentProgress').find({
+        userId: studentUserId,
+        recordKey: { $in: ['syncPulse', 'studyHeartbeat', `study_log:${tKey}`, 'vc:activeCall'] }
+      }).toArray();
+      const byKey = new Map(pulseDocs.map((d) => [d.recordKey, d]));
+      const pulseDoc = byKey.get('syncPulse') || null;
+      const heartbeatDoc = byKey.get('studyHeartbeat') || null;
+      const studyLogDoc = byKey.get(`study_log:${tKey}`) || null;
+      const vcDoc = byKey.get('vc:activeCall') || null;
       const pulse = pulseDoc?.value || {};
       const heartbeat = heartbeatDoc?.value || null;
       const todayStudyLog = studyLogDoc?.value || null;
