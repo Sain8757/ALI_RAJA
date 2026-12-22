@@ -2512,7 +2512,10 @@
           const chapterId = btn.getAttribute('data-par-lock-ch');
           const lockState = btn.getAttribute('data-par-lock-next') || 'lock';
           if (!chapterId) return;
+          const prevText = btn.textContent;
+          const prevClass = btn.className;
           btn.disabled = true;
+          btn.textContent = lockState === 'unlock' ? '🔓 Unlocking...' : '🔒 Locking...';
           try {
             const res = await global.ARApi.parentAction('toggle_chapter_lock', { chapterId, lockState });
             await global.ARStorage?.applyParentActionLocally?.(res);
@@ -2520,10 +2523,16 @@
               effectiveSettings = res.settings;
               if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
             }
+            const nextIsLocked = lockState === 'lock';
+            btn.setAttribute('data-par-lock-next', nextIsLocked ? 'unlock' : 'lock');
+            btn.className = `btn ${nextIsLocked ? 'btn-primary' : 'btn-warning'} btn-sm`;
+            btn.textContent = nextIsLocked ? '🔓 Unlock' : '🔒 Lock';
+            btn.disabled = !navigator.onLine;
             const chTitle = chapterMap.get(chapterId)?.title || chapterId;
-            global.ARApp.showToast(`"${chTitle}" ${lockState === 'unlock' ? 'Unlocked 🔓' : 'Locked 🔒'} — Ali ke app me sync ho raha hai ✓`, 'success');
-            await rerenderParentPreservingScroll(container, { skipOverview: true });
+            global.ARApp.showToast(`"${chTitle}" ${lockState === 'unlock' ? 'Unlocked 🔓' : 'Locked 🔒'} ✓`, 'success');
           } catch (err) {
+            btn.className = prevClass;
+            btn.textContent = prevText;
             btn.disabled = !navigator.onLine;
             global.ARApp.showToast(err.message || 'Could not update chapter lock.', 'danger');
           }
@@ -5217,7 +5226,10 @@
           btn.addEventListener('click', async () => {
             const chapterId = btn.getAttribute('data-mtx-lock');
             const lockState = btn.getAttribute('data-mtx-lock-next') || 'lock';
+            const prevText = btn.textContent;
+            const prevClass = btn.className;
             btn.disabled = true;
+            btn.textContent = lockState === 'unlock' ? '🔓 Unlocking...' : '🔒 Locking...';
             try {
               const res = await global.ARApi.parentAction('toggle_chapter_lock', { chapterId, lockState });
               await global.ARStorage?.applyParentActionLocally?.(res);
@@ -5225,9 +5237,15 @@
                 effectiveSettings = res.settings;
                 if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
               }
+              const nextIsLocked = lockState === 'lock';
+              btn.setAttribute('data-mtx-lock-next', nextIsLocked ? 'unlock' : 'lock');
+              btn.className = `btn ${nextIsLocked ? 'btn-primary' : 'btn-warning'} btn-sm`;
+              btn.textContent = nextIsLocked ? '🔓 Unlock' : '🔒 Lock';
+              btn.disabled = !navigator.onLine;
               global.ARApp.showToast(`Chapter ${lockState === 'unlock' ? 'Unlocked 🔓' : 'Locked 🔒'} ✓`, 'success');
-              rerenderParentPreservingScroll(container, { skipOverview: true });
             } catch (err) {
+              btn.className = prevClass;
+              btn.textContent = prevText;
               btn.disabled = !navigator.onLine;
               global.ARApp.showToast(err.message || 'Could not update lock.', 'danger');
             }

@@ -436,21 +436,22 @@ module.exports = withAuth(async function handler(req, res) {
     // If explicitly unlocking a chapter, also clear any failed Gemini test/daily locks for that chapter
     const unlockedGeminiLocks = [];
     if (lockState === 'unlock') {
-      for (const prefix of ['daily_chapter', 'chapter_test', 'chapter_practice']) {
-        const scope = `${prefix}:${chapterId}`;
-        const lockRecKey = `gemini_lock:${scope}`;
-        ops.push(
-          db.collection('studentProgress').findOne({ userId: student.userId, recordKey: lockRecKey }).then(async (doc) => {
-            if (doc?.value?.locked) {
-              const nextVal = { ...doc.value, locked: false, unlockedByParent: true, unlockedAt: Date.now() };
-              unlockedGeminiLocks.push(nextVal);
-              await db.collection('studentProgress').updateOne(
-                { userId: student.userId, recordKey: lockRecKey },
-                { $set: { value: nextVal, updatedAt: now } }
-              );
-            }
-          })
-        );
+      const lockKeys = ['daily_chapter', 'chapter_test', 'chapter_practice'].map((p) => `gemini_lock:${p}:${chapterId}`);
+      const lockDocs = await db.collection('studentProgress').find({
+        userId: student.userId,
+        recordKey: { $in: lockKeys }
+      }).toArray();
+      for (const doc of lockDocs) {
+        if (doc?.value?.locked) {
+          const nextVal = { ...doc.value, locked: false, unlockedByParent: true, unlockedAt: Date.now() };
+          unlockedGeminiLocks.push(nextVal);
+          ops.push(
+            db.collection('studentProgress').updateOne(
+              { userId: student.userId, recordKey: doc.recordKey },
+              { $set: { value: nextVal, updatedAt: now } }
+            )
+          );
+        }
       }
     }
 

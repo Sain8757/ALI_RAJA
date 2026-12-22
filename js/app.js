@@ -572,10 +572,26 @@
     'save_questions',
     'import_notes_json',
     'import_doc_json',
+    'import_doc_questions_batch',
     'import_vocab_json',
     'import_pyq_json',
     'import_math_concept_guide',
     'pregenerate_chapter_ai',
+    'upload_chapter_pdf_chunk',
+    'upload_pyq_pdf_chunk',
+    'delete_chapter_pdf',
+    'delete_pyq_pdf',
+    'delete_pyq_paper',
+    'set_chapter_videos',
+    'autofill_chapter_videos',
+    'autofill_batch_videos',
+    'update_chapter_meta',
+    'clear_parent_doc_questions',
+    'clear_chapter_ai_notes',
+    'clear_chapter_vocab',
+    'clear_math_concept_guide',
+    'toggle_question_disabled',
+    'delete_custom_question',
     'restore_backup'
   ]);
 
@@ -609,7 +625,18 @@
         'unlock_gemini_lock',
         'parent_set_chapter_section',
         'set_targets',
-        'pin_priority_chapter'
+        'pin_priority_chapter',
+        'upload_chapter_pdf_chunk',
+        'delete_chapter_pdf',
+        'set_chapter_videos',
+        'import_notes_json',
+        'import_doc_json',
+        'import_doc_questions_batch',
+        'import_vocab_json',
+        'import_math_concept_guide',
+        'pregenerate_chapter_ai',
+        'update_chapter_meta',
+        'save_questions'
       ]);
       if (inChapterWithoutActiveQuiz && liveChapterActions.has(String(actionLabel || ''))) {
         pendingStudentLiveRefresh = false;
