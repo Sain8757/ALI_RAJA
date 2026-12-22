@@ -491,9 +491,32 @@
     try { global.localStorage?.setItem(CH_STATE_LS_BACKUP_KEY, JSON.stringify(mergedStates)); } catch (_e) {}
   }
 
+  async function purgeDeletedExamAttemptsLocally(deletedIds = []) {
+    if (!Array.isArray(deletedIds) || deletedIds.length === 0) return;
+    const delSet = new Set(deletedIds.map((x) => String(x || '')).filter(Boolean));
+    if (delSet.size === 0) return;
+    try {
+      const mocks = await idbGetAll('mockExams');
+      for (const m of mocks || []) {
+        const mid = String(m?.id || m?.attemptId || '');
+        if (mid && delSet.has(mid)) await idbDelete('mockExams', m.id);
+      }
+      const ctests = (await getKV('chapterTests', [])) || [];
+      const nextCtests = ctests.filter((x) => !delSet.has(String(x?.id || x?.attemptId || '')));
+      if (nextCtests.length !== ctests.length) await setKV('chapterTests', nextCtests);
+
+      const daily = (await getKV('dailyChapterExams', [])) || [];
+      const nextDaily = daily.filter((x) => !delSet.has(String(x?.id || x?.attemptId || '')));
+      if (nextDaily.length !== daily.length) await setKV('dailyChapterExams', nextDaily);
+    } catch (_err) {}
+  }
+
   async function applyLiveDeltaFields(data, queueItems = []) {
     if (data.settings) {
       await setKV('settings', { ...DEFAULT_SETTINGS, ...data.settings });
+      if (Array.isArray(data.settings.deletedExamAttemptIds) && data.settings.deletedExamAttemptIds.length > 0) {
+        await purgeDeletedExamAttemptsLocally(data.settings.deletedExamAttemptIds);
+      }
     }
     if (data.chapterStates) {
       await mergeRemoteChapterStates(data.chapterStates, queueItems);
@@ -1809,6 +1832,7 @@
     hydrateFromServer,
     hydrateLiveDelta,
     applyParentActionLocally,
+    purgeDeletedExamAttemptsLocally,
     syncChaptersFromServer,
     getLastHydrateError: () => lastHydrateError,
     getSettings,

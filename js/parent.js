@@ -3162,6 +3162,15 @@
       const historySearch = String(global._parentHistorySearch || '');
       const historySearchNorm = historySearch.trim().toLowerCase();
 
+      const toMs = (v) => {
+        if (!v) return 0;
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) return n;
+        const parsed = Date.parse(v);
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const getExTs = (ex) => toMs(ex?.submittedAt) || toMs(ex?.createdAt) || toMs(ex?.updatedAt) || (ex?.dateKey ? toMs(`${ex.dateKey}T12:00:00`) : 0);
+
       const filteredExams = dateScopedExams
         .filter((ex) => {
           if (historyFilter !== 'all' && (ex.examType || 'chapter_test') !== historyFilter) return false;
@@ -3172,10 +3181,11 @@
           }
           return true;
         })
-        .sort((a, b) => Number(b.submittedAt || 0) - Number(a.submittedAt || 0));
+        .sort((a, b) => getExTs(b) - getExTs(a));
 
       const fmtTestWhen = (ts) => {
-        const d = new Date(ts || Date.now());
+        if (!ts) return '—';
+        const d = new Date(ts);
         const dk = global.ARStorage.todayKey(d);
         const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         if (dk === todayKeyVal) return `Aaj • ${timeStr}`;
@@ -3187,13 +3197,14 @@
         const pct = Number(ex.percentage || 0);
         const scoreCls = pct >= 75 ? 'badge-success' : (pct >= 50 ? 'badge-warning' : 'badge-danger');
         const ch = ex.chapterId ? chapterMap.get(ex.chapterId) : null;
+        const exId = ex.id || ex.attemptId || '';
         return `
           <div class="par-item-card" style="padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
             <div style="min-width:190px;flex:1;">
               <div style="font-weight:700;font-size:0.88rem;color:var(--navy-900);margin-bottom:3px;">${esc(ex.title || ch?.title || 'Test')}</div>
               <div class="row-wrap" style="gap:6px;align-items:center;font-size:0.76rem;color:var(--text-muted);">
                 ${typeLabel(ex.examType)}
-                <span>🕒 ${esc(fmtTestWhen(ex.submittedAt))}</span>
+                <span>🕒 ${esc(fmtTestWhen(getExTs(ex)))}</span>
                 ${ch?.subjectName ? `<span>• ${esc(ch.subjectName)}</span>` : ''}
               </div>
             </div>
@@ -3201,7 +3212,8 @@
               <span class="par-metric-chip is-right" style="font-weight:700;">${ex.correctCount ?? ex.score}/${ex.totalQuestions ?? ex.maxScore}</span>
               <span class="badge ${scoreCls}" style="font-size:0.8rem;padding:4px 8px;">${pct}%</span>
               <span class="par-metric-chip">${ico('clock', 12)} ${global.ARTimer.formatHumanDuration(ex.timeUsedSec || 0)}</span>
-              <button type="button" class="btn btn-secondary btn-sm" data-par-inspect="${esc(ex.id || ex.attemptId)}">View Qs &rarr;</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-par-inspect="${esc(exId)}">View Qs &rarr;</button>
+              <button type="button" class="btn btn-danger btn-sm" data-par-del-exam="${esc(exId)}" ${!navigator.onLine ? 'disabled' : ''} title="Delete from Parent &amp; Student history">🗑️</button>
             </div>
           </div>
         `;
@@ -3246,7 +3258,7 @@
           latestPct: Number(ex.percentage || 0),
           exams: []
         };
-        const ts = Number(ex.submittedAt || 0);
+        const ts = getExTs(ex);
         if (ts > cur.latestAt) {
           cur.latestAt = ts;
           cur.latestPct = Number(ex.percentage || 0);
@@ -4020,6 +4032,31 @@
             } catch (_e) {}
           }
           openExamInspectModal(ex, esc);
+        });
+      });
+
+      panel.querySelectorAll('[data-par-del-exam]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const attemptId = btn.getAttribute('data-par-del-exam');
+          if (!attemptId) return;
+          if (!global.confirm('Kya aap is test record ko Parent aur Student dono ke history se permanently delete karna chahte hain?')) return;
+          btn.disabled = true;
+          try {
+            const res = await global.ARApi.parentAction('delete_exam_attempt', { attemptId });
+            await global.ARStorage?.applyParentActionLocally?.(res);
+            await global.ARStorage?.purgeDeletedExamAttemptsLocally?.([attemptId]);
+            if (res?.settings) {
+              effectiveSettings = res.settings;
+              if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
+            }
+            const idx = allExams.findIndex((x) => String(x.id || x.attemptId) === String(attemptId));
+            if (idx >= 0) allExams.splice(idx, 1);
+            global.ARApp.showToast('Test record Parent aur Student history se delete ho gaya ✓', 'success');
+            renderHistoryTab(panel);
+          } catch (err) {
+            btn.disabled = !navigator.onLine;
+            global.ARApp.showToast(err.message || 'Could not delete test record.', 'danger');
+          }
         });
       });
     }

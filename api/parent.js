@@ -676,6 +676,31 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, testId });
   }
 
+  if (action === 'delete_exam_attempt') {
+    const attemptId = String(body.attemptId || '').trim();
+    if (!attemptId) return sendError(res, 400, 'attemptId is required.', 'BAD_REQUEST');
+    const [delRes1, delRes2, settingsDoc] = await Promise.all([
+      db.collection('examAttempts').deleteOne({ userId: student.userId, attemptId }),
+      db.collection('examAttempts').deleteOne({ userId: student.userId, id: attemptId }),
+      db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' })
+    ]);
+    const prevSettings = (settingsDoc && settingsDoc.value) || {};
+    const prevDeleted = Array.isArray(prevSettings.deletedExamAttemptIds) ? prevSettings.deletedExamAttemptIds : [];
+    const nextDeleted = [...new Set([...prevDeleted, attemptId])].slice(-200);
+    const nextSettings = { ...prevSettings, deletedExamAttemptIds: nextDeleted };
+    await db.collection('studentProgress').updateOne(
+      { userId: student.userId, recordKey: 'settings' },
+      { $set: { userId: student.userId, recordKey: 'settings', recordType: 'settings', value: nextSettings, updatedAt: now } },
+      { upsert: true }
+    );
+    return sendJson(res, 200, {
+      ok: true,
+      deletedAttemptId: attemptId,
+      deletedCount: Number(delRes1?.deletedCount || 0) + Number(delRes2?.deletedCount || 0),
+      settings: nextSettings
+    });
+  }
+
   if (action === 'resolve_doubt') {
     const doubtId = String(body.doubtId || '').trim();
     if (!doubtId) return sendError(res, 400, 'doubtId is required.', 'BAD_REQUEST');

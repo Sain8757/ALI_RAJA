@@ -4337,8 +4337,26 @@ html[data-theme="dark"] .par-acc {
 }
 
 html[data-theme="dark"] .par-live-stat strong,
-html[data-theme="dark"] .par-acc > summary {
+html[data-theme="dark"] .par-acc > summary,
+html[data-theme="dark"] .par-exam-row > summary {
   color: #f1f5f9;
+}
+
+html[data-theme="dark"] .par-acc > summary:hover,
+html[data-theme="dark"] .par-exam-row > summary:hover {
+  background: #1a263e;
+}
+
+html[data-theme="dark"] .par-acc[open] > summary,
+html[data-theme="dark"] .par-exam-row[open] > summary {
+  background: linear-gradient(180deg, #19253d 0%, #131c2e 100%);
+  border-bottom-color: rgba(148, 163, 184, 0.2);
+}
+
+html[data-theme="dark"] .par-acc-body,
+html[data-theme="dark"] .par-exam-row-body {
+  background: #0f172a !important;
+  color: #e2e8f0;
 }
 
 html[data-theme="dark"] .card-sky,
