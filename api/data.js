@@ -17,20 +17,20 @@ async function resolveStudentUserId(db, authUser) {
   return student ? student.userId : authUser.userId;
 }
 
-async function handleGetBootstrap(db, studentUserId) {
+async function handleGetBootstrap(db, studentUserId, { lite = false } = {}) {
   await seedSyllabusAndQuestionsIfNeeded(db);
 
   const [subjects, chapters, questions, progressDocs, examAttempts, vocabDocs, studyPlan, achievements, aiNotes, mathConceptGuides] = await Promise.all([
     db.collection('subjects').find({}, { projection: { _id: 0 } }).sort({ sectionNumber: 1 }).toArray(),
     db.collection('chapters').find({}, { projection: { _id: 0 } }).sort({ order: 1 }).toArray(),
-    db.collection('questions').find({ disabledByParent: { $ne: true } }, { projection: { _id: 0 } }).toArray(),
+    lite ? Promise.resolve(null) : db.collection('questions').find({ disabledByParent: { $ne: true } }, { projection: { _id: 0 } }).toArray(),
     db.collection('studentProgress').find({ userId: studentUserId }, { projection: { _id: 0 } }).toArray(),
     db.collection('examAttempts').find({ userId: studentUserId, status: 'submitted' }, { projection: { _id: 0, questionsSnapshot: 0 } }).sort({ submittedAt: -1 }).limit(400).toArray(),
-    db.collection('vocabulary').find({}, { projection: { _id: 0 } }).toArray(),
+    lite ? Promise.resolve(null) : db.collection('vocabulary').find({}, { projection: { _id: 0 } }).toArray(),
     db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: todayKey() }, { projection: { _id: 0 } }),
     db.collection('achievements').find({ userId: studentUserId }, { projection: { _id: 0 } }).sort({ unlockedAt: -1 }).toArray(),
-    db.collection('aiContent').find({ type: 'notes' }, { projection: { _id: 0 } }).toArray(),
-    db.collection('aiContent').find({ type: 'math_concept_guide' }, { projection: { _id: 0 } }).toArray()
+    lite ? Promise.resolve(null) : db.collection('aiContent').find({ type: 'notes' }, { projection: { _id: 0 } }).toArray(),
+    lite ? Promise.resolve(null) : db.collection('aiContent').find({ type: 'math_concept_guide' }, { projection: { _id: 0 } }).toArray()
   ]);
 
   const chaptersBySub = new Map();
@@ -86,8 +86,9 @@ async function handleGetBootstrap(db, studentUserId) {
   }
 
   return {
+    lite: Boolean(lite),
     subjects: mergedSubjects,
-    questions,
+    ...(questions !== null ? { questions } : {}),
     settings: settings ? { ...settings, negativeMarking: false, negativeMarkValue: 0 } : null,
     chapterStates,
     geminiLocks,
@@ -98,12 +99,61 @@ async function handleGetBootstrap(db, studentUserId) {
     pyqPapers: pyqPapers.sort((a, b) => Number(a.year) - Number(b.year)),
     parentAssignedTests: parentAssignedTests.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20),
     vocabTestHistory: vocabTestHistory.sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0)).slice(0, 50),
-    vocabulary: vocabDocs,
+    ...(vocabDocs !== null ? { vocabulary: vocabDocs } : {}),
     studyPlan,
     dailyMission,
     achievements,
-    aiNotes,
-    mathConceptGuides,
+    ...(aiNotes !== null ? { aiNotes } : {}),
+    ...(mathConceptGuides !== null ? { mathConceptGuides } : {}),
+    syncPulse
+  };
+}
+
+async function handleGetLiveDelta(db, studentUserId) {
+  const tKey = todayKey();
+  const todayMissionKey = `dailyMission:${tKey}`;
+  const [progressDocs, studyPlan] = await Promise.all([
+    db.collection('studentProgress').find({
+      userId: studentUserId,
+      recordType: { $in: ['settings', 'daily_mission', 'sync_pulse', 'chapter_state', 'gemini_lock', 'parent_assigned_test'] }
+    }, { projection: { _id: 0 } }).toArray(),
+    db.collection('studyPlans').findOne({ userId: studentUserId, dateKey: tKey }, { projection: { _id: 0 } })
+  ]);
+
+  const chapterStates = {};
+  const geminiLocks = {};
+  const parentAssignedTests = [];
+  let settings = null;
+  let dailyMission = null;
+  let syncPulse = { parentUpdatedAt: 0, studentUpdatedAt: 0 };
+
+  for (const doc of progressDocs) {
+    if (doc.recordType === 'settings') {
+      settings = doc.value;
+    } else if (doc.recordType === 'daily_mission' && doc.recordKey === todayMissionKey && doc.value && typeof doc.value === 'object') {
+      dailyMission = { dateKey: tKey, chapters: doc.value };
+    } else if (doc.recordType === 'sync_pulse' && doc.value) {
+      syncPulse = {
+        parentUpdatedAt: Number(doc.value.parentUpdatedAt || 0),
+        studentUpdatedAt: Number(doc.value.studentUpdatedAt || 0)
+      };
+    } else if (doc.recordType === 'chapter_state' && doc.chapterId) {
+      chapterStates[doc.chapterId] = doc.value;
+    } else if (doc.recordType === 'gemini_lock' && doc.value && doc.value.scope) {
+      geminiLocks[doc.value.scope] = doc.value;
+    } else if (doc.recordType === 'parent_assigned_test' && doc.value) {
+      parentAssignedTests.push(doc.value);
+    }
+  }
+
+  return {
+    delta: true,
+    settings: settings ? { ...settings, negativeMarking: false, negativeMarkValue: 0 } : null,
+    chapterStates,
+    geminiLocks,
+    parentAssignedTests: parentAssignedTests.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20),
+    studyPlan,
+    dailyMission,
     syncPulse
   };
 }
@@ -115,8 +165,24 @@ module.exports = withAuth(async function handler(req, res) {
 
   if (req.method === 'GET') {
     if (resource === 'bootstrap') {
-      const payload = await handleGetBootstrap(db, studentUserId);
+      const lite = String(req.query?.lite || '') === '1';
+      const payload = await handleGetBootstrap(db, studentUserId, { lite });
       return sendJson(res, 200, { ok: true, ...payload });
+    }
+
+    if (resource === 'liveDelta') {
+      const payload = await handleGetLiveDelta(db, studentUserId);
+      return sendJson(res, 200, { ok: true, ...payload });
+    }
+
+    if (resource === 'contentPack') {
+      const [questions, vocabulary, aiNotes, mathConceptGuides] = await Promise.all([
+        db.collection('questions').find({ disabledByParent: { $ne: true } }, { projection: { _id: 0 } }).toArray(),
+        db.collection('vocabulary').find({}, { projection: { _id: 0 } }).toArray(),
+        db.collection('aiContent').find({ type: 'notes' }, { projection: { _id: 0 } }).toArray(),
+        db.collection('aiContent').find({ type: 'math_concept_guide' }, { projection: { _id: 0 } }).toArray()
+      ]);
+      return sendJson(res, 200, { ok: true, questions, vocabulary, aiNotes, mathConceptGuides });
     }
 
     if (resource === 'chapters') {

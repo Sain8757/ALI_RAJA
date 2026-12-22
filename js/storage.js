@@ -453,12 +453,133 @@
 
   let lastHydrateError = null;
 
+  async function mergeRemoteChapterStates(remoteStates, queueItems = []) {
+    if (!remoteStates) return;
+    const localStates = await getAllChapterStates();
+    const pendingChSet = new Set(
+      (queueItems || [])
+        .filter((q) => !q.synced && q.type === 'chapter_state' && q.payload?.chapterId)
+        .map((q) => q.payload.chapterId)
+    );
+    const mergedStates = {};
+    const allIds = new Set([...Object.keys(localStates), ...Object.keys(remoteStates)]);
+    for (const chId of allIds) {
+      const loc = localStates[chId] || null;
+      const rem = remoteStates[chId] || null;
+      if (!loc) {
+        mergedStates[chId] = rem;
+      } else if (!rem) {
+        mergedStates[chId] = loc;
+      } else if (Number(rem.parentUpdatedAt || 0) > Number(loc.parentUpdatedAt || 0)) {
+        // Parent's explicit Book Matrix Mark/Unmark overrides older student flags
+        mergedStates[chId] = {
+          ...loc,
+          ...rem,
+          notesTimeSec: Math.max(Number(loc.notesTimeSec || 0), Number(rem.notesTimeSec || 0)),
+          vocabTimeSec: Math.max(Number(loc.vocabTimeSec || 0), Number(rem.vocabTimeSec || 0)),
+          ncertTimeSec: Math.max(Number(loc.ncertTimeSec || 0), Number(rem.ncertTimeSec || 0)),
+          videoTimeSec: Math.max(Number(loc.videoTimeSec || 0), Number(rem.videoTimeSec || 0)),
+          conceptTimeSec: Math.max(Number(loc.conceptTimeSec || 0), Number(rem.conceptTimeSec || 0))
+        };
+      } else if (pendingChSet.has(chId) || Number(loc.updatedAt || 0) > Number(rem.updatedAt || 0)) {
+        mergedStates[chId] = { ...rem, ...loc };
+      } else {
+        mergedStates[chId] = { ...loc, ...rem };
+      }
+    }
+    await setKV('chapterStates', mergedStates);
+    try { global.localStorage?.setItem(CH_STATE_LS_BACKUP_KEY, JSON.stringify(mergedStates)); } catch (_e) {}
+  }
+
+  async function applyLiveDeltaFields(data, queueItems = []) {
+    if (data.settings) {
+      await setKV('settings', { ...DEFAULT_SETTINGS, ...data.settings });
+    }
+    if (data.chapterStates) {
+      await mergeRemoteChapterStates(data.chapterStates, queueItems);
+    }
+    if (data.geminiLocks && typeof data.geminiLocks === 'object') {
+      const localLocks = (await getKV('geminiLocks', {})) || {};
+      await setKV('geminiLocks', { ...localLocks, ...data.geminiLocks });
+    }
+    if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
+    if (data.dailyMission && data.dailyMission.dateKey && data.dailyMission.chapters) {
+      const localMission = await getKV('dailyMissionLock', {});
+      if (!localMission || localMission.dateKey !== data.dailyMission.dateKey) {
+        await setKV('dailyMissionLock', data.dailyMission);
+      }
+    }
+    if (Array.isArray(data.parentAssignedTests)) {
+      const pendingAssignedIds = new Set(
+        (queueItems || [])
+          .filter((q) => !q.synced && q.type === 'exam_attempt' && q.payload?.examType === 'parent_assigned_test' && q.payload?.assignedTestId)
+          .map((q) => q.payload.assignedTestId)
+      );
+      const syncedAssigned = pendingAssignedIds.size > 0
+        ? data.parentAssignedTests.map((t) => (t && pendingAssignedIds.has(t.testId) ? { ...t, status: 'completed' } : t))
+        : data.parentAssignedTests;
+      await setKV('parentAssignedTests', syncedAssigned);
+    }
+    if (data.syncPulse && typeof data.syncPulse === 'object') await setKV('syncPulse', data.syncPulse);
+  }
+
+  async function hydrateLiveDelta() {
+    if (!navigator.onLine || !global.ARApi?.fetchLiveDelta || !global.ARApi?.getCsrfToken?.()) return false;
+    try {
+      await Promise.allSettled(Array.from(pendingRemoteSaves));
+      const data = await global.ARApi.fetchLiveDelta();
+      if (!data || !data.ok) return false;
+      const queueItems = await idbGetAll('syncQueue');
+      await applyLiveDeltaFields(data, queueItems);
+      await setKV('lastSyncedAt', Date.now());
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  async function applyParentActionLocally(payload = {}) {
+    if (!payload || typeof payload !== 'object') return false;
+    try {
+      if (payload.settings) {
+        await setKV('settings', { ...DEFAULT_SETTINGS, ...payload.settings });
+      }
+      if (payload.studyPlan !== undefined) {
+        await setKV('studyPlan', payload.studyPlan || null);
+      }
+      const locksToMerge = [];
+      if (payload.lock && payload.lock.scope) locksToMerge.push(payload.lock);
+      if (Array.isArray(payload.unlockedGeminiLocks)) locksToMerge.push(...payload.unlockedGeminiLocks);
+      if (locksToMerge.length > 0) {
+        const localLocks = (await getKV('geminiLocks', {})) || {};
+        const nextLocks = { ...localLocks };
+        for (const lk of locksToMerge) {
+          if (lk && lk.scope) nextLocks[lk.scope] = lk;
+        }
+        await setKV('geminiLocks', nextLocks);
+      }
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
   async function hydrateFromServer() {
     if (!navigator.onLine || !global.ARApi || !global.ARApi.getCsrfToken()) return false;
     lastHydrateError = null;
     try {
       await Promise.allSettled(Array.from(pendingRemoteSaves));
-      const data = await global.ARApi.fetchBootstrapData();
+      let data = null;
+      try {
+        data = await global.ARApi.fetchBootstrapData();
+      } catch (fullErr) {
+        // Fallback to lite bootstrap (all student progress/attempts/settings/subjects without heavy AI notes/questions)
+        if (global.ARApi.fetchBootstrapLite) {
+          data = await global.ARApi.fetchBootstrapLite();
+        } else {
+          throw fullErr;
+        }
+      }
       if (!data || !data.ok) return false;
 
       if (Array.isArray(data.subjects) && data.subjects.length >= 10) {
@@ -468,51 +589,8 @@
       if (Array.isArray(data.questions) && data.questions.length > 0) {
         await setKV('questions', data.questions);
       }
-      if (data.settings) {
-        await setKV('settings', { ...DEFAULT_SETTINGS, ...data.settings });
-      }
       const queueItems = await idbGetAll('syncQueue');
-
-      if (data.chapterStates) {
-        const localStates = await getAllChapterStates();
-        const pendingChSet = new Set(
-          (queueItems || [])
-            .filter((q) => !q.synced && q.type === 'chapter_state' && q.payload?.chapterId)
-            .map((q) => q.payload.chapterId)
-        );
-        const mergedStates = {};
-        const allIds = new Set([...Object.keys(localStates), ...Object.keys(data.chapterStates)]);
-        for (const chId of allIds) {
-          const loc = localStates[chId] || null;
-          const rem = data.chapterStates[chId] || null;
-          if (!loc) {
-            mergedStates[chId] = rem;
-          } else if (!rem) {
-            mergedStates[chId] = loc;
-          } else if (Number(rem.parentUpdatedAt || 0) > Number(loc.parentUpdatedAt || 0)) {
-            // Parent's explicit Book Matrix Mark/Unmark overrides older student flags
-            mergedStates[chId] = {
-              ...loc,
-              ...rem,
-              notesTimeSec: Math.max(Number(loc.notesTimeSec || 0), Number(rem.notesTimeSec || 0)),
-              vocabTimeSec: Math.max(Number(loc.vocabTimeSec || 0), Number(rem.vocabTimeSec || 0)),
-              ncertTimeSec: Math.max(Number(loc.ncertTimeSec || 0), Number(rem.ncertTimeSec || 0)),
-              videoTimeSec: Math.max(Number(loc.videoTimeSec || 0), Number(rem.videoTimeSec || 0)),
-              conceptTimeSec: Math.max(Number(loc.conceptTimeSec || 0), Number(rem.conceptTimeSec || 0))
-            };
-          } else if (pendingChSet.has(chId) || Number(loc.updatedAt || 0) > Number(rem.updatedAt || 0)) {
-            mergedStates[chId] = { ...rem, ...loc };
-          } else {
-            mergedStates[chId] = { ...loc, ...rem };
-          }
-        }
-        await setKV('chapterStates', mergedStates);
-        try { global.localStorage?.setItem(CH_STATE_LS_BACKUP_KEY, JSON.stringify(mergedStates)); } catch (_e) {}
-      }
-      if (data.geminiLocks && typeof data.geminiLocks === 'object') {
-        const localLocks = (await getKV('geminiLocks', {})) || {};
-        await setKV('geminiLocks', { ...localLocks, ...data.geminiLocks });
-      }
+      await applyLiveDeltaFields(data, queueItems);
       if (Array.isArray(data.mistakes)) {
         const pendingMistakeUpdates = (queueItems || []).filter((q) => !q.synced && q.type === 'mistake_update' && q.payload?.questionId);
         const validMistakes = data.mistakes.filter((m) => m && m.questionId);
@@ -618,28 +696,9 @@
           await idbPutMany('vocabulary', mergedVocab, { clearFirst: true });
         }
       }
-      if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
-      if (data.dailyMission && data.dailyMission.dateKey && data.dailyMission.chapters) {
-        const localMission = await getKV('dailyMissionLock', {});
-        if (!localMission || localMission.dateKey !== data.dailyMission.dateKey) {
-          await setKV('dailyMissionLock', data.dailyMission);
-        }
-      }
-      if (Array.isArray(data.parentAssignedTests)) {
-        const pendingAssignedIds = new Set(
-          (queueItems || [])
-            .filter((q) => !q.synced && q.type === 'exam_attempt' && q.payload?.examType === 'parent_assigned_test' && q.payload?.assignedTestId)
-            .map((q) => q.payload.assignedTestId)
-        );
-        const syncedAssigned = pendingAssignedIds.size > 0
-          ? data.parentAssignedTests.map((t) => (t && pendingAssignedIds.has(t.testId) ? { ...t, status: 'completed' } : t))
-          : data.parentAssignedTests;
-        await setKV('parentAssignedTests', syncedAssigned);
-      }
       if (Array.isArray(data.vocabTestHistory)) await setKV('vocabTestHistory', data.vocabTestHistory);
       if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
       if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
-      if (data.syncPulse && typeof data.syncPulse === 'object') await setKV('syncPulse', data.syncPulse);
 
       await setKV('lastSyncedAt', Date.now());
       return true;
@@ -1748,6 +1807,8 @@
     todayKey,
     initSeedData,
     hydrateFromServer,
+    hydrateLiveDelta,
+    applyParentActionLocally,
     syncChaptersFromServer,
     getLastHydrateError: () => lastHydrateError,
     getSettings,

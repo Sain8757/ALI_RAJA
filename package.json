@@ -9,6 +9,7 @@
   "scripts": {
     "bootstrap": "node scripts/bootstrap.js",
     "migrate": "node scripts/migrate.js",
+    "migrate:d1": "node scripts/migrate-mongo-to-d1.js",
     "test": "node tests/verify.js"
   },
   "dependencies": {

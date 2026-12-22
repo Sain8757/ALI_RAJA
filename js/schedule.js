@@ -377,11 +377,18 @@
     if (lockChanged && Object.keys(nextChapters).length > 0) {
       await global.ARStorage.setKV(MISSION_LOCK_KEY, { dateKey, chapters: nextChapters });
     }
+    const parentLockedSet = new Set(Array.isArray(settings?.parentLockedChapters) ? settings.parentLockedChapters : []);
+    const parentUnlockedSet = new Set(Array.isArray(settings?.parentUnlockedChapters) ? settings.parentUnlockedChapters : []);
+
     let prevDone = true;
     let prevLabel = '';
     let activeTrack = null;
     const sequencedItems = items.map((it, idx) => {
-      const unlocked = isSundayRevisionOnly ? true : (idx === 0 ? true : prevDone);
+      const chId = it.chapter?.id || '';
+      const lockedByParent = Boolean(chId && parentLockedSet.has(chId));
+      const unlockedByParent = Boolean(chId && parentUnlockedSet.has(chId) && !lockedByParent);
+      const seqUnlocked = isSundayRevisionOnly ? true : (idx === 0 ? true : prevDone);
+      const unlocked = lockedByParent ? false : (unlockedByParent ? true : seqUnlocked);
       if (unlocked && !it.completed && !activeTrack) activeTrack = it;
       const out = {
         ...it,
@@ -389,7 +396,9 @@
         assignmentType: it.overrideReason === 'weak_retry' || isSundayRevisionOnly ? 'revision' : 'original',
         unlocked,
         locked: !unlocked,
-        lockedByLabel: unlocked ? '' : prevLabel
+        lockedByParent,
+        unlockedByParent,
+        lockedByLabel: unlocked ? '' : (lockedByParent ? 'Parent Lock' : prevLabel)
       };
       prevDone = prevDone && Boolean(it.completed);
       prevLabel = it.label || it.key;
@@ -469,8 +478,23 @@
     return text;
   }
 
-  function isChapterLockedByDailySequence(chapterId, subjects, dailyMission) {
-    if (!chapterId || !dailyMission || dailyMission.isSundayRevisionOnly) return { locked: false };
+  function isChapterLockedByDailySequence(chapterId, subjects, dailyMission, settings = null) {
+    if (!chapterId) return { locked: false };
+    const parentLockedSet = new Set(Array.isArray(settings?.parentLockedChapters) ? settings.parentLockedChapters : []);
+    const parentUnlockedSet = new Set(Array.isArray(settings?.parentUnlockedChapters) ? settings.parentUnlockedChapters : []);
+    if (parentLockedSet.has(chapterId)) {
+      return {
+        locked: true,
+        lockedByParent: true,
+        trackItem: null,
+        lockedByLabel: 'Parent Lock',
+        message: 'Parent ne is chapter ko lock kiya hai. Unlock karne ke liye Parent se kahein.'
+      };
+    }
+    if (parentUnlockedSet.has(chapterId)) {
+      return { locked: false, unlockedByParent: true };
+    }
+    if (!dailyMission || dailyMission.isSundayRevisionOnly) return { locked: false };
     // ONLY lock a chapter if it is actually one of today's assigned daily chapters AND its turn hasn't come yet.
     // All other (unassigned) chapters remain completely unlocked!
     const assignedItem = (Array.isArray(dailyMission.items) ? dailyMission.items : [])

@@ -568,10 +568,24 @@
     return true;
   }
 
+  const HEAVY_PARENT_CONTENT_ACTIONS = new Set([
+    'save_questions',
+    'import_notes_json',
+    'import_doc_json',
+    'import_vocab_json',
+    'import_pyq_json',
+    'import_math_concept_guide',
+    'pregenerate_chapter_ai',
+    'restore_backup'
+  ]);
+
   async function applyIncomingParentUpdate(remoteParentTs, actionLabel = '') {
     if (!remoteParentTs || remoteParentTs <= knownParentUpdatedAt) return false;
     knownParentUpdatedAt = remoteParentTs;
-    const synced = await global.ARStorage.hydrateFromServer();
+    const useFullBootstrap = HEAVY_PARENT_CONTENT_ACTIONS.has(String(actionLabel || '')) || !global.ARStorage?.hydrateLiveDelta;
+    const synced = useFullBootstrap
+      ? await global.ARStorage.hydrateFromServer()
+      : ((await global.ARStorage.hydrateLiveDelta()) || (await global.ARStorage.hydrateFromServer()));
     if (!synced) return false;
     global.ARPractice?.resetChapterRemoteSyncCache?.();
     if (actionLabel === 'send_custom_push' || !actionLabel) {
@@ -586,9 +600,18 @@
       await navigate(currentRouteState.route || 'dashboard', currentRouteState.params || {}, { isLiveSyncRefresh: true });
       showToast('Parent ne naya task / update bheja — live synced ✓', 'info');
     } else {
-      pendingStudentLiveRefresh = true;
-      await global.ARPractice?.refreshActiveChapter?.();
-      showToast('Parent update synced (current kaam ke baad dikhega) ✓', 'info');
+      const inChapterWithoutActiveQuiz = currentRouteState.route === 'chapter'
+        && !document.querySelector('#main-content .option-btn')
+        && !document.querySelector('dialog[open]');
+      if (inChapterWithoutActiveQuiz && actionLabel === 'toggle_chapter_lock') {
+        pendingStudentLiveRefresh = false;
+        await navigate(currentRouteState.route, currentRouteState.params || {}, { isLiveSyncRefresh: true });
+        showToast('Parent ne chapter lock update kiya — live synced ✓', 'info');
+      } else {
+        pendingStudentLiveRefresh = true;
+        await global.ARPractice?.refreshActiveChapter?.();
+        showToast('Parent update synced ✓', 'info');
+      }
     }
     return true;
   }
@@ -778,12 +801,29 @@
     }
 
     const cachedSubs = await global.ARStorage.getSubjects();
-    const canInstantLaunch = authRes.user.role === 'student' && Array.isArray(cachedSubs) && cachedSubs.length >= 10 && !hasRefreshParam;
+    const hasWarmCache = Array.isArray(cachedSubs) && cachedSubs.length >= 10 && !hasRefreshParam;
+    const canInstantLaunch = authRes.user.role === 'student' && hasWarmCache;
+    const canParentFastLaunch = authRes.user.role === 'parent' && hasWarmCache;
     let backgroundSyncPromise = null;
     if (navigator.onLine) {
-      if (!canInstantLaunch) {
+      if (canParentFastLaunch) {
+        // Fast parent launch: sync lightweight liveDelta immediately (~100ms) and refresh heavy bootstrap in background
+        await (global.ARStorage.hydrateLiveDelta ? global.ARStorage.hydrateLiveDelta() : Promise.resolve());
+        backgroundSyncPromise = (async () => {
+          try {
+            const ok = await global.ARStorage.hydrateFromServer();
+            if (ok && global.ARAuth?.isParent?.()) {
+              await global.ARParent.renderParentDashboard(main, { preserveScrollY: global.scrollY || 0, skipSync: true });
+            }
+          } catch (_e) {}
+        })();
+      } else if (!canInstantLaunch) {
         await (global.ARStorage.flushAllPending ? global.ARStorage.flushAllPending() : global.ARStorage.flushSyncQueue());
-        await global.ARStorage.hydrateFromServer();
+        const hydratedOk = await global.ARStorage.hydrateFromServer();
+        if (!hydratedOk) {
+          const errMsg = global.ARStorage.getLastHydrateError?.() || 'Server sync slow ya fail hua';
+          showToast(`Data sync warning: ${errMsg}. Refresh karke retry karein.`, 'warning');
+        }
       } else {
         backgroundSyncPromise = (async () => {
           try {

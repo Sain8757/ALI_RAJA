@@ -396,6 +396,74 @@ module.exports = withAuth(async function handler(req, res) {
     return sendJson(res, 200, { ok: true, lock: nextVal });
   }
 
+  if (action === 'toggle_chapter_lock') {
+    const chapterId = String(body.chapterId || '').trim();
+    const lockState = ['lock', 'unlock', 'auto'].includes(body.lockState)
+      ? body.lockState
+      : (body.locked === true ? 'lock' : (body.locked === false ? 'unlock' : 'auto'));
+    if (!chapterId) return sendError(res, 400, 'chapterId is required.', 'BAD_REQUEST');
+
+    const settingsDoc = await db.collection('studentProgress').findOne({ userId: student.userId, recordKey: 'settings' });
+    const prevSettings = (settingsDoc && settingsDoc.value) || {};
+    const lockedSet = new Set(Array.isArray(prevSettings.parentLockedChapters) ? prevSettings.parentLockedChapters : []);
+    const unlockedSet = new Set(Array.isArray(prevSettings.parentUnlockedChapters) ? prevSettings.parentUnlockedChapters : []);
+
+    if (lockState === 'lock') {
+      lockedSet.add(chapterId);
+      unlockedSet.delete(chapterId);
+    } else if (lockState === 'unlock') {
+      lockedSet.delete(chapterId);
+      unlockedSet.add(chapterId);
+    } else {
+      lockedSet.delete(chapterId);
+      unlockedSet.delete(chapterId);
+    }
+
+    const nextSettings = {
+      ...prevSettings,
+      parentLockedChapters: Array.from(lockedSet),
+      parentUnlockedChapters: Array.from(unlockedSet)
+    };
+
+    const ops = [
+      db.collection('studentProgress').updateOne(
+        { userId: student.userId, recordKey: 'settings' },
+        { $set: { userId: student.userId, recordKey: 'settings', recordType: 'settings', value: nextSettings, updatedAt: now } },
+        { upsert: true }
+      )
+    ];
+
+    // If explicitly unlocking a chapter, also clear any failed Gemini test/daily locks for that chapter
+    const unlockedGeminiLocks = [];
+    if (lockState === 'unlock') {
+      for (const prefix of ['daily_chapter', 'chapter_test', 'chapter_practice']) {
+        const scope = `${prefix}:${chapterId}`;
+        const lockRecKey = `gemini_lock:${scope}`;
+        ops.push(
+          db.collection('studentProgress').findOne({ userId: student.userId, recordKey: lockRecKey }).then(async (doc) => {
+            if (doc?.value?.locked) {
+              const nextVal = { ...doc.value, locked: false, unlockedByParent: true, unlockedAt: Date.now() };
+              unlockedGeminiLocks.push(nextVal);
+              await db.collection('studentProgress').updateOne(
+                { userId: student.userId, recordKey: lockRecKey },
+                { $set: { value: nextVal, updatedAt: now } }
+              );
+            }
+          })
+        );
+      }
+    }
+
+    await Promise.all(ops);
+    return sendJson(res, 200, {
+      ok: true,
+      chapterId,
+      lockState,
+      settings: nextSettings,
+      unlockedGeminiLocks
+    });
+  }
+
   if (action === 'assign_custom_test') {
     const chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
       .map((id) => String(id || '').trim())

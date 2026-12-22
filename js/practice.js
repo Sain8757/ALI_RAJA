@@ -1184,7 +1184,7 @@
     if (global.ARSchedule?.getDailyFourChapterMission && global.ARSchedule?.isChapterLockedByDailySequence) {
       try {
         const dailyMission = await global.ARSchedule.getDailyFourChapterMission(subjects, stats.chapterStats, new Date(), { settings, chapterStates: updatedStates });
-        const lockCheck = global.ARSchedule.isChapterLockedByDailySequence(chapterId, subjects, dailyMission);
+        const lockCheck = global.ARSchedule.isChapterLockedByDailySequence(chapterId, subjects, dailyMission, settings);
         if (lockCheck && lockCheck.locked) {
           const active = dailyMission.activeTrack;
           global.ARSchedule.announceVoiceEvent?.('sequence_locked', {

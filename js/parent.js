@@ -851,14 +851,16 @@
     }
   }
 
-  async function rerenderParentPreservingScroll(container) {
+  let cachedServerMeta = null;
+
+  async function rerenderParentPreservingScroll(container, opts = {}) {
     if (!container) return;
     const preserveScrollY = global.scrollY || 0;
     const openAccIndices = [...container.querySelectorAll('details.par-acc')].map((el) => el.hasAttribute('open'));
     const curHeight = container.offsetHeight || 0;
     if (curHeight > 0) container.style.minHeight = `${curHeight}px`;
     try {
-      await renderParentDashboard(container, { preserveScrollY, openAccIndices, skipSync: true });
+      await renderParentDashboard(container, { preserveScrollY, openAccIndices, skipSync: true, skipOverview: Boolean(opts.skipOverview) });
     } finally {
       container.style.minHeight = '';
       if (preserveScrollY > 0) {
@@ -902,7 +904,12 @@
         } else if (canSafelyAutoRefreshParent(activeParentContainer)) {
           pendingParentLiveRefresh = false;
           lastParentFullHydrateAt = now;
-          await global.ARStorage.hydrateFromServer();
+          const useFullSync = ['exam_submit', 'vocabTestHistory', 'studentDoubt'].some((tag) => actName.includes(tag));
+          if (useFullSync || !global.ARStorage?.hydrateLiveDelta) {
+            await global.ARStorage.hydrateFromServer();
+          } else {
+            await global.ARStorage.hydrateLiveDelta();
+          }
           await rerenderParentPreservingScroll(activeParentContainer);
           updateParentSyncPill(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, false);
         } else {
@@ -1018,7 +1025,7 @@
     const readyPyqCount = pyqYears.filter((yr) => (pyqQsByYear.get(yr)?.length || 0) > 0 || Boolean(pyqByYear.get(yr)?.uploadId)).length;
     const selectedPyqYear = Number(global._parentPyqYear) >= 2016 && Number(global._parentPyqYear) <= 2026 ? Number(global._parentPyqYear) : 2026;
 
-    let serverMeta = {
+    let serverMeta = cachedServerMeta ? { ...cachedServerMeta } : {
       sessions: [],
       studyPlan: null,
       tomorrowPlan: null,
@@ -1030,9 +1037,10 @@
       geminiKeys: [],
       envGeminiKeyConfigured: false
     };
-    if (navigator.onLine) {
+    if (navigator.onLine && !(renderOptions.skipOverview && cachedServerMeta)) {
       try {
         serverMeta = await global.ARApi.getParentOverview();
+        cachedServerMeta = serverMeta;
       } catch (_err) {}
     }
     const effectiveSettings = serverMeta.studentSettings ? { ...settings, ...serverMeta.studentSettings } : settings;
@@ -1879,6 +1887,7 @@
                         </div>
                         ${ch?.id ? `
                           <div class="row-wrap" style="gap:6px;margin-bottom:6px;">
+                            <button type="button" class="btn ${isLockedSeq ? 'btn-primary' : 'btn-warning'} btn-sm" data-par-lock-ch="${esc(ch.id)}" data-par-lock-next="${isLockedSeq ? 'unlock' : 'lock'}" ${!navigator.onLine ? 'disabled' : ''}>${isLockedSeq ? '🔓 Unlock' : '🔒 Lock'}</button>
                             <button type="button" class="btn btn-danger btn-sm" data-par-rm-today="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>× Remove</button>
                             <button type="button" class="btn btn-secondary btn-sm" data-par-pin-ch="${esc(ch.id)}" ${!navigator.onLine ? 'disabled' : ''}>★ Priority</button>
                           </div>
@@ -2498,6 +2507,29 @@
         });
       });
 
+      panel.querySelectorAll('[data-par-lock-ch]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const chapterId = btn.getAttribute('data-par-lock-ch');
+          const lockState = btn.getAttribute('data-par-lock-next') || 'lock';
+          if (!chapterId) return;
+          btn.disabled = true;
+          try {
+            const res = await global.ARApi.parentAction('toggle_chapter_lock', { chapterId, lockState });
+            await global.ARStorage?.applyParentActionLocally?.(res);
+            if (res?.settings) {
+              effectiveSettings = res.settings;
+              if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
+            }
+            const chTitle = chapterMap.get(chapterId)?.title || chapterId;
+            global.ARApp.showToast(`"${chTitle}" ${lockState === 'unlock' ? 'Unlocked 🔓' : 'Locked 🔒'} — Ali ke app me sync ho raha hai ✓`, 'success');
+            await rerenderParentPreservingScroll(container, { skipOverview: true });
+          } catch (err) {
+            btn.disabled = !navigator.onLine;
+            global.ARApp.showToast(err.message || 'Could not update chapter lock.', 'danger');
+          }
+        });
+      });
+
       panel.querySelectorAll('[data-par-swap-btn]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const trackKey = btn.getAttribute('data-par-swap-btn');
@@ -2511,14 +2543,18 @@
               trackKey,
               chapterId
             });
+            await global.ARStorage?.applyParentActionLocally?.(res);
             if (res?.settings) {
               effectiveSettings = res.settings;
-              await global.ARStorage.saveSettings(res.settings);
+              if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
             }
-            if (res?.studyPlan) serverMeta.studyPlan = res.studyPlan;
+            if (res?.studyPlan) {
+              serverMeta.studyPlan = res.studyPlan;
+              if (cachedServerMeta) cachedServerMeta.studyPlan = res.studyPlan;
+            }
             const chTitle = chapterMap.get(chapterId)?.title || chapterId;
             global.ARApp.showToast(`${trackKey.toUpperCase()} chapter changed to "${chTitle}" ✓`, 'success');
-            await rerenderParentPreservingScroll(container);
+            await rerenderParentPreservingScroll(container, { skipOverview: true });
           } catch (err) {
             btn.disabled = !navigator.onLine;
             global.ARApp.showToast(err.message || 'Could not change chapter.', 'danger');
@@ -2532,13 +2568,17 @@
           btn.disabled = true;
           try {
             const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode: 'remove', chapterId });
+            await global.ARStorage?.applyParentActionLocally?.(res);
             if (res?.settings) {
               effectiveSettings = res.settings;
-              await global.ARStorage.saveSettings(res.settings);
+              if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
             }
-            if (res?.studyPlan) serverMeta.studyPlan = res.studyPlan;
+            if (res?.studyPlan) {
+              serverMeta.studyPlan = res.studyPlan;
+              if (cachedServerMeta) cachedServerMeta.studyPlan = res.studyPlan;
+            }
             global.ARApp.showToast('Chapter removed from Today ✓', 'success');
-            await rerenderParentPreservingScroll(container);
+            await rerenderParentPreservingScroll(container, { skipOverview: true });
           } catch (err) {
             btn.disabled = !navigator.onLine;
             global.ARApp.showToast(err.message || 'Could not remove chapter.', 'danger');
@@ -2552,12 +2592,13 @@
           btn.disabled = true;
           try {
             const res = await global.ARApi.parentAction('pin_priority_chapter', { chapterId });
+            await global.ARStorage?.applyParentActionLocally?.(res);
             if (res?.settings) {
               effectiveSettings = res.settings;
-              await global.ARStorage.saveSettings(res.settings);
+              if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
             }
             global.ARApp.showToast('Pinned as priority chapter ✓', 'success');
-            await rerenderParentPreservingScroll(container);
+            await rerenderParentPreservingScroll(container, { skipOverview: true });
           } catch (err) {
             btn.disabled = !navigator.onLine;
             global.ARApp.showToast(err.message || 'Could not pin chapter.', 'danger');
@@ -2569,12 +2610,17 @@
         if (btn) btn.disabled = true;
         try {
           const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode: 'clear_excluded' });
+          await global.ARStorage?.applyParentActionLocally?.(res);
           if (res?.settings) {
             effectiveSettings = res.settings;
-            await global.ARStorage.saveSettings(res.settings);
+            if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
+          }
+          if (res?.studyPlan) {
+            serverMeta.studyPlan = res.studyPlan;
+            if (cachedServerMeta) cachedServerMeta.studyPlan = res.studyPlan;
           }
           global.ARApp.showToast('All removed chapters restored for Today ✓', 'success');
-          await rerenderParentPreservingScroll(container);
+          await rerenderParentPreservingScroll(container, { skipOverview: true });
         } catch (err) {
           if (btn) btn.disabled = !navigator.onLine;
           global.ARApp.showToast(err.message || 'Could not restore chapters.', 'danger');
@@ -2588,13 +2634,17 @@
         if (btn) btn.disabled = true;
         try {
           const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode: 'add', chapterId: chId });
+          await global.ARStorage?.applyParentActionLocally?.(res);
           if (res?.settings) {
             effectiveSettings = res.settings;
-            await global.ARStorage.saveSettings(res.settings);
+            if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
           }
-          if (res?.studyPlan) serverMeta.studyPlan = res.studyPlan;
+          if (res?.studyPlan) {
+            serverMeta.studyPlan = res.studyPlan;
+            if (cachedServerMeta) cachedServerMeta.studyPlan = res.studyPlan;
+          }
           global.ARApp.showToast('Chapter added to Today / Sunday ✓', 'success');
-          await rerenderParentPreservingScroll(container);
+          await rerenderParentPreservingScroll(container, { skipOverview: true });
         } catch (err) {
           if (btn) btn.disabled = !navigator.onLine;
           global.ARApp.showToast(err.message || 'Could not add chapter.', 'danger');
@@ -2608,8 +2658,9 @@
           try {
             await global.ARApi.parentAction('delete_assigned_test', { testId });
             serverMeta.assignedTests = (serverMeta.assignedTests || []).filter((t) => t.testId !== testId);
+            if (cachedServerMeta) cachedServerMeta.assignedTests = serverMeta.assignedTests;
             global.ARApp.showToast('Weekly / Assigned Test removed ✓', 'success');
-            await rerenderParentPreservingScroll(container);
+            await rerenderParentPreservingScroll(container, { skipOverview: true });
           } catch (err) {
             btn.disabled = !navigator.onLine;
             global.ARApp.showToast(err.message || 'Could not remove test.', 'danger');
@@ -4847,10 +4898,15 @@
         global._parentMtxSub = subId;
         global._parentMtxStatus = stFilter;
         const subObj = subjectMap.get(subId);
+        const parentLockedSet = new Set(Array.isArray(effectiveSettings?.parentLockedChapters) ? effectiveSettings.parentLockedChapters : []);
+        const parentUnlockedSet = new Set(Array.isArray(effectiveSettings?.parentUnlockedChapters) ? effectiveSettings.parentUnlockedChapters : []);
+        const todayAssignedSet = new Set(Array.isArray(serverMeta?.studyPlan?.targetChapterIds) ? serverMeta.studyPlan.targetChapterIds : []);
+        const tomorrowAssignedSet = new Set(Array.isArray(serverMeta?.tomorrowPlan?.targetChapterIds) ? serverMeta.tomorrowPlan.targetChapterIds : []);
         const list = (subObj?.chapters || []).filter((ch) => {
           const stat = summary.chapterStats[ch.id] || {};
           const done = stat.sectionsCompletedCount || 0;
-          const isLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
+          const isGeminiLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
+          const isLocked = parentLockedSet.has(ch.id) || isGeminiLocked;
           if (stFilter === 'untouched') return done === 0;
           if (stFilter === 'progress') return done > 0 && done < 5;
           if (stFilter === 'done') return done === 5;
@@ -4874,7 +4930,12 @@
               const st = summary.chapterStats[ch.id] || {};
               const chState = chapterStates[ch.id] || {};
               const hasVid = Boolean(chState.videoDone || chState.videoDoneByParent || (chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean)));
-              const isLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
+              const isGeminiLocked = Boolean(geminiLocks?.[`daily_chapter:${ch.id}`]?.locked || geminiLocks?.[`chapter_test:${ch.id}`]?.locked);
+              const isParentLocked = parentLockedSet.has(ch.id);
+              const isParentUnlocked = parentUnlockedSet.has(ch.id);
+              const isLocked = isParentLocked || isGeminiLocked;
+              const isTodayAssigned = todayAssignedSet.has(ch.id);
+              const isTmrwAssigned = tomorrowAssignedSet.has(ch.id);
               const wordsCount = vocabCountByChapter.get(ch.id) || 0;
               const vocabReqMin = Math.round((wordsCount * vocabSecPerWord) / 60);
               const ncertDone = Boolean(chState.ncertDone || chState.ncertDoneByParent);
@@ -4885,13 +4946,30 @@
               `;
               const hasChapterPdf = Boolean(ch.ncertPdf && ch.ncertPdf.uploadId);
               return `
-                <div class="par-item-card">
+                <div class="par-item-card" style="${isParentLocked ? 'border-color:#f59e0b;background:#fffbeb;' : ''}">
                   <div class="par-item-head">
                     <strong>${esc(ch.title)}</strong>
                     <div class="row-wrap" style="gap:4px;">
                       <span class="badge ${hasChapterPdf ? 'badge-success' : 'badge-neutral'}">${hasChapterPdf ? 'PDF ✓' : 'No PDF'}</span>
-                      ${isLocked ? '<span class="badge badge-warning">Locked</span>' : `<span class="badge ${st.isCompleted ? 'badge-success' : 'badge-navy'}">${st.sectionsCompletedCount || 0}/5</span>`}
+                      ${isParentLocked
+                        ? '<span class="badge badge-danger">🔒 Parent Locked</span>'
+                        : (isGeminiLocked
+                          ? '<span class="badge badge-warning">🔒 Test Locked</span>'
+                          : (isParentUnlocked
+                            ? '<span class="badge badge-success">🔓 Unlocked</span>'
+                            : `<span class="badge ${st.isCompleted ? 'badge-success' : 'badge-navy'}">${st.sectionsCompletedCount || 0}/5</span>`))}
                     </div>
+                  </div>
+                  <div class="row-wrap" style="gap:5px;margin-bottom:6px;">
+                    <button type="button" class="btn ${isLocked ? 'btn-primary' : 'btn-warning'} btn-sm" data-mtx-lock="${esc(ch.id)}" data-mtx-lock-next="${isLocked ? 'unlock' : 'lock'}" ${!navigator.onLine ? 'disabled' : ''}>
+                      ${isLocked ? '🔓 Unlock' : '🔒 Lock'}
+                    </button>
+                    <button type="button" class="btn ${isTodayAssigned ? 'btn-success' : 'btn-secondary'} btn-sm" data-mtx-assign-today="${esc(ch.id)}" data-mtx-assign-mode="${isTodayAssigned ? 'remove' : 'add'}" ${!navigator.onLine ? 'disabled' : ''}>
+                      ${isTodayAssigned ? '✓ Today' : '+ Today'}
+                    </button>
+                    <button type="button" class="btn ${isTmrwAssigned ? 'btn-success' : 'btn-secondary'} btn-sm" data-mtx-assign-tmrw="${esc(ch.id)}" data-mtx-assign-mode="${isTmrwAssigned ? 'remove' : 'append'}" ${!navigator.onLine ? 'disabled' : ''}>
+                      ${isTmrwAssigned ? '✓ Kal' : '+ Kal'}
+                    </button>
                   </div>
                   <div class="par-item-metrics">
                     ${chipBtn('Vid', 'videoDone', hasVid)}
@@ -4925,12 +5003,78 @@
             try {
               const res = await global.ARApi.parentAction('parent_set_chapter_section', { chapterId, field, value });
               if (res?.chapterState) chapterStates[chapterId] = res.chapterState;
-              await global.ARStorage.hydrateFromServer();
+              await (global.ARStorage.hydrateLiveDelta ? global.ARStorage.hydrateLiveDelta() : global.ARStorage.hydrateFromServer());
               global.ARApp.showToast(`${field.replace('Done', '')} ${value ? 'marked complete ✓' : 'unmarked'}.`, 'success');
-              rerenderParentPreservingScroll(container);
+              rerenderParentPreservingScroll(container, { skipOverview: true });
             } catch (err) {
               btn.disabled = false;
               global.ARApp.showToast(err.message || 'Could not update section.', 'danger');
+            }
+          });
+        });
+
+        mtxBody.querySelectorAll('[data-mtx-lock]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chapterId = btn.getAttribute('data-mtx-lock');
+            const lockState = btn.getAttribute('data-mtx-lock-next') || 'lock';
+            btn.disabled = true;
+            try {
+              const res = await global.ARApi.parentAction('toggle_chapter_lock', { chapterId, lockState });
+              await global.ARStorage?.applyParentActionLocally?.(res);
+              if (res?.settings) {
+                effectiveSettings = res.settings;
+                if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
+              }
+              global.ARApp.showToast(`Chapter ${lockState === 'unlock' ? 'Unlocked 🔓' : 'Locked 🔒'} ✓`, 'success');
+              rerenderParentPreservingScroll(container, { skipOverview: true });
+            } catch (err) {
+              btn.disabled = !navigator.onLine;
+              global.ARApp.showToast(err.message || 'Could not update lock.', 'danger');
+            }
+          });
+        });
+
+        mtxBody.querySelectorAll('[data-mtx-assign-today]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chapterId = btn.getAttribute('data-mtx-assign-today');
+            const mode = btn.getAttribute('data-mtx-assign-mode') || 'add';
+            btn.disabled = true;
+            try {
+              const res = await global.ARApi.parentAction('parent_manage_today_chapter', { mode, chapterId });
+              await global.ARStorage?.applyParentActionLocally?.(res);
+              if (res?.settings) {
+                effectiveSettings = res.settings;
+                if (cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
+              }
+              if (res?.studyPlan) {
+                serverMeta.studyPlan = res.studyPlan;
+                if (cachedServerMeta) cachedServerMeta.studyPlan = res.studyPlan;
+              }
+              global.ARApp.showToast(mode === 'remove' ? 'Today plan se remove kiya ✓' : 'Today ke liye Assign kiya ✓', 'success');
+              rerenderParentPreservingScroll(container, { skipOverview: true });
+            } catch (err) {
+              btn.disabled = !navigator.onLine;
+              global.ARApp.showToast(err.message || 'Could not update Today plan.', 'danger');
+            }
+          });
+        });
+
+        mtxBody.querySelectorAll('[data-mtx-assign-tmrw]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const chapterId = btn.getAttribute('data-mtx-assign-tmrw');
+            const mode = btn.getAttribute('data-mtx-assign-mode') || 'append';
+            btn.disabled = true;
+            try {
+              const res = await global.ARApi.parentAction('assign_tomorrow', { mode, chapterId, targetDate: 'tomorrow' });
+              if (res?.tomorrowPlan) {
+                serverMeta.tomorrowPlan = res.tomorrowPlan;
+                if (cachedServerMeta) cachedServerMeta.tomorrowPlan = res.tomorrowPlan;
+              }
+              global.ARApp.showToast(mode === 'remove' ? 'Kal ke plan se remove kiya ✓' : 'Kal ke liye Assign kiya ✓', 'success');
+              rerenderParentPreservingScroll(container, { skipOverview: true });
+            } catch (err) {
+              btn.disabled = !navigator.onLine;
+              global.ARApp.showToast(err.message || 'Could not update Kal plan.', 'danger');
             }
           });
         });
@@ -6592,11 +6736,18 @@
               mathStart: panel.querySelector('#pt-tt-math')?.value || '20:05'
             }
           });
-          if (res.settings) await global.ARStorage.saveSettings(res.settings);
-          if (res.studyPlan) serverMeta.studyPlan = res.studyPlan;
-          if (res.tomorrowPlan) serverMeta.tomorrowPlan = res.tomorrowPlan;
+          await global.ARStorage?.applyParentActionLocally?.(res);
+          if (res.settings && cachedServerMeta) cachedServerMeta.studentSettings = res.settings;
+          if (res.studyPlan) {
+            serverMeta.studyPlan = res.studyPlan;
+            if (cachedServerMeta) cachedServerMeta.studyPlan = res.studyPlan;
+          }
+          if (res.tomorrowPlan) {
+            serverMeta.tomorrowPlan = res.tomorrowPlan;
+            if (cachedServerMeta) cachedServerMeta.tomorrowPlan = res.tomorrowPlan;
+          }
           global.ARApp.showToast(planDateTarget === 'tomorrow' ? "Tomorrow's plan & rules saved!" : "Today's targets & rules saved!", 'success');
-          rerenderParentPreservingScroll(container);
+          rerenderParentPreservingScroll(container, { skipOverview: true });
         } catch (err) {
           global.ARApp.showToast(err.message || 'Could not update targets.', 'danger');
         }
