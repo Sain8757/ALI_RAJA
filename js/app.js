@@ -603,10 +603,18 @@
       const inChapterWithoutActiveQuiz = currentRouteState.route === 'chapter'
         && !document.querySelector('#main-content .option-btn')
         && !document.querySelector('dialog[open]');
-      if (inChapterWithoutActiveQuiz && actionLabel === 'toggle_chapter_lock') {
+      const liveChapterActions = new Set([
+        'toggle_chapter_lock',
+        'parent_manage_today_chapter',
+        'unlock_gemini_lock',
+        'parent_set_chapter_section',
+        'set_targets',
+        'pin_priority_chapter'
+      ]);
+      if (inChapterWithoutActiveQuiz && liveChapterActions.has(String(actionLabel || ''))) {
         pendingStudentLiveRefresh = false;
         await navigate(currentRouteState.route, currentRouteState.params || {}, { isLiveSyncRefresh: true });
-        showToast('Parent ne chapter lock update kiya — live synced ✓', 'info');
+        showToast('Parent update live synced ✓', 'info');
       } else {
         pendingStudentLiveRefresh = true;
         await global.ARPractice?.refreshActiveChapter?.();

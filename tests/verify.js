@@ -1177,6 +1177,18 @@ async function run() {
     }
   }
 
+  console.log('9. Verifying Cloudflare D1 adapter serialization and key extraction...');
+  const { D1_TABLES, serializeDoc, deserializeDoc, extractDocKey } = require('../lib/d1');
+  assert(D1_TABLES.includes('users') && D1_TABLES.includes('examAttempts') && D1_TABLES.includes('studentProgress'));
+  const sampleDate = new Date('2026-12-22T03:00:00.000Z');
+  const sampleBuf = Buffer.from('pdf-chunk-ok');
+  const roundTrip = deserializeDoc(serializeDoc({ d: sampleDate, b: sampleBuf, n: 42 }));
+  assert(roundTrip.d instanceof Date && roundTrip.d.toISOString() === sampleDate.toISOString());
+  assert(Buffer.isBuffer(roundTrip.b) && roundTrip.b.toString('utf8') === 'pdf-chunk-ok');
+  assert.strictEqual(roundTrip.n, 42);
+  assert.strictEqual(extractDocKey('studentProgress', { userId: 'u1', recordKey: 'settings' }), 'u1::settings');
+  assert.strictEqual(extractDocKey('examAttempts', { attemptId: 'att-1' }), 'att-1');
+
   console.log('ALL VERIFICATION CHECKS PASSED!');
 }
 

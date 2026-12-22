@@ -320,7 +320,7 @@
       return;
     }
 
-    const [subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams] = await Promise.all([
+    const [subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams, settings] = await Promise.all([
       global.ARStorage.getSubjects(),
       global.ARStorage.getQuestions(),
       global.ARStorage.getAllAttempts(),
@@ -328,7 +328,8 @@
       global.ARStorage.getAllMistakes(),
       global.ARStorage.getAllChapterStates(),
       global.ARStorage.getChapterTestResults(),
-      global.ARStorage.getDailyChapterExamResults()
+      global.ARStorage.getDailyChapterExamResults(),
+      global.ARStorage.getSettings()
     ]);
 
     if (renderToken !== subjectsRenderSeq) return;
@@ -336,6 +337,12 @@
     const stats = global.ARAnalytics.buildChapterAndSubjectStats({
       subjects, questions, attempts, mockExams, mistakes, chapterStates, chapterTests, dailyChapterExams
     });
+    let dailyMission = null;
+    try {
+      if (global.ARSchedule?.getDailyFourChapterMission) {
+        dailyMission = await global.ARSchedule.getDailyFourChapterMission(subjects, stats.chapterStats, new Date(), { settings, chapterStates });
+      }
+    } catch (_dmErr) {}
 
     const esc = global.ARAnalytics.escapeHtml;
     const selectedSubject = currentSectionFilter === 'all' ? null : subjects.find((subject) => subject.id === currentSectionFilter) || null;
@@ -392,13 +399,19 @@
         const chStat = stats.chapterStats[ch.id] || {
           totalQuestionsInBank: 0, attemptsCount: 0, accuracy: 0, progressPct: 0, revisionStatus: 'Not Started', sectionsCompletedCount: 0
         };
+        const lockCheck = global.ARSchedule?.isChapterLockedByDailySequence?.(ch.id, subjects, dailyMission, settings);
+        const isLocked = Boolean(lockCheck && lockCheck.locked);
+        const lockBadgeHtml = isLocked
+          ? `<span class="badge ${lockCheck.lockedByParent ? 'badge-danger' : 'badge-warning'}">🔒 ${lockCheck.lockedByParent ? 'Parent Locked' : 'Locked'}</span>`
+          : '';
         return `
-          <article class="card chapter-card">
+          <article class="card chapter-card" style="${isLocked ? 'border:1.5px dashed #f59e0b;opacity:0.88;' : ''}">
             <div class="row-wrap" style="justify-content:space-between;">
               <span class="small-note" style="font-weight:700;color:var(--sky-700);">
                 ${esc(ch.bookCode || '')} ${ch.pages ? `• pp. ${esc(ch.pages)}` : ''}
               </span>
               <div class="row-wrap" style="gap:6px;">
+                ${lockBadgeHtml}
                 ${difficultyBadge(ch.difficulty)}
                 ${revisionBadge(chStat.revisionStatus)}
               </div>
