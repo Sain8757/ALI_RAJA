@@ -527,10 +527,10 @@
     }
     if (data.studyPlan !== undefined) await setKV('studyPlan', data.studyPlan || null);
     if (data.dailyMission && data.dailyMission.dateKey && data.dailyMission.chapters) {
-      const localMission = await getKV('dailyMissionLock', {});
-      if (!localMission || localMission.dateKey !== data.dailyMission.dateKey) {
-        await setKV('dailyMissionLock', data.dailyMission);
-      }
+      await setKV('dailyMissionLock', data.dailyMission);
+    } else if (data.settings?.parentTrackOverrides || data.studyPlan) {
+      // Force recompute on next render from fresh server overrides/studyPlan instead of stale local lock
+      await setKV('dailyMissionLock', {});
     }
     if (Array.isArray(data.parentAssignedTests)) {
       const pendingAssignedIds = new Set(

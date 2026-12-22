@@ -308,7 +308,7 @@
           for (const tid of planTargetIds) {
             if (excludedTodaySet.has(tid)) continue;
             const planCh = ordered.find((c) => c.id === tid);
-            if (planCh && !isDone(planCh)) {
+            if (planCh) {
               chosen = planCh;
               overrideReason = 'study_plan';
               break;

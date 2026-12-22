@@ -284,13 +284,15 @@
               if (!ch) return '';
               const sm = subjectMeta(item.key || ch.subjectId);
               const isLockedSeq = Boolean(item.locked && !dailyMission.isSundayRevisionOnly);
-              const overrideBadge = item.overrideReason === 'weak_retry'
-                ? '<span class="badge badge-danger" style="font-size:0.65rem;margin-left:4px;">&lt;80% Auto-Retry</span>'
-                : (item.overrideReason === 'priority'
-                  ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
-                  : (item.overrideReason === 'study_plan'
-                    ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
-                    : ''));
+              const overrideBadge = item.overrideReason === 'parent_override'
+                ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Assigned</span>'
+                : (item.overrideReason === 'weak_retry'
+                  ? '<span class="badge badge-danger" style="font-size:0.65rem;margin-left:4px;">&lt;80% Auto-Retry</span>'
+                  : (item.overrideReason === 'priority'
+                    ? '<span class="badge badge-warning" style="font-size:0.65rem;margin-left:4px;">★ Priority</span>'
+                    : (item.overrideReason === 'study_plan'
+                      ? '<span class="badge badge-navy" style="font-size:0.65rem;margin-left:4px;">Parent Plan</span>'
+                      : '')));
               return `
                 <div class="stack" style="gap:6px;min-width:0;${isLockedSeq ? 'opacity:0.72;' : ''}">
                   <button type="button" class="assigned-ch-pill ${item.completed ? 'is-done' : ''}" ${isLockedSeq ? `data-locked-seq="${esc(item.label)}" data-locked-by="${esc(item.lockedByLabel)}" style="cursor:not-allowed;border-style:dashed;"` : `data-open-mission-ch="${esc(ch.id)}" data-open-mission-tab="${esc(item.nextTab)}"`}>
