@@ -650,7 +650,7 @@
     const fillEl = container.querySelector('#cp-header-progress');
     if (fillEl) fillEl.style.width = `${corePct}%`;
 
-    const vids = Array.isArray(chapter?.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 4) : [];
+    const vids = Array.isArray(chapter?.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 12) : [];
     const tabMap = {
       video: `${videoDoneNow ? '✓ ' : ''}1. Chapter Video${vids.length > 0 ? ` (${vids.length})` : ''}`,
       notes: `${notesDoneNow ? '✓ ' : ''}2. AI Notes`,
@@ -1236,7 +1236,7 @@
     const chMistakes = mistakes.filter((m) => m.chapter === chapterId || (m.vocabWordId && vocabIdSet.has(m.vocabWordId)));
     const chState = updatedStates[chapterId] || {};
     const esc = global.ARAnalytics.escapeHtml;
-    const videos = Array.isArray(chapter.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 4) : [];
+    const videos = Array.isArray(chapter.youtubeVideos) ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 12) : [];
     const videoDoneNow = Boolean(chState.videoDone || chState.videoDoneByParent || (chState.watchedVideos && Object.values(chState.watchedVideos).some(Boolean)));
     const all7Count = Number(chStat.allTabsCompletedCount ?? (chStat.sectionsCompletedCount + (videoDoneNow ? 1 : 0) + (chState.ncertDone ? 1 : 0)));
     const all7Pct = Number(chStat.allTabsProgressPct ?? Math.round((all7Count / 7) * 100));
@@ -1376,7 +1376,7 @@
   function renderChapterVideoTab(panel, rootContainer, section, chapter, chState = {}, ctx = null, chQuestions = []) {
     const esc = global.ARAnalytics.escapeHtml;
     const videos = Array.isArray(chapter.youtubeVideos)
-      ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 4)
+      ? chapter.youtubeVideos.filter((v) => v && v.videoId).slice(0, 12)
       : [];
 
     if (videos.length === 0) {

@@ -4469,21 +4469,33 @@
               <div class="grid-2" style="align-items:start;">
                 <form id="par-videos-form" class="card card-sky stack" style="gap:10px;">
                   <div class="row-wrap" style="justify-content:space-between;gap:8px;">
-                    <strong style="color:var(--navy-900);">YouTube Videos (Max 4)</strong>
-                    <span class="badge badge-navy" id="par-vid-count-badge">0 / 4</span>
+                    <strong style="color:var(--navy-900);">YouTube Videos (Max 12 &bull; Systematic Order)</strong>
+                    <span class="badge badge-navy" id="par-vid-count-badge">0 / 12</span>
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" id="par-yt-autofill-one" ${!navigator.onLine ? 'disabled' : ''}>
                     Auto-Find 3 JMI/AMU + NCERT Tutorial 6,7,8
                   </button>
-                  ${[0, 1, 2, 3].map((slot) => `
-                    <div class="card card-compact stack" style="gap:6px;background:var(--white);">
-                      <div class="small-note" style="font-weight:700;color:var(--navy-900);">${slot === 3 ? 'Video #4 (NCERT TUTORIAL 6,7 &amp; 8)' : `Video #${slot + 1}`}</div>
+                  <div id="par-yt-slots-wrap" class="stack" style="gap:8px;">
+                  ${Array.from({ length: 12 }, (_, slot) => `
+                    <div class="card card-compact stack ${slot >= 4 ? 'hidden' : ''}" data-yt-slot-row="${slot}" style="gap:6px;background:var(--white);">
+                      <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:6px;">
+                        <div class="small-note" style="font-weight:700;color:var(--navy-900);">${slot === 3 ? 'Video #4 (NCERT TUTORIAL 6,7 &amp; 8)' : `Video #${slot + 1}`}</div>
+                        <div class="row-wrap" style="gap:4px;">
+                          <button type="button" class="btn btn-subtle btn-sm" style="padding:2px 7px;font-size:0.74rem;" data-yt-move="${slot}" data-yt-dir="-1" title="Move Up" ${slot === 0 ? 'disabled' : ''}>&uarr;</button>
+                          <button type="button" class="btn btn-subtle btn-sm" style="padding:2px 7px;font-size:0.74rem;" data-yt-move="${slot}" data-yt-dir="1" title="Move Down" ${slot === 11 ? 'disabled' : ''}>&darr;</button>
+                          <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:0.74rem;" data-yt-clear-slot="${slot}" title="Clear this slot">&times;</button>
+                        </div>
+                      </div>
                       <input type="text" class="input" id="par-yt-title-${slot}" maxlength="140" placeholder="Video title">
-                      <input type="url" class="input" id="par-yt-url-${slot}" placeholder="https://www.youtube.com/watch?v=...">
+                      <input type="url" class="input" id="par-yt-url-${slot}" placeholder="https://www.youtube.com/watch?v=... or playlist?list=...">
                     </div>
                   `).join('')}
-                  <div class="row-wrap" style="justify-content:space-between;">
-                    <button type="button" class="btn btn-danger btn-sm" id="par-yt-clear" ${!navigator.onLine ? 'disabled' : ''}>Clear</button>
+                  </div>
+                  <div class="row-wrap" style="justify-content:space-between;gap:6px;">
+                    <div class="row-wrap" style="gap:6px;">
+                      <button type="button" class="btn btn-secondary btn-sm" id="par-yt-add-slot">+ Add Video Slot</button>
+                      <button type="button" class="btn btn-danger btn-sm" id="par-yt-clear" ${!navigator.onLine ? 'disabled' : ''}>Clear All</button>
+                    </div>
                     <button type="submit" class="btn btn-primary btn-sm" ${!navigator.onLine ? 'disabled' : ''}>Save Videos</button>
                   </div>
                 </form>
@@ -4763,15 +4775,18 @@
         const pregenStatus = panel.querySelector('#par-pregen-status');
         if (pregenStatus) pregenStatus.textContent = '';
         if (pregenBtn) pregenBtn.disabled = !(ch.ncertPdf && ch.ncertPdf.uploadId && navigator.onLine);
-        const vids = Array.isArray(ch.youtubeVideos) ? ch.youtubeVideos.slice(0, 4) : [];
+        const vids = Array.isArray(ch.youtubeVideos) ? ch.youtubeVideos.slice(0, 12) : [];
         const countBadge = panel.querySelector('#par-vid-count-badge');
-        if (countBadge) countBadge.textContent = `${vids.length} / 4`;
-        [0, 1, 2, 3].forEach((slot) => {
+        if (countBadge) countBadge.textContent = `${vids.length} / 12`;
+        const visibleSlotCount = Math.max(4, vids.length);
+        for (let slot = 0; slot < 12; slot++) {
+          const rowEl = panel.querySelector(`[data-yt-slot-row="${slot}"]`);
+          if (rowEl) rowEl.classList.toggle('hidden', slot >= visibleSlotCount);
           const titleEl = panel.querySelector(`#par-yt-title-${slot}`);
           const urlEl = panel.querySelector(`#par-yt-url-${slot}`);
           if (titleEl) titleEl.value = vids[slot]?.title || '';
           if (urlEl) urlEl.value = vids[slot]?.url || '';
-        });
+        }
 
         const pdfBadge = panel.querySelector('#par-pdf-status-badge');
         const pdfInfo = panel.querySelector('#par-pdf-current-info');
@@ -4937,11 +4952,51 @@
         }
       });
 
+      panel.querySelector('#par-yt-add-slot')?.addEventListener('click', () => {
+        for (let slot = 0; slot < 12; slot++) {
+          const rowEl = panel.querySelector(`[data-yt-slot-row="${slot}"]`);
+          if (rowEl && rowEl.classList.contains('hidden')) {
+            rowEl.classList.remove('hidden');
+            panel.querySelector(`#par-yt-title-${slot}`)?.focus();
+            return;
+          }
+        }
+        global.ARApp.showToast('Maximum 12 video slots allowed per chapter.', 'info');
+      });
+
+      panel.querySelectorAll('[data-yt-move]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-yt-move'));
+          const dir = Number(btn.getAttribute('data-yt-dir'));
+          const target = idx + dir;
+          if (target < 0 || target >= 12) return;
+          const targetRow = panel.querySelector(`[data-yt-slot-row="${target}"]`);
+          if (targetRow && targetRow.classList.contains('hidden')) targetRow.classList.remove('hidden');
+          const tA = panel.querySelector(`#par-yt-title-${idx}`);
+          const uA = panel.querySelector(`#par-yt-url-${idx}`);
+          const tB = panel.querySelector(`#par-yt-title-${target}`);
+          const uB = panel.querySelector(`#par-yt-url-${target}`);
+          if (!tA || !uA || !tB || !uB) return;
+          [tA.value, tB.value] = [tB.value, tA.value];
+          [uA.value, uB.value] = [uB.value, uA.value];
+        });
+      });
+
+      panel.querySelectorAll('[data-yt-clear-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-yt-clear-slot'));
+          const t = panel.querySelector(`#par-yt-title-${idx}`);
+          const u = panel.querySelector(`#par-yt-url-${idx}`);
+          if (t) t.value = '';
+          if (u) u.value = '';
+        });
+      });
+
       panel.querySelector('#par-videos-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const chapterId = mediaChapterSelect?.value;
         if (!chapterId) return;
-        const videos = [0, 1, 2, 3].map((slot) => ({
+        const videos = Array.from({ length: 12 }, (_, slot) => ({
           title: panel.querySelector(`#par-yt-title-${slot}`)?.value.trim() || '',
           url: panel.querySelector(`#par-yt-url-${slot}`)?.value.trim() || ''
         })).filter((v) => v.url);
