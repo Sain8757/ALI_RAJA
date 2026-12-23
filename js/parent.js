@@ -6019,6 +6019,104 @@
         copyPromptWithFallback(promptText, '#pdoc-paste', `Claude ${qCnt}-Q NCERT PDF MCQ Prompt copied! Chapter ke NCERT PDF ke saath Claude me paste karein.`);
       });
 
+      const getSubjectPromptSpec = (sub, _ch) => {
+        const sid = String(sub?.id || '').toLowerCase();
+        const grp = String(sub?.examSubjectGroup || sid).toLowerCase();
+        if (grp.includes('math')) {
+          return {
+            btnLabel: '🧮 Copy Math 50-Concept + Test Prompt',
+            focus: 'Mathematics: include exact formulas, step-by-step arithmetic calculations without skipping steps, 30-sec exam shortcuts, and common calculation traps.',
+            summaryHint: '"a² - b² = (a-b)(a+b) — Difference of squares"',
+            part1Desc: 'EXACTLY 50 solved concept-building Math problems covering ALL 8-12 concept types ("C1".."C10") of this chapter.',
+            typeEx: 'Type 1: Linear Equation Word Problem',
+            formulaEx: 'Exact algebraic/arithmetic formula used',
+            expEx: 'Step 1: Given values...\\nStep 2: Apply formula...\\nStep 3: Full calculation...\\nStep 4: Final Answer',
+            trickEx: 'Fast 30-sec mental math shortcut',
+            mistakeEx: 'Sign/fraction/unit calculation trap to avoid',
+            toastLabel: 'Math 50-Concept'
+          };
+        }
+        if (grp.includes('sci')) {
+          return {
+            btnLabel: '🔬 Copy Science Concept + Test Prompt',
+            focus: 'Science: include exact scientific laws, chemical equations/reactions, NCERT activities/experiments, diagrams/tables facts, and exceptions.',
+            summaryHint: '"Law / Reaction / Unit — e.g. Force = Mass × Acceleration (SI Unit: Newton)"',
+            part1Desc: 'EXACTLY 50 solved Science concept questions covering ALL laws, NCERT activities, diagrams, and exceptions ("C1".."C10") of this chapter.',
+            typeEx: 'Type 1: NCERT Activity / Experiment Concept',
+            formulaEx: 'Exact scientific law / chemical equation / definition',
+            expEx: 'Step 1: Scientific principle...\\nStep 2: Activity/Observation...\\nStep 3: Why it happens (cause & effect)...\\nStep 4: Conclusion',
+            trickEx: 'Memory mnemonic or quick elimination rule',
+            mistakeEx: 'Common Science misconception / exception trap',
+            toastLabel: 'Science Concept'
+          };
+        }
+        if (sid === 'history' || sid === 'exploring-society') {
+          return {
+            btnLabel: '🏛️ Copy History Timeline & Facts + Test Prompt',
+            focus: 'History & Exploring Society: include exact Timeline dates/years, Personalities, Books/Newspapers, Treaties/Acts, Movements, and chronological order traps.',
+            summaryHint: '"1857 — Revolt started at Meerut (10 May) | Key Leader: Mangal Pandey / Rani Lakshmibai"',
+            part1Desc: 'EXACTLY 50 solved Timeline, Dates, Personalities & Key-Event questions covering ALL chronological phases ("C1".."C10") of this chapter.',
+            typeEx: 'Type 1: Timeline & Key Date / Personality',
+            formulaEx: 'Exact Year/Date + Event + Key Personality/Book/Act',
+            expEx: 'Step 1: Exact Year & Context...\\nStep 2: Key Personality / Movement...\\nStep 3: Cause & Historical Impact...\\nStep 4: Key Exam Takeaway',
+            trickEx: 'Chronological memory anchor / date association trick',
+            mistakeEx: 'Confusing similar years, Viceroys, or acts',
+            toastLabel: 'History Timeline & Facts'
+          };
+        }
+        if (sid === 'geography') {
+          return {
+            btnLabel: '🗺️ Copy Geography Map & Comparison + Test Prompt',
+            focus: 'Geography: include Map locations (States, Rivers, Crops, Minerals, Industries, National Parks), Soil/Resource comparisons, and climatic distribution facts.',
+            summaryHint: '"Black Soil (Regur) — Best for Cotton | Found in Deccan Plateau (Maharashtra, MP, Gujarat)"',
+            part1Desc: 'EXACTLY 50 solved Map-Location, Resource & Comparison questions covering ALL geographical concepts ("C1".."C10") of this chapter.',
+            typeEx: 'Type 1: Map Location / State ↔ Resource',
+            formulaEx: 'Exact State / Region / Resource / Soil / Crop rule',
+            expEx: 'Step 1: Location / Resource...\\nStep 2: Key Climatic/Soil condition...\\nStep 3: Comparison with other types...\\nStep 4: Exam Fact',
+            trickEx: 'State-to-Resource map memory trick',
+            mistakeEx: 'Confusing Rabi vs Kharif or State/Mineral pairs',
+            toastLabel: 'Geography Map & Comparison'
+          };
+        }
+        if (sid === 'civics') {
+          return {
+            btnLabel: '⚖️ Copy Civics Articles & Guide + Test Prompt',
+            focus: 'Civics: include Constitution Articles, Fundamental Rights & Duties, Parliament/Judiciary powers, and real-life Indian governance examples.',
+            summaryHint: '"Article 17 — Abolition of Untouchability (Right to Equality, Articles 14–18)"',
+            part1Desc: 'EXACTLY 50 solved Constitution Articles, Rights & Governance questions covering ALL Civics concepts ("C1".."C10") of this chapter.',
+            typeEx: 'Type 1: Fundamental Right / Article / Institution',
+            formulaEx: 'Exact Constitution Article / Provision / Legal Rule',
+            expEx: 'Step 1: Constitutional Article / Rule...\\nStep 2: Meaning in simple words...\\nStep 3: Real-life Indian governance example...\\nStep 4: Key Distinction',
+            trickEx: 'Article number / Lok Sabha vs Rajya Sabha memory trick',
+            mistakeEx: 'Confusing Fundamental Rights vs Directive Principles / Powers',
+            toastLabel: 'Civics Articles & Guide'
+          };
+        }
+        return {
+          btnLabel: '✍️ Copy English Grammar & Error-Lab + Test Prompt',
+          focus: 'English Grammar & Usage: include exact Grammar Rules, Wrong vs Right sentence pairs, Spot-the-Error traps, and Tense/Voice/Narration/Preposition exceptions.',
+          summaryHint: '"Rule: Since = Point of time (since 2020) | For = Period of time (for 3 years)"',
+          part1Desc: 'EXACTLY 50 solved Grammar Rule & Spot-the-Error questions covering ALL rules and exceptions ("C1".."C10") of this chapter.',
+          typeEx: 'Type 1: Grammar Rule & Spot-the-Error',
+          formulaEx: 'Exact Grammar Structure / Formula (e.g. Subject + had + V3)',
+          expEx: 'Step 1: Grammar Rule...\\nStep 2: Wrong Sentence: "..."\\nStep 3: Right Sentence: "..."\\nStep 4: Why & Exception',
+          trickEx: '30-sec Spot-the-Error shortcut',
+          mistakeEx: 'Common preposition/tense/subject-verb agreement trap',
+          toastLabel: 'English Grammar & Error-Lab'
+        };
+      };
+
+      const syncConceptPromptButtonLabel = () => {
+        const btn = panel.querySelector('#pdoc-copy-math-concept-prompt');
+        if (!btn) return;
+        const ch = chapterMap.get(pdocChSel?.value);
+        const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        btn.textContent = getSubjectPromptSpec(sub, ch).btnLabel;
+      };
+      syncConceptPromptButtonLabel();
+      pdocChSel?.addEventListener('change', syncConceptPromptButtonLabel);
+      panel.querySelector('#pdoc-sub')?.addEventListener('change', () => global.setTimeout(syncConceptPromptButtonLabel, 0));
+
       panel.querySelector('#pdoc-copy-math-concept-prompt')?.addEventListener('click', () => {
         const chId = pdocChSel?.value;
         const ch = chapterMap.get(chId);
@@ -6027,64 +6125,50 @@
         const easyCnt = Math.round(qCnt * 0.4);
         const modCnt = Math.round(qCnt * 0.4);
         const hardCnt = qCnt - easyCnt - modCnt;
-        const subIdLower = String(sub?.id || '').toLowerCase();
-        const grp = String(sub?.examSubjectGroup || sub?.id || '').toLowerCase();
-        const subjectFocus = grp.includes('math')
-          ? 'Mathematics: include exact formulas, step-by-step arithmetic calculations without skipping steps, 30-sec exam shortcuts, and common calculation traps.'
-          : grp.includes('sci')
-            ? 'Science: include exact laws/formulas/equations, NCERT activities/experiments, exceptions, and clear cause-effect reasoning.'
-            : grp.includes('eng')
-              ? 'English Grammar & Usage: include exact grammar rules/formulas, Wrong vs Right sentence examples, Spot-the-Error traps, and tense/voice/preposition exceptions.'
-              : (subIdLower === 'history' || subIdLower === 'exploring-society')
-                ? 'History & Exploring Society: include exact Timeline dates/years, important Personalities, Books/Newspapers, Movements, and chronological order traps.'
-                : subIdLower === 'geography'
-                  ? 'Geography: include Map locations (States, Rivers, Crops, Minerals, Industries), side-by-side Soil/Resource comparisons, and distribution facts.'
-                  : subIdLower === 'civics'
-                    ? 'Civics: include Constitution Articles, Fundamental Rights/Duties, Parliament/Judiciary powers, and real-life governance examples.'
-                    : 'Social Science: include key dates/articles/definitions, cause-effect reasoning, and common fact traps.';
+        const spec = getSubjectPromptSpec(sub, ch);
         const promptText = [
           `Read the attached Class 8 NCERT chapter PDF carefully and create a complete 2-part JSON STRICTLY from this NCERT PDF for JMI Class 9 Entrance:`,
           `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
           `Chapter: ${ch?.title || 'Selected Chapter'}`,
-          `Subject Focus: ${subjectFocus}`,
+          `Subject Focus: ${spec.focus}`,
           ``,
-          `PART 1 ("conceptGuide"): EXACTLY 50 solved concept-building questions covering ALL 8-12 concept types ("C1".."C10") of this chapter.`,
-          `IMPORTANT FOR PART 1: Do NOT skip steps. Write clear, detailed line-by-line solution steps (Step 1, Step 2, Step 3...) separated by \\n so a Class 8 student has zero confusion. For "hindiExplain", give a clear Hindi/Hinglish voice explanation covering ONLY the question (sawaal) and its clear answer/solution.`,
-          `PART 2 ("questions"): EXACTLY ${qCnt} unique test MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard") based on those SAME concepts ("C1".."C10") with DIFFERENT variations/numbers so the student solves each in under 70 seconds.`,
+          `PART 1 ("conceptGuide"): ${spec.part1Desc}`,
+          `IMPORTANT FOR PART 1: Do NOT skip details. Write clear line-by-line steps (Step 1, Step 2, Step 3, Step 4) separated by \\n so a Class 8 student has zero confusion. For "hindiExplain", give a clear Hindi/Hinglish voice explanation covering ONLY the question (sawaal) and its clear answer/explanation.`,
+          `PART 2 ("questions"): EXACTLY ${qCnt} unique test MCQs (${easyCnt} "Easy", ${modCnt} "Moderate", ${hardCnt} "Hard") based on those SAME concepts ("C1".."C10") with DIFFERENT variations so the student solves each in under 70 seconds.`,
           ``,
           `Return ONLY valid JSON:`,
           `{`,
-          `  "formulasSummary": ["Key Formula / Rule 1 with meaning", "Key Formula / Rule 2"],`,
+          `  "formulasSummary": [${spec.summaryHint}],`,
           `  "conceptGuide": [`,
           `    {`,
           `      "conceptKey": "C1",`,
-          `      "conceptType": "Type 1: Short Concept Name",`,
+          `      "conceptType": "${spec.typeEx}",`,
           `      "question": "Clear solved example / MCQ question",`,
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctIndex": 0,`,
-          `      "formula": "Exact formula / rule / law used",`,
-          `      "explanation": "Step 1: Given...\\nStep 2: Rule/Formula...\\nStep 3: Detailed explanation...\\nStep 4: Final Answer...",`,
-          `      "hindiExplain": "सवाल: ... और इसका आसान हल और सही जवाब है: ...",`,
-          `      "shortcutTrick": "Fast 30-sec exam trick",`,
-          `      "commonMistake": "Common trap to avoid"`,
+          `      "formula": "${spec.formulaEx}",`,
+          `      "explanation": "${spec.expEx}",`,
+          `      "hindiExplain": "सवाल: ... और इसका आसान जवाब है: ...",`,
+          `      "shortcutTrick": "${spec.trickEx}",`,
+          `      "commonMistake": "${spec.mistakeEx}"`,
           `    }`,
           `  ],`,
           `  "questions": [`,
           `    {`,
           `      "conceptKey": "C1",`,
-          `      "topic": "Type 1: Short Concept Name",`,
+          `      "topic": "${spec.typeEx}",`,
           `      "difficulty": "Easy" | "Moderate" | "Hard",`,
           `      "question": "Fresh variation question from NCERT PDF",`,
           `      "options": ["Option A", "Option B", "Option C", "Option D"],`,
           `      "correctIndex": 0,`,
-          `      "explanation": "Clear step-by-step solution + 30-sec shortcut",`,
-          `      "shortcutTrick": "Fast <70s exam shortcut"`,
+          `      "explanation": "Clear explanation + exam trick",`,
+          `      "shortcutTrick": "${spec.trickEx}"`,
           `    }`,
           `  ]`,
           `}`,
           `Rules: correctIndex must be 0, 1, 2, or 3. All 4 options must be distinct. Strictly Class 8 NCERT + JMI Class 9 Entrance level.`
         ].join('\n');
-        copyPromptWithFallback(promptText, '#pdoc-paste', `${sub?.shortName || 'Subject'} 50-Concept + ${qCnt}-Q Test Prompt copied! Chapter ke NCERT PDF ke saath Claude me paste karein.`);
+        copyPromptWithFallback(promptText, '#pdoc-paste', `${spec.toastLabel} + ${qCnt}-Q Test Prompt copied! Chapter ke NCERT PDF ke saath Claude me paste karein.`);
       });
 
       panel.querySelector('#pdoc-import-form')?.addEventListener('submit', async (e) => {
