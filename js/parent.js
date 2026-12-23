@@ -1718,65 +1718,214 @@
         `;
       };
 
+      // Build unified real-time activity feed (latest first)
+      const activityEvents = [];
+      const pushAct = (ts, kind, icon, title, detail, badgeHtml = '', inspectExamId = '') => {
+        const t = Number(ts || 0) || (typeof ts === 'string' ? Date.parse(ts) : 0) || 0;
+        if (!t) return;
+        activityEvents.push({ ts: t, kind, icon, title, detail, badgeHtml, inspectExamId });
+      };
+      (allExams || []).slice(0, 25).forEach((ex) => {
+        const pct = Number(ex.percentage || 0);
+        const cls = pct >= 75 ? 'badge-success' : (pct >= 50 ? 'badge-warning' : 'badge-danger');
+        pushAct(
+          ex.submittedAt || ex.createdAt,
+          'test',
+          '📝',
+          ex.title || 'Completed Test',
+          `Score: ${ex.correctCount ?? ex.score}/${ex.totalQuestions ?? ex.maxScore} • ${global.ARTimer.formatHumanDuration(ex.timeUsedSec || 0)}`,
+          `<span class="badge ${cls}">${pct}%</span>`,
+          ex.id || ex.attemptId || ''
+        );
+      });
+      (attempts || []).slice(-25).forEach((att) => {
+        const ch = att.chapterId ? chapterMap.get(att.chapterId) : null;
+        pushAct(
+          att.timestamp,
+          att.correct ? 'test' : 'wrong',
+          att.correct ? '✅' : '❌',
+          `Practice: ${ch?.title || att.chapterId || 'Question'}`,
+          att.correct ? 'Correct answer solved' : 'Wrong answer (added to Mistakes)',
+          `<span class="badge ${att.correct ? 'badge-success' : 'badge-danger'}">${att.correct ? 'Right' : 'Wrong'}</span>`
+        );
+      });
+      Object.entries(chapterStates || {}).forEach(([cid, st]) => {
+        if (!st || !st.updatedAt) return;
+        const ch = chapterMap.get(cid);
+        const doneParts = [
+          st.aiNotesDone ? 'Notes' : '',
+          st.videoDone ? 'Video' : '',
+          st.ncertDone ? 'NCERT' : '',
+          st.vocabDone ? 'Vocab' : '',
+          st.revisionDone ? 'Revision' : ''
+        ].filter(Boolean);
+        pushAct(
+          st.updatedAt,
+          'study',
+          '📖',
+          ch?.title || cid,
+          doneParts.length > 0 ? `Completed: ${doneParts.join(', ')}` : 'Chapter opened / studied',
+          `<span class="badge badge-sky">${doneParts.length}/5</span>`
+        );
+      });
+      (serverMeta.recentAiLogs || []).slice(0, 12).forEach((lg) => {
+        pushAct(
+          lg.createdAt,
+          'ai',
+          '✨',
+          `AI ${lg.feature || 'Helper'}`,
+          lg.promptPreview ? String(lg.promptPreview).slice(0, 75) : (lg.chapterId ? (chapterMap.get(lg.chapterId)?.title || lg.chapterId) : 'Used AI tutor'),
+          `<span class="badge badge-navy">${esc(lg.status || 'ok')}</span>`
+        );
+      });
+      (allDoubts || []).slice(0, 8).forEach((d) => {
+        pushAct(
+          d.createdAt,
+          'wrong',
+          '❓',
+          `Doubt: ${d.chapterTitle || d.chapterId || 'Chapter'}`,
+          String(d.questionText || d.note || 'Student asked a doubt').slice(0, 75),
+          `<span class="badge ${d.resolvedAt ? 'badge-success' : 'badge-danger'}">${d.resolvedAt ? 'Resolved' : 'Pending'}</span>`
+        );
+      });
+      activityEvents.sort((a, b) => b.ts - a.ts);
+      const topActivities = activityEvents.slice(0, 20);
+
+      const areaLabels = {
+        notes: '📖 Notes',
+        video: '🎬 Videos',
+        practice: '🎯 Practice',
+        tests: '📝 Tests',
+        exam: '⏱️ Exams',
+        ncert: '📚 NCERT Book',
+        vocab: '🔤 Vocab',
+        dictionary: '🔎 Dictionary',
+        dashboard: '🏠 Dashboard'
+      };
+      const rawAreas = (appTimeMap && typeof appTimeMap === 'object') ? appTimeMap : (disc.todayStudyLog?.areaSeconds || {});
+      const areaEntries = Object.entries(rawAreas)
+        .map(([k, v]) => ({ key: k, label: areaLabels[k] || k, sec: Math.max(0, Number(v) || 0) }))
+        .filter((x) => x.sec > 0)
+        .sort((a, b) => b.sec - a.sec)
+        .slice(0, 6);
+      const maxAreaSec = areaEntries[0]?.sec || 1;
+
       panel.innerHTML = `
         <div class="stack" style="gap:14px;">
-          <div class="card par-mod-card is-mod-live" style="border-radius:18px;">
-            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-              <div>
-                <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('clock', 16)}</span> Live App Presence &amp; Focus</h2>
-                <p class="small-note" style="margin:2px 0 0;">Ali app par kitna time actively padha vs idle raha, aur updates sync status</p>
-              </div>
-              <div class="row-wrap" style="gap:6px;align-items:center;">
-                <span id="par-live-status-badge" class="badge ${hbMins !== null && hbMins <= 15 ? 'badge-success' : 'badge-neutral'}">
-                  ${hbMins !== null ? (hbMins <= 15 ? '● Active Now' : `Last seen ${hbMins}m ago`) : 'Offline'}
-                </span>
-                <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
-                  ${tw?.acknowledgedAt ? `✓ Awake ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `Wake-up ${esc(ttWake)}`}
-                </span>
-                <button type="button" class="btn btn-success btn-sm" id="par-live-vc-btn" ${!navigator.onLine ? 'disabled' : ''}>
-                  ${ico('video', 14)} Video Call Ali
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" id="par-award-star-btn" ${!navigator.onLine ? 'disabled' : ''}>
-                  ⭐ ${Number(effectiveSettings.rewardStars || 0)} Stars (+1)
-                </button>
-              </div>
-            </div>
-            <div class="par-live-grid">
-              <div class="par-live-stat is-green">
-                <span class="small-note">✓ Effective Study</span>
-                <strong id="par-live-active-val">${fmtCompactDur(todayActiveSec)}</strong>
-              </div>
-              <div class="par-live-stat is-amber">
-                <span class="small-note">⏸ App Idle Time</span>
-                <strong id="par-live-idle-val">${fmtCompactDur(todayIdleSec)}</strong>
-              </div>
-              <div class="par-live-stat is-sky">
-                <span class="small-note">🎯 Focus Timer</span>
-                <strong id="par-live-focus-val">${todayFocusSessions}x (${fmtCompactDur(todayFocusSec)})</strong>
-              </div>
-              <div class="par-live-stat">
-                <span class="small-note">📍 Current Screen</span>
-                <strong id="par-live-screen-val" style="font-size:0.86rem;">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : (hb?.route || 'Dashboard'))}</strong>
-              </div>
-            </div>
-            ${pushEntries.length > 0 || (disc.recentWakeups || []).length > 0 ? `
-              <details class="par-acc" style="margin-top:10px;">
-                <summary>Alerts &amp; Wake-Up History (${pushEntries.length} nags today)</summary>
-                <div class="par-acc-body">
-                  <div class="row-wrap" style="gap:6px;">
-                    ${pushEntries.length > 0
-                      ? pushEntries.map(([slot, st]) => `<span class="badge badge-sky">${esc(slot)} #${Number(st) + 1}</span>`).join('')
-                      : '<span class="small-note">No missed-slot nags today ✓</span>'}
-                  </div>
-                  ${(disc.recentWakeups || []).length > 0 ? `
-                    <div class="row-wrap" style="gap:6px;margin-top:8px;">
-                      <span class="small-note" style="font-weight:700;">Recent Wake-Ups:</span>
-                      ${disc.recentWakeups.slice(0, 5).map((w) => `<span class="badge badge-success">${esc((w.dateKey || '').slice(5))}: ${new Date(w.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`).join('')}
-                    </div>
-                  ` : ''}
+          <div class="par-cmd-bar">
+            <button type="button" class="btn btn-success btn-sm" id="par-live-vc-btn" ${!navigator.onLine ? 'disabled' : ''}>${ico('video', 14)} Video Call Ali</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="par-award-star-btn" ${!navigator.onLine ? 'disabled' : ''}>⭐ ${Number(effectiveSettings.rewardStars || 0)} Stars (+1)</button>
+            <button type="button" class="btn btn-primary btn-sm" data-par-jump-tab="media" data-par-jump-sub="matrix">🔒 Chapter Lock / Assign</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-par-jump-tab="history" data-par-jump-sub="assign">➕ Assign Test</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-par-jump-tab="history" data-par-jump-sub="history">📁 Test Folders (${allExams.length})</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-par-jump-tab="settings" data-par-jump-sub="alerts">🔔 Send Alert</button>
+          </div>
+
+          <div class="par-bento-grid">
+            <div class="card par-mod-card is-mod-live" style="border-radius:18px;">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                <div>
+                  <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-live">${ico('clock', 16)}</span> Live Status &amp; Screen</h2>
+                  <p class="small-note" style="margin:2px 0 0;">Ali abhi kya dekh raha hai aur kahan time laga</p>
                 </div>
-              </details>
-            ` : ''}
+                <div class="row-wrap" style="gap:6px;align-items:center;">
+                  <span id="par-live-status-badge" class="badge ${hbMins !== null && hbMins <= 15 ? 'badge-success' : 'badge-neutral'}">
+                    ${hbMins !== null ? (hbMins <= 15 ? '● Active Now' : `Last seen ${hbMins}m ago`) : 'Offline'}
+                  </span>
+                  <span class="badge ${tw?.acknowledgedAt ? 'badge-success' : 'badge-warning'}">
+                    ${tw?.acknowledgedAt ? `✓ Awake ${new Date(tw.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `Wake-up ${esc(ttWake)}`}
+                  </span>
+                </div>
+              </div>
+              <div class="par-live-grid">
+                <div class="par-live-stat is-green">
+                  <span class="small-note">✓ Effective Study</span>
+                  <strong id="par-live-active-val">${fmtCompactDur(todayActiveSec)}</strong>
+                </div>
+                <div class="par-live-stat is-amber">
+                  <span class="small-note">⏸ App Idle Time</span>
+                  <strong id="par-live-idle-val">${fmtCompactDur(todayIdleSec)}</strong>
+                </div>
+                <div class="par-live-stat is-sky">
+                  <span class="small-note">🎯 Focus Timer</span>
+                  <strong id="par-live-focus-val">${todayFocusSessions}x (${fmtCompactDur(todayFocusSec)})</strong>
+                </div>
+                <div class="par-live-stat">
+                  <span class="small-note">📍 Current Screen</span>
+                  <strong id="par-live-screen-val" style="font-size:0.86rem;">${esc(hb?.chapterId ? (chapterMap.get(hb.chapterId)?.title || hb.chapterId) : (hb?.route || 'Dashboard'))}</strong>
+                </div>
+              </div>
+              ${areaEntries.length > 0 ? `
+                <div style="margin-top:12px;">
+                  <div class="small-note" style="font-weight:800;color:var(--navy-900);">Where Ali Spent Time (${esc(periodHeadingLabel)}):</div>
+                  <div class="par-area-bars">
+                    ${areaEntries.map((ae) => `
+                      <div class="par-area-row">
+                        <div class="row-wrap" style="justify-content:space-between;font-size:0.78rem;margin-bottom:4px;">
+                          <strong>${esc(ae.label)}</strong>
+                          <span>${fmtCompactDur(ae.sec)}</span>
+                        </div>
+                        <div class="progress-track" style="height:5px;">
+                          <div class="progress-fill" style="width:${Math.max(8, Math.round((ae.sec / maxAreaSec) * 100))}%;"></div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+              ${pushEntries.length > 0 || (disc.recentWakeups || []).length > 0 ? `
+                <details class="par-acc" style="margin-top:10px;">
+                  <summary>Alerts &amp; Wake-Up History (${pushEntries.length} nags today)</summary>
+                  <div class="par-acc-body">
+                    <div class="row-wrap" style="gap:6px;">
+                      ${pushEntries.length > 0
+                        ? pushEntries.map(([slot, st]) => `<span class="badge badge-sky">${esc(slot)} #${Number(st) + 1}</span>`).join('')
+                        : '<span class="small-note">No missed-slot nags today ✓</span>'}
+                    </div>
+                    ${(disc.recentWakeups || []).length > 0 ? `
+                      <div class="row-wrap" style="gap:6px;margin-top:8px;">
+                        <span class="small-note" style="font-weight:700;">Recent Wake-Ups:</span>
+                        ${disc.recentWakeups.slice(0, 5).map((w) => `<span class="badge badge-success">${esc((w.dateKey || '').slice(5))}: ${new Date(w.acknowledgedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`).join('')}
+                      </div>
+                    ` : ''}
+                  </div>
+                </details>
+              ` : ''}
+            </div>
+
+            <div class="card par-mod-card is-mod-report" style="border-radius:18px;">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                <div>
+                  <h2 class="section-heading" style="margin:0;display:inline-flex;align-items:center;gap:8px;"><span class="par-mod-ico is-report">${ico('zap', 16)}</span> Ali&rsquo;s Activity Feed</h2>
+                  <p class="small-note" style="margin:2px 0 0;">Tests, Practice, Chapters, AI &amp; Doubts (Latest First)</p>
+                </div>
+                <span class="badge badge-navy">${topActivities.length} Recent</span>
+              </div>
+              ${topActivities.length > 0 ? `
+                <div class="par-activity-feed">
+                  ${topActivities.map((act) => {
+                    const icoCls = act.kind === 'test' ? 'is-test' : (act.kind === 'wrong' ? 'is-wrong' : (act.kind === 'ai' ? 'is-ai' : 'is-study'));
+                    const tLabel = new Date(act.ts).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+                    return `
+                      <div class="par-act-item">
+                        <span class="par-act-ico ${icoCls}">${act.icon}</span>
+                        <div style="flex:1;min-width:0;">
+                          <div class="row-wrap" style="justify-content:space-between;gap:6px;align-items:center;">
+                            <strong style="font-size:0.84rem;color:var(--navy-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">${esc(act.title)}</strong>
+                            ${act.badgeHtml}
+                          </div>
+                          <div class="small-note" style="margin-top:2px;">${esc(act.detail)}</div>
+                          <div class="row-wrap" style="justify-content:space-between;align-items:center;margin-top:3px;">
+                            <span class="small-note" style="font-size:0.71rem;">🕒 ${esc(tLabel)}</span>
+                            ${act.inspectExamId ? `<button type="button" class="btn btn-subtle btn-sm" style="padding:2px 8px;font-size:0.72rem;" data-par-feed-inspect="${esc(act.inspectExamId)}">View Qs &rarr;</button>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : '<div class="notice-banner is-info">Abhi tak koi activity record nahi hui hai.</div>'}
+            </div>
           </div>
 
           ${pendingDoubts.length > 0 ? `
@@ -2521,6 +2670,35 @@
           det.open = false;
           const key = det.getAttribute('data-par-acc');
           if (key) openAccMap[key] = false;
+        });
+      });
+
+      panel.querySelectorAll('[data-par-jump-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetTab = btn.getAttribute('data-par-jump-tab') || 'overview';
+          const targetSub = btn.getAttribute('data-par-jump-sub') || '';
+          if (targetTab === 'media' && targetSub) global._parentMediaSub = targetSub;
+          if (targetTab === 'history' && targetSub) {
+            testsSubView = targetSub;
+            global._parentTestsSub = targetSub;
+          }
+          if (targetTab === 'settings' && targetSub) global._parentSettingsSub = targetSub;
+          switchParentTab(targetTab, { scrollToTop: true });
+        });
+      });
+
+      panel.querySelectorAll('[data-par-feed-inspect]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const eid = btn.getAttribute('data-par-feed-inspect');
+          let ex = allExams.find((x) => (x.id === eid || x.attemptId === eid));
+          if (!ex) return;
+          if ((!ex.items || ex.items.length === 0) && navigator.onLine && global.ARApi?.getExamAttempt) {
+            try {
+              const res = await global.ARApi.getExamAttempt(eid);
+              if (res?.exam) ex = res.exam;
+            } catch (_e) {}
+          }
+          openExamInspectModal(ex, esc);
         });
       });
 
