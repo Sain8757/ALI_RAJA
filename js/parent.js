@@ -4322,12 +4322,15 @@
 
                 ${docImportKind === 'notes' ? `
                   <div class="par-item-card" style="background:var(--white);margin-bottom:12px;border:1px solid var(--border-sky);">
-                    <div class="par-item-head">
+                    <div class="par-item-head" style="flex-wrap:wrap;gap:8px;">
                       <div>
-                        <strong style="color:var(--navy-900);">&#128221; Claude AI Notes Prompt</strong>
-                        <div class="small-note">Short notes, detailed notes, Hinglish/Hindi points, formulas, definitions, exam tips &amp; examples — 1 click me copy karein!</div>
+                        <strong style="color:var(--navy-900);">&#128221; Claude AI Notes &amp; Combined Notes+Vocab Prompt</strong>
+                        <div class="small-note">Ek hi NCERT PDF se Notes + 40 Vocab ek saath banayein — paste karte hi dono alag-alag save ho jayenge!</div>
                       </div>
-                      <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-notes-prompt">&#128203; Copy Notes Prompt</button>
+                      <div class="row-wrap" style="gap:6px;">
+                        <button type="button" class="btn btn-primary btn-sm" id="pdoc-copy-notes-vocab-prompt">&#128218; Copy Notes + 40 Vocab Prompt</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="pdoc-copy-notes-prompt">&#128203; Only Notes Prompt</button>
+                      </div>
                     </div>
                   </div>
                   <form id="pdoc-notes-form" class="stack" style="gap:10px;">
@@ -5858,6 +5861,53 @@
         pdocCancelled = true;
       });
 
+      panel.querySelector('#pdoc-copy-notes-vocab-prompt')?.addEventListener('click', () => {
+        const chId = pdocChSel?.value;
+        const ch = chapterMap.get(chId);
+        const sub = ch ? subjectMap.get(ch.subjectId) : null;
+        const vCnt = Number(panel.querySelector('#pdoc-vocab-count')?.value || 40);
+        const promptText = [
+          `Read the attached Class 8 NCERT chapter PDF carefully and create ONE combined JSON containing BOTH (1) complete exam-ready Study Notes AND (2) ${vCnt} Chapter Vocabulary entries STRICTLY from this NCERT PDF for JMI Class 9 Entrance:`,
+          `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
+          `Chapter: ${ch?.title || 'Selected Chapter'}`,
+          ``,
+          `PART 1 (Study Notes): Cover EVERY NCERT heading, sub-topic, box ("Did You Know"), table, activity/experiment, definition, formula/rule, and high-yield JMI entrance twist so the student understands the whole chapter without missing anything.`,
+          `PART 2 ("words"): Extract EXACTLY ${vCnt} important chapter keywords, scientific/SST terms, and difficult English words directly from this NCERT chapter PDF.`,
+          ``,
+          `Return ONLY valid JSON with EXACT keys:`,
+          `{`,
+          `  "shortNotes": "4-6 sentence crisp chapter summary",`,
+          `  "detailedNotes": ["Detailed paragraph 1 (NCERT section 1)", "Detailed paragraph 2", "Detailed paragraph 3", "Detailed paragraph 4"],`,
+          `  "bulletPoints": ["Crisp exam point 1", "Point 2", "... (10 to 15 high-yield points)"],`,
+          `  "easyHindiExplanation": ["सरल हिंदी बिंदु 1 (with English terms in brackets)", "... (6 to 10 clear Devanagari Hindi points)"],`,
+          `  "importantDefinitions": [{"term": "...", "definition": "..."}],`,
+          `  "importantConcepts": ["Core Concept / Date / Rule 1", "Core Concept 2", "... (8 to 12)"],`,
+          `  "examples": [{"title": "...", "problem": "...", "solution": "..."}],`,
+          `  "formulas": [{"name": "...", "formula": "...", "explanation": "..."}],`,
+          `  "examOrientedPoints": ["High-yield JMI entrance tip / trap 1", "..."],`,
+          `  "lastMinuteRevision": ["Quick 1-line recall point 1", "..."],`,
+          `  "words": [`,
+          `    {`,
+          `      "word": "Chapter keyword or difficult English word",`,
+          `      "pronunciation": "phonetic guide e.g. reh-shuh-nuhl",`,
+          `      "englishMeaning": "Clear Class 8 English definition",`,
+          `      "hindiMeaning": "सरल हिंदी शब्द/अर्थ",`,
+          `      "hindiDefinition": "आसान हिंदी में 1 वाक्य की परिभाषा",`,
+          `      "hindiMeanings": ["1. पहला हिंदी अर्थ", "2. दूसरा आसान हिंदी अर्थ", "3. परीक्षा से जुड़ा हिंदी अर्थ", "4. दैनिक बोलचाल का हिंदी अर्थ"],`,
+          `      "meanings": ["1. Core NCERT meaning", "2. Simple everyday meaning", "3. Contextual meaning", "4. Bilingual easy meaning"],`,
+          `      "synonyms": ["syn1", "syn2", "syn3"],`,
+          `      "antonyms": ["ant1", "ant2", "ant3"],`,
+          `      "ncertLine": "Faithful Class 8 NCERT sentence showing how this word is used",`,
+          `      "exampleSentence": "Short educational English example sentence",`,
+          `      "hindiExample": "सरल हिंदी उदाहरण वाक्य"`,
+          `    }`,
+          `  ]`,
+          `}`,
+          `Rules: Every word in "words" MUST have 4 meanings, 4 hindiMeanings, 3 synonyms, 3 antonyms, ncertLine, and examples. Return ONLY valid JSON.`
+        ].join('\n');
+        copyPromptWithFallback(promptText, '#pdoc-notes-paste', `Combined Notes + ${vCnt}-Word Vocab Prompt copied! Paste karne par dono alag-alag save honge.`);
+      });
+
       panel.querySelector('#pdoc-copy-notes-prompt')?.addEventListener('click', () => {
         const chId = pdocChSel?.value;
         const ch = chapterMap.get(chId);
@@ -5947,10 +5997,33 @@
         if (btn) { btn.disabled = true; btn.textContent = 'Saving Notes JSON...'; }
         try {
           const rawJson = file ? await file.text() : pasted;
-          const res = await global.ARApi.parentAction('import_notes_json', { chapterId: chId, rawJson });
+          let parsedCombo = null;
+          try {
+            const cleaned = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+            parsedCombo = JSON.parse(cleaned);
+          } catch (_pErr) {}
+
+          const hasNotes = Boolean(parsedCombo && (parsedCombo.shortNotes || parsedCombo.detailedNotes || parsedCombo.bulletPoints || parsedCombo.easyHindiExplanation));
+          const hasWordsArr = Boolean(parsedCombo && Array.isArray(parsedCombo.words) && parsedCombo.words.length > 0);
+
+          let notesRes = null;
+          let vocabRes = null;
+          if (!parsedCombo || hasNotes) {
+            notesRes = await global.ARApi.parentAction('import_notes_json', { chapterId: chId, rawJson });
+          }
+          if (hasWordsArr) {
+            vocabRes = await global.ARApi.parentAction('import_vocab_json', {
+              chapterId: chId,
+              rawJson: parsedCombo.words,
+              replaceExisting: false
+            });
+          }
           await global.ARStorage.hydrateFromServer();
+          const vocabSaved = Number(vocabRes?.savedCount || notesRes?.savedGlossaryCount || 0);
           global.ARApp.showToast(
-            `AI Notes imported!${res.savedGlossaryCount ? ` (+${res.savedGlossaryCount} glossary words)` : ''}`,
+            hasWordsArr && hasNotes
+              ? `Notes + ${vocabSaved} Vocab Words dono alag-alag save ho gaye ✓`
+              : (hasWordsArr ? `${vocabSaved} Vocab Words imported ✓` : `AI Notes imported!${vocabSaved ? ` (+${vocabSaved} glossary words)` : ''}`),
             'success'
           );
           rerenderParentPreservingScroll(container);
