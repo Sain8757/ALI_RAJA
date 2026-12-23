@@ -1084,9 +1084,26 @@
       : (allChapterEntries[0]?.id || '');
 
     const esc = global.ARAnalytics.escapeHtml;
-    const summary = global.ARAnalytics.computeDashboardSummary({
-      subjects, questions, attempts, mockExams, studyLogs: effectiveStudyLogs, mistakes, settings: effectiveSettings, chapterStates, chapterTests, dailyChapterExams
-    });
+    const summaryCacheKey = [
+      questions.length,
+      attempts.length,
+      mockExams.length,
+      chapterTests.length,
+      dailyChapterExams.length,
+      mistakes.length,
+      Object.keys(chapterStates || {}).length,
+      effectiveSettings?.dailyQuestionGoal || 0,
+      effectiveSettings?.dailyMinutesGoal || 0
+    ].join(':');
+    let summary;
+    if (global._arParentSummaryCache && global._arParentSummaryCache.key === summaryCacheKey && renderOptions.skipOverview) {
+      summary = global._arParentSummaryCache.value;
+    } else {
+      summary = global.ARAnalytics.computeDashboardSummary({
+        subjects, questions, attempts, mockExams, studyLogs: effectiveStudyLogs, mistakes, settings: effectiveSettings, chapterStates, chapterTests, dailyChapterExams
+      });
+      global._arParentSummaryCache = { key: summaryCacheKey, value: summary };
+    }
     const dailyMission = global.ARSchedule?.getDailyFourChapterMission
       ? await global.ARSchedule.getDailyFourChapterMission(subjects, summary.chapterStats, new Date(), {
           settings: effectiveSettings,

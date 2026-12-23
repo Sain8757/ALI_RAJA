@@ -276,13 +276,40 @@
 
   let currentRouteState = { route: 'dashboard', params: {} };
 
+  const loadedScriptPromises = new Map();
+  function loadScriptOnce(src) {
+    if (loadedScriptPromises.has(src)) return loadedScriptPromises.get(src);
+    const p = new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing && existing.dataset.loaded === '1') return resolve();
+      const s = document.createElement('script');
+      s.src = src;
+      s.defer = true;
+      s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+      s.onerror = () => { loadedScriptPromises.delete(src); reject(new Error(`Failed to load ${src}`)); };
+      document.head.appendChild(s);
+    });
+    loadedScriptPromises.set(src, p);
+    return p;
+  }
+
+  async function ensureParentScript() {
+    if (!global.ARParent) await loadScriptOnce('js/parent.js');
+  }
+  async function ensureExamScript() {
+    if (!global.ARExamination) await loadScriptOnce('js/examination.js');
+  }
+  async function ensureVocabScript() {
+    if (!global.ARVocab) await loadScriptOnce('js/vocab.js');
+  }
+
   async function navigate(route, params = {}, options = {}) {
     currentRouteState = { route, params: params || {} };
     if (!options.isLiveSyncRefresh) {
       pendingStudentLiveRefresh = false;
       closeDialog();
       if (global.ARSpeech) global.ARSpeech.stop();
-      global.ARExamination.stopExamTimer();
+      global.ARExamination?.stopExamTimer?.();
     }
     if (route === 'learn' && !options.fromHistory && !Object.prototype.hasOwnProperty.call(params, 'subjectFilter')) {
       params = { ...params, subjectFilter: 'all' };
@@ -300,6 +327,7 @@
     if (user.role === 'parent') {
       global.ARDictionary?.syncFloatingContext?.('parent', {});
       updateShellForRole('parent');
+      await ensureParentScript();
       await global.ARParent.renderParentDashboard(main);
       return;
     }
@@ -321,6 +349,7 @@
       } else if (route === 'learn') {
         await global.ARPractice.renderSubjectsAndChapters(main, { ...params, mode: 'learn' });
       } else if (route === 'chapter') {
+        await ensureVocabScript();
         if (options.isLiveSyncRefresh || !global.ARPractice.trySwitchChapterTab || !global.ARPractice.trySwitchChapterTab(main, params.chapterId, params.tab || 'video')) {
           await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'video');
         }
@@ -331,8 +360,10 @@
           await global.ARPractice.renderPracticeHub(main);
         }
       } else if (route === 'tests') {
+        await ensureExamScript();
         await global.ARPractice.renderTestsHub(main);
       } else if (route === 'exam') {
+        await ensureExamScript();
         await global.ARExamination.renderExamView(main, params);
       } else if (route === 'results') {
         await global.ARResults.renderResultsOrPerformance(main, { ...params, mode: 'results' });
@@ -343,6 +374,7 @@
       } else if (route === 'daily') {
         await global.ARDaily.renderDailyChallenge(main);
       } else if (route === 'vocab') {
+        await ensureVocabScript();
         await global.ARVocab.renderVocabularyHub(main);
       } else if (route === 'vault') {
         await global.ARStudentTools.renderFormulaVault(main);
@@ -848,16 +880,27 @@
           try {
             const ok = await global.ARStorage.hydrateFromServer();
             if (ok && global.ARAuth?.isParent?.()) {
+              await ensureParentScript();
               await global.ARParent.renderParentDashboard(main, { preserveScrollY: global.scrollY || 0, skipSync: true });
             }
           } catch (_e) {}
         })();
       } else if (!canInstantLaunch) {
         await (global.ARStorage.flushAllPending ? global.ARStorage.flushAllPending() : global.ARStorage.flushSyncQueue());
-        const hydratedOk = await global.ARStorage.hydrateFromServer();
+        const hydratedOk = await (global.ARStorage.hydrateFastFirst ? global.ARStorage.hydrateFastFirst() : global.ARStorage.hydrateFromServer());
         if (!hydratedOk) {
           const errMsg = global.ARStorage.getLastHydrateError?.() || 'Server sync slow ya fail hua';
           showToast(`Data sync warning: ${errMsg}. Refresh karke retry karein.`, 'warning');
+        } else if (global.ARStorage.hydrateContentPackInBackground) {
+          global.ARStorage.hydrateContentPackInBackground().then(async (packOk) => {
+            if (!packOk) return;
+            if (global.ARAuth?.isParent?.()) {
+              await ensureParentScript();
+              await global.ARParent.renderParentDashboard(main, { preserveScrollY: global.scrollY || 0, skipSync: true });
+            } else if (canSafelyAutoRefreshStudentView()) {
+              await navigate(currentRouteState.route || 'dashboard', currentRouteState.params || {}, { isLiveSyncRefresh: true });
+            }
+          }).catch(() => {});
         }
       } else {
         backgroundSyncPromise = (async () => {
@@ -880,6 +923,7 @@
     if (authRes.user.role === 'parent') {
       stopAppTelemetry();
       updateShellForRole('parent');
+      await ensureParentScript();
       await global.ARParent.renderParentDashboard(main);
       return;
     }

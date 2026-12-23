@@ -587,6 +587,117 @@
     }
   }
 
+  async function applyContentPackData(data, queueItems = []) {
+    if (!data || !data.ok) return false;
+    if (Array.isArray(data.questions) && data.questions.length > 0) {
+      await setKV('questions', data.questions);
+    }
+    if (Array.isArray(data.aiNotes)) {
+      const validNotes = data.aiNotes
+        .filter((note) => note && note.chapterId)
+        .map((note) => ({ ...note, downloadedOffline: true }));
+      await idbPutMany('aiNotes', validNotes, { clearFirst: true });
+    }
+    if (Array.isArray(data.mathConceptGuides)) {
+      const guideMap = {};
+      for (const g of data.mathConceptGuides) {
+        if (g && g.chapterId) guideMap[g.chapterId] = g;
+      }
+      await setKV('mathConceptGuides', guideMap);
+    }
+    if (Array.isArray(data.vocabulary)) {
+      const localWords = await idbGetAll('vocabulary');
+      const localDictWords = (localWords || []).filter((w) => w && String(w.wordId || '').startsWith('dict_'));
+      const serverWordIds = new Set(data.vocabulary.map((w) => w && w.wordId).filter(Boolean));
+      const mergedVocab = [
+        ...localDictWords.filter((lw) => !serverWordIds.has(lw.wordId)),
+        ...data.vocabulary.filter((w) => w && w.wordId)
+      ];
+      const pendingVocabFlags = (queueItems || []).filter((q) => !q.synced && q.type === 'vocab_flag' && q.payload?.wordId && q.payload?.field);
+      if (pendingVocabFlags.length > 0) {
+        const vocabMap = new Map(mergedVocab.map((w) => [w.wordId, w]));
+        const uid = global.ARAuth?.getCurrentUser?.()?.userId || 'ali.raja';
+        for (const evt of pendingVocabFlags) {
+          const p = evt.payload;
+          const w = vocabMap.get(p.wordId);
+          if (!w || !['savedByUsers', 'favouriteByUsers', 'masteredByUsers'].includes(p.field)) continue;
+          const arr = Array.isArray(w[p.field]) ? [...w[p.field]] : [];
+          const hasUid = arr.includes(uid);
+          if (p.active && !hasUid) arr.push(uid);
+          else if (!p.active && hasUid) arr.splice(arr.indexOf(uid), 1);
+          vocabMap.set(p.wordId, { ...w, [p.field]: arr });
+        }
+        await idbPutMany('vocabulary', Array.from(vocabMap.values()), { clearFirst: true });
+      } else {
+        await idbPutMany('vocabulary', mergedVocab, { clearFirst: true });
+      }
+    }
+    return true;
+  }
+
+  async function hydrateContentPackInBackground() {
+    if (!navigator.onLine || !global.ARApi?.fetchContentPack || !global.ARApi?.getCsrfToken?.()) return false;
+    try {
+      const pack = await global.ARApi.fetchContentPack();
+      if (!pack || !pack.ok) return false;
+      const queueItems = await idbGetAll('syncQueue');
+      await applyContentPackData(pack, queueItems);
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  async function hydrateFastFirst() {
+    if (!navigator.onLine || !global.ARApi?.fetchBootstrapLite || !global.ARApi?.getCsrfToken?.()) {
+      return hydrateFromServer();
+    }
+    lastHydrateError = null;
+    try {
+      await Promise.allSettled(Array.from(pendingRemoteSaves));
+      const data = await global.ARApi.fetchBootstrapLite();
+      if (!data || !data.ok) return hydrateFromServer();
+
+      if (Array.isArray(data.subjects) && data.subjects.length >= 10) {
+        const existingMeta = (await getKV('subjects', { meta: {} })).meta || {};
+        await setKV('subjects', { meta: existingMeta, subjects: data.subjects });
+      }
+      const queueItems = await idbGetAll('syncQueue');
+      await applyLiveDeltaFields(data, queueItems);
+      if (Array.isArray(data.mistakes)) {
+        await idbPutMany('mistakes', data.mistakes.filter((m) => m && m.questionId));
+      }
+      if (Array.isArray(data.practiceAttempts)) {
+        await idbPutMany('attempts', data.practiceAttempts.filter((pa) => pa && pa.id));
+      }
+      if (Array.isArray(data.studyLogs)) {
+        await idbPutMany('studyLog', data.studyLogs.filter((log) => log && log.dateKey));
+      }
+      if (Array.isArray(data.examAttempts)) {
+        const mocks = [];
+        const ctestsMap = new Map();
+        const dailyMap = new Map();
+        for (const att of data.examAttempts) {
+          const id = att.attemptId || att.id;
+          if (!id) continue;
+          const normalized = { ...att, id, syncStatus: 'synced' };
+          if (att.examType === 'mock_exam') mocks.push(normalized);
+          else if (att.examType === 'daily_chapter') dailyMap.set(id, normalized);
+          else ctestsMap.set(id, normalized);
+        }
+        if (mocks.length > 0) await idbPutMany('mockExams', mocks);
+        if (ctestsMap.size > 0) await setKV('chapterTests', Array.from(ctestsMap.values()));
+        if (dailyMap.size > 0) await setKV('dailyChapterExams', Array.from(dailyMap.values()));
+      }
+      if (Array.isArray(data.vocabTestHistory)) await setKV('vocabTestHistory', data.vocabTestHistory);
+      if (Array.isArray(data.achievements)) await setKV('achievements', data.achievements);
+      if (Array.isArray(data.pyqPapers)) await setKV('pyqPapers', data.pyqPapers);
+      await setKV('lastSyncedAt', Date.now());
+      return true;
+    } catch (_err) {
+      return hydrateFromServer();
+    }
+  }
   async function hydrateFromServer() {
     if (!navigator.onLine || !global.ARApi || !global.ARApi.getCsrfToken()) return false;
     lastHydrateError = null;
@@ -1830,6 +1941,8 @@
     todayKey,
     initSeedData,
     hydrateFromServer,
+    hydrateFastFirst,
+    hydrateContentPackInBackground,
     hydrateLiveDelta,
     applyParentActionLocally,
     purgeDeletedExamAttemptsLocally,
