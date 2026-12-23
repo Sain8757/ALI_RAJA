@@ -1440,7 +1440,10 @@
 
     function drawPlayer(autoplay = false) {
       const current = videos[selectedIdx] || videos[0];
-      const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(current.videoId)}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${autoplay ? '&autoplay=1' : ''}`;
+      const isPurePlaylist = Boolean(current.playlistId && String(current.videoId || '').startsWith('pl_'));
+      const embedUrl = isPurePlaylist
+        ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(current.playlistId)}&rel=0&modestbranding=1&playsinline=1${autoplay ? '&autoplay=1' : ''}`
+        : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(current.videoId)}?${current.playlistId ? `list=${encodeURIComponent(current.playlistId)}&` : ''}rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${autoplay ? '&autoplay=1' : ''}`;
       const isWatched = Boolean(watchedMap[current.videoId]);
       const curNotes = Array.isArray(videoNotesMap[current.videoId]) ? videoNotesMap[current.videoId] : [];
       const watchedTotal = videos.filter((v) => watchedMap[v.videoId]).length;
