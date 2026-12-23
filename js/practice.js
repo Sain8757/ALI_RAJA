@@ -990,7 +990,7 @@
     } else if (activeTab === 'test') {
       renderChapterTestTab(innerPanel, container, section, chapter, ensureChQuestions(), chStat.testHistory, ctx.chMistakes, ctx.geminiLocks || {}, ctx.strictBlocked, chState, ctx.mathConceptGuide);
     } else if (activeTab === 'concept_guide') {
-      renderMathConceptGuideTab(innerPanel, container, section, chapter, chState, ctx.mathConceptGuide);
+      renderMathConceptGuideTab(innerPanel, container, section, chapter, chState, ctx.mathConceptGuide, ensureChQuestions(), ctx.settings);
     } else if (activeTab === 'revision') {
       renderRevisionTab(innerPanel, container, chapter, chStat, chState, ctx.chMistakes, aiNotesDoc, glossaryWords, section);
     } else if (activeTab === 'ncert') {
@@ -1303,9 +1303,9 @@
         <button type="button" class="chapter-tab-btn ${activeTab === 'daily_mcq' ? 'active' : ''}" data-cp-tab="daily_mcq">
           ${chStat.dailyMcqDone ? '✓ ' : ''}7. Daily MCQ Exam
         </button>
-        ${(section.examSubjectGroup === 'maths' || section.examSubjectGroup === 'science' || String(section.id || '').startsWith('math') || String(section.id || '').startsWith('sci') || /grammar|tense|voice|narration|modal|preposition|clause|article|determiner/i.test(chapter?.title || '') || (mathConceptGuide?.items?.length > 0)) ? `
+        ${supportsConceptGuide(section, chapter, mathConceptGuide, settings) ? `
           <button type="button" class="chapter-tab-btn ${activeTab === 'concept_guide' ? 'active' : ''}" data-cp-tab="concept_guide">
-            ${chState.conceptGuideDone ? '✓ ' : ''}8. 50-Q Concept Guide ${mathConceptGuide?.items?.length ? `(${mathConceptGuide.items.length})` : ''}
+            ${chState.conceptGuideDone ? '✓ ' : ''}${global.ARAnalytics.escapeHtml(getSubjectGuideProfile(section, chapter, settings)?.tabLabel || '8. 50-Q Concept Guide')} ${mathConceptGuide?.items?.length ? `(${mathConceptGuide.items.length})` : ''}
           </button>
         ` : ''}
       </div>
@@ -2371,11 +2371,67 @@
     return Boolean(section && (section.examSubjectGroup === 'maths' || String(section.id || '').startsWith('math')));
   }
 
-  function supportsConceptGuide(section, chapter = null, mathConceptGuide = null) {
+  function getSubjectGuideProfile(section, chapter = null, settings = null) {
+    if (!section) return null;
+    const sid = String(section.id || '');
+    const sg = settings?.subjectGuideControls || {};
+    if (isMathSection(section) || section.examSubjectGroup === 'science' || sid.startsWith('sci')) {
+      return {
+        key: 'stem',
+        enabled: true,
+        tabLabel: '8. 50-Q Concept Guide',
+        badge: isMathSection(section) ? 'Math Concept Guide' : 'Science Concept Guide',
+        title: isMathSection(section) ? '50-Q Math Concept Guide' : 'Science Concept & Formula Guide',
+        drillTitle: '5-Minute Mental Math Warmup'
+      };
+    }
+    if (sid === 'history' || sid === 'exploring-society') {
+      return {
+        key: 'history',
+        enabled: sg.historyTimeline !== false,
+        tabLabel: '8. Timeline & Key Facts',
+        badge: 'History & SST Interactive',
+        title: 'Timeline, Dates & Personalities Lab',
+        drillTitle: '5-Q Timeline & Fact Recall Drill'
+      };
+    }
+    if (sid === 'geography') {
+      return {
+        key: 'geography',
+        enabled: sg.geoMapCards !== false,
+        tabLabel: '8. Map & Comparison Guide',
+        badge: 'Geography Interactive',
+        title: 'Map, Resources & Comparison Lab',
+        drillTitle: '5-Q Map & Resource Quick Match'
+      };
+    }
+    if (sid === 'civics') {
+      return {
+        key: 'civics',
+        enabled: sg.civicsArticles !== false,
+        tabLabel: '8. Articles & Pocket Guide',
+        badge: 'Civics Interactive',
+        title: 'Constitution Articles & Pocket Guide',
+        drillTitle: '5-Q Civics & Articles Quick Check'
+      };
+    }
+    if (sid === 'english-grammar' || sid === 'supplementary' || /grammar|tense|voice|narration|modal|preposition|clause|article|determiner/i.test(chapter?.title || '')) {
+      return {
+        key: 'english',
+        enabled: sg.englishGrammarLab !== false,
+        tabLabel: '8. Grammar Rules & Error Lab',
+        badge: 'English Grammar Lab',
+        title: 'Grammar Rules & Spot-the-Error Lab',
+        drillTitle: '5-Q Spot-the-Error Lab'
+      };
+    }
+    return null;
+  }
+
+  function supportsConceptGuide(section, chapter = null, mathConceptGuide = null, settings = null) {
     if (!section) return false;
-    if (isMathSection(section)) return true;
-    if (section.examSubjectGroup === 'science' || String(section.id || '').startsWith('sci')) return true;
-    if (/grammar|tense|voice|narration|modal|preposition|clause|article|determiner/i.test(chapter?.title || '')) return true;
+    const profile = getSubjectGuideProfile(section, chapter, settings);
+    if (profile) return profile.enabled || Boolean(mathConceptGuide?.items?.length > 0);
     return Boolean(mathConceptGuide?.items?.length > 0);
   }
 
@@ -2433,11 +2489,23 @@
     });
   }
 
-  function renderMathConceptGuideTab(panel, rootContainer, section, chapter, chState = {}, mathConceptGuide = null) {
+  function renderMathConceptGuideTab(panel, rootContainer, section, chapter, chState = {}, mathConceptGuide = null, chQuestions = [], settings = null) {
     const esc = global.ARAnalytics.escapeHtml;
     const items = Array.isArray(mathConceptGuide?.items) ? mathConceptGuide.items : [];
     const formulas = Array.isArray(mathConceptGuide?.formulasSummary) ? mathConceptGuide.formulasSummary : [];
     const conceptTypes = [...new Set(items.map((it) => it.conceptType).filter(Boolean))];
+    const profile = getSubjectGuideProfile(section, chapter, settings) || {
+      key: 'stem',
+      badge: 'Concept Guide',
+      title: '50-Q Concept Guide',
+      drillTitle: '5-Q Quick Concept Drill'
+    };
+    const isSubjectInteractive = profile.key !== 'stem';
+    const syllabusFacts = [
+      ...(Array.isArray(chapter?.importantConcepts) ? chapter.importantConcepts : []),
+      ...(Array.isArray(chapter?.topics) ? chapter.topics.map((t) => `Topic Focus: ${t}`) : [])
+    ].filter(Boolean).slice(0, 14);
+    const drillPool = (Array.isArray(chQuestions) ? chQuestions : []).filter((q) => q && Array.isArray(q.options) && q.options.length >= 2);
 
     panel.innerHTML = `
       <div class="stack">
@@ -2457,15 +2525,57 @@
           </div>
         ` : ''}
 
+        ${isSubjectInteractive ? `
+          <div class="card card-navy">
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:10px;">
+              <div>
+                <span class="badge badge-sky">${esc(profile.badge)}</span>
+                <h2 style="margin:8px 0 4px;">${esc(profile.title)}</h2>
+                <p style="margin:0;color:rgba(255,255,255,0.9);font-size:0.9rem;">
+                  ${profile.key === 'history'
+                    ? 'Dates, Personalities, Events &amp; NCERT Key Facts — interactive flashcards aur 5-Q rapid recall se pakka yaad karein!'
+                    : (profile.key === 'geography'
+                      ? 'States, Crops, Minerals, Rivers &amp; Comparison Cards — quick match aur interactive drill ke saath!'
+                      : (profile.key === 'civics'
+                        ? 'Constitution Articles, Rights, Parliament &amp; Real-Life Examples — pocket cards me yaad karein!'
+                        : 'Grammar Rules, Wrong vs Right Sentences &amp; Spot-the-Error Lab — 1-tap interactive practice!'))}
+                </p>
+              </div>
+              ${drillPool.length > 0 ? `<button type="button" class="btn btn-sky" id="sg-drill-start-btn">&#9889; ${esc(profile.drillTitle)}</button>` : ''}
+            </div>
+            <div id="sg-drill-host" class="hidden" style="margin-top:12px;background:var(--white);color:var(--navy-900);border-radius:12px;padding:12px;"></div>
+          </div>
+
+          ${syllabusFacts.length > 0 ? `
+            <div class="card card-sky">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                <h3 class="section-heading" style="margin:0;">&#128161; Key Facts &amp; Interactive Cards (${syllabusFacts.length})</h3>
+                <span class="small-note">Tap any card to hear Hindi explanation</span>
+              </div>
+              <div class="grid-2" style="gap:10px;">
+                ${syllabusFacts.map((fact, idx) => `
+                  <div class="card card-compact" style="border-left:4px solid var(--sky-600);">
+                    <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                      <span class="badge badge-sky">#${idx + 1}</span>
+                      <button type="button" class="btn btn-subtle btn-sm" data-sg-speak="${idx}">&#128266; Samjhao</button>
+                    </div>
+                    <div style="font-weight:700;color:var(--navy-900);font-size:0.9rem;line-height:1.45;">${esc(fact)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        ` : ''}
+
         ${formulas.length > 0 ? `
           <div class="card card-sky">
-            <h3 class="section-heading" style="margin-top:0;">&#128218; 60-Second Chapter Formulas (${formulas.length})</h3>
+            <h3 class="section-heading" style="margin-top:0;">&#128218; 60-Second Chapter Formulas &amp; Rules (${formulas.length})</h3>
             <div class="grid-2" id="cg-formulas-grid" style="gap:10px;margin-top:8px;">
               ${formulas.map((f, fIdx) => `
                 <div class="card card-compact" style="background:var(--white);border:1px solid var(--border-sky);border-left:4px solid var(--sky-600);">
                   <div class="row-wrap" style="justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
-                    <span class="badge badge-sky">Formula #${fIdx + 1}</span>
-                    <button type="button" class="btn btn-secondary btn-sm" data-cg-formula-speak="${fIdx}">&#128266; Formula Samjhao</button>
+                    <span class="badge badge-sky">Rule #${fIdx + 1}</span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-cg-formula-speak="${fIdx}">&#128266; Samjhao</button>
                   </div>
                   <div style="font-weight:700;color:var(--navy-900);line-height:1.5;">${esc(f)}</div>
                 </div>
@@ -2476,10 +2586,10 @@
 
         ${items.length === 0 ? `
           <div class="card empty-state">
-            <span class="badge badge-sky">50-Q Math Concept Guide</span>
-            <h3>Is Chapter Ka 50-Q Concept Guide Abhi Upload Nahi Hua Hai</h3>
+            <span class="badge badge-sky">${esc(profile.badge)}</span>
+            <h3>${isSubjectInteractive ? 'Extra Custom Guide Cards Abhi Upload Nahi Hue Hain' : 'Is Chapter Ka 50-Q Concept Guide Abhi Upload Nahi Hua Hai'}</h3>
             <p class="small-note" style="max-width:500px;margin:8px auto 0;">
-              Parent Portal &rarr; <strong>Syllabus &rarr; Doc / JSON Import</strong> me jakar <strong>&ldquo;Copy Math 50-Concept + Test Prompt&rdquo;</strong> se 50 solved concept questions + 100–500 test questions upload karein.
+              Parent Portal &rarr; <strong>Syllabus &rarr; Doc / JSON Import</strong> me jakar <strong>&ldquo;Copy Subject Guide + Test Prompt&rdquo;</strong> se extra solved cards upload kar sakte hain.
             </p>
           </div>
         ` : `
@@ -2518,6 +2628,58 @@
         `}
       </div>
     `;
+
+    panel.querySelectorAll('[data-sg-speak]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-sg-speak'));
+        const factText = syllabusFacts[idx];
+        if (!factText) return;
+        global.ARSpeech?.speak?.(factText, { lang: 'en-IN', rate: 0.94 });
+      });
+    });
+
+    panel.querySelector('#sg-drill-start-btn')?.addEventListener('click', () => {
+      const host = panel.querySelector('#sg-drill-host');
+      if (!host || drillPool.length === 0) return;
+      const sample = [...drillPool].sort(() => Math.random() - 0.5).slice(0, 5);
+      let idx = 0;
+      let score = 0;
+      host.classList.remove('hidden');
+      const renderSgQ = () => {
+        if (idx >= sample.length) {
+          host.innerHTML = `
+            <div class="row-wrap" style="justify-content:space-between;align-items:center;">
+              <div><strong>&#9889; ${esc(profile.drillTitle)} Complete!</strong> Score: <strong>${score}/${sample.length}</strong></div>
+              <button type="button" class="btn btn-primary btn-sm" id="sg-again">Play Again</button>
+            </div>
+          `;
+          host.querySelector('#sg-again')?.addEventListener('click', () => panel.querySelector('#sg-drill-start-btn')?.click());
+          return;
+        }
+        const cur = sample[idx];
+        const cIdx = Number.isFinite(Number(cur.correctIndex)) ? Number(cur.correctIndex) : 0;
+        host.innerHTML = `
+          <div class="small-note" style="font-weight:700;">Quick Drill ${idx + 1}/${sample.length}</div>
+          <div style="font-size:1.02rem;font-weight:800;margin:6px 0 10px;">${esc(cur.question)}</div>
+          <div class="stack" style="gap:6px;">
+            ${cur.options.map((o, oi) => `<button type="button" class="btn btn-secondary btn-sm" style="justify-content:flex-start;text-align:left;" data-sg-opt="${oi}">${esc(o)}</button>`).join('')}
+          </div>
+          <div id="sg-fb" class="small-note" style="margin-top:8px;"></div>
+        `;
+        host.querySelectorAll('[data-sg-opt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const picked = Number(btn.getAttribute('data-sg-opt'));
+            const ok = picked === cIdx;
+            if (ok) score += 1;
+            const fb = host.querySelector('#sg-fb');
+            if (fb) fb.innerHTML = `<strong style="color:${ok ? 'var(--success)' : 'var(--danger)'};">${ok ? '✓ Correct!' : `✗ Ans: ${esc(cur.options[cIdx] || '')}`}</strong>${cur.explanation ? ` • ${esc(cur.explanation)}` : ''}`;
+            host.querySelectorAll('[data-sg-opt]').forEach((b) => { b.disabled = true; });
+            global.setTimeout(() => { idx += 1; renderSgQ(); }, 1200);
+          });
+        });
+      };
+      renderSgQ();
+    });
 
     panel.querySelector('#mm-start-btn')?.addEventListener('click', () => {
       const host = panel.querySelector('#mm-host');

@@ -211,6 +211,14 @@ module.exports = withAuth(async function handler(req, res) {
       ...(body.vocabSecPerWord !== undefined ? { vocabSecPerWord: Math.min(180, Math.max(0, Number(body.vocabSecPerWord))) } : {}),
       ...(body.ncertMinMinutes !== undefined ? { ncertMinMinutes: Math.min(120, Math.max(0, Number(body.ncertMinMinutes))) } : {}),
       ...(typeof body.priorityChapterId === 'string' ? { priorityChapterId: body.priorityChapterId.trim().slice(0, 80) } : {}),
+      ...(body.subjectGuideControls && typeof body.subjectGuideControls === 'object' ? {
+        subjectGuideControls: {
+          historyTimeline: body.subjectGuideControls.historyTimeline !== false,
+          geoMapCards: body.subjectGuideControls.geoMapCards !== false,
+          civicsArticles: body.subjectGuideControls.civicsArticles !== false,
+          englishGrammarLab: body.subjectGuideControls.englishGrammarLab !== false
+        }
+      } : {}),
       ...(nextTimetable ? { timetableConfig: nextTimetable } : {})
     };
 

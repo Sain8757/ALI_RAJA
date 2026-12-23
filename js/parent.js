@@ -6027,14 +6027,21 @@
         const easyCnt = Math.round(qCnt * 0.4);
         const modCnt = Math.round(qCnt * 0.4);
         const hardCnt = qCnt - easyCnt - modCnt;
+        const subIdLower = String(sub?.id || '').toLowerCase();
         const grp = String(sub?.examSubjectGroup || sub?.id || '').toLowerCase();
         const subjectFocus = grp.includes('math')
           ? 'Mathematics: include exact formulas, step-by-step arithmetic calculations without skipping steps, 30-sec exam shortcuts, and common calculation traps.'
           : grp.includes('sci')
             ? 'Science: include exact laws/formulas/equations, NCERT activities/experiments, exceptions, and clear cause-effect reasoning.'
             : grp.includes('eng')
-              ? 'English: include exact grammar rules/usage patterns, sentence structure logic, exceptions, and common error traps.'
-              : 'Social Science: include key dates/articles/definitions, cause-effect reasoning, and common fact traps.';
+              ? 'English Grammar & Usage: include exact grammar rules/formulas, Wrong vs Right sentence examples, Spot-the-Error traps, and tense/voice/preposition exceptions.'
+              : (subIdLower === 'history' || subIdLower === 'exploring-society')
+                ? 'History & Exploring Society: include exact Timeline dates/years, important Personalities, Books/Newspapers, Movements, and chronological order traps.'
+                : subIdLower === 'geography'
+                  ? 'Geography: include Map locations (States, Rivers, Crops, Minerals, Industries), side-by-side Soil/Resource comparisons, and distribution facts.'
+                  : subIdLower === 'civics'
+                    ? 'Civics: include Constitution Articles, Fundamental Rights/Duties, Parliament/Judiciary powers, and real-life governance examples.'
+                    : 'Social Science: include key dates/articles/definitions, cause-effect reasoning, and common fact traps.';
         const promptText = [
           `Read the attached Class 8 NCERT chapter PDF carefully and create a complete 2-part JSON STRICTLY from this NCERT PDF for JMI Class 9 Entrance:`,
           `Subject: ${sub?.name || ch?.subjectName || 'Subject'}`,
@@ -6996,6 +7003,27 @@
                   </div>
                 </div>
                 <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
+                  <strong style="font-size:0.88rem;color:var(--navy-900);">Subject Study Guides (Student Interactive Features 1&ndash;4)</strong>
+                  <div class="grid-2" style="gap:8px;margin-top:4px;">
+                    <label class="row-wrap" style="gap:8px;font-size:0.84rem;font-weight:700;">
+                      <input type="checkbox" id="pt-sg-history" ${effectiveSettings.subjectGuideControls?.historyTimeline !== false ? 'checked' : ''}>
+                      &#127963; History &amp; SST: Timeline &amp; Key Facts
+                    </label>
+                    <label class="row-wrap" style="gap:8px;font-size:0.84rem;font-weight:700;">
+                      <input type="checkbox" id="pt-sg-geo" ${effectiveSettings.subjectGuideControls?.geoMapCards !== false ? 'checked' : ''}>
+                      &#128506; Geography: Map &amp; Comparison Cards
+                    </label>
+                    <label class="row-wrap" style="gap:8px;font-size:0.84rem;font-weight:700;">
+                      <input type="checkbox" id="pt-sg-civics" ${effectiveSettings.subjectGuideControls?.civicsArticles !== false ? 'checked' : ''}>
+                      &#9878; Civics: Articles &amp; Pocket Guide
+                    </label>
+                    <label class="row-wrap" style="gap:8px;font-size:0.84rem;font-weight:700;">
+                      <input type="checkbox" id="pt-sg-eng" ${effectiveSettings.subjectGuideControls?.englishGrammarLab !== false ? 'checked' : ''}>
+                      &#9997; English: Grammar Rules &amp; Error Lab
+                    </label>
+                  </div>
+                </div>
+                <div class="form-field form-field-full card card-compact card-sky" style="gap:8px;">
                   <strong style="font-size:0.88rem;color:var(--navy-900);">Active Study Time Gates (Unlock Mark Complete)</strong>
                   <div class="grid-3" style="gap:8px;margin-top:4px;">
                     <div>
@@ -7139,6 +7167,12 @@
             notesMinMinutes: Number(panel.querySelector('#pt-notes-min')?.value ?? 35),
             vocabSecPerWord: Number(panel.querySelector('#pt-vocab-sec')?.value ?? 60),
             ncertMinMinutes: Number(panel.querySelector('#pt-ncert-min')?.value ?? 30),
+            subjectGuideControls: {
+              historyTimeline: Boolean(panel.querySelector('#pt-sg-history')?.checked),
+              geoMapCards: Boolean(panel.querySelector('#pt-sg-geo')?.checked),
+              civicsArticles: Boolean(panel.querySelector('#pt-sg-civics')?.checked),
+              englishGrammarLab: Boolean(panel.querySelector('#pt-sg-eng')?.checked)
+            },
             timetableConfig: {
               alertsEnabled: Boolean(panel.querySelector('#pt-alerts-on')?.checked),
               holidayMode: Boolean(panel.querySelector('#pt-holiday-mode')?.checked),
