@@ -1438,12 +1438,20 @@
       return `${mm}:${ss}`;
     }
 
+    let autoPlayNext = true;
+    let ytMsgHandler = null;
+
     function drawPlayer(autoplay = false) {
+      if (ytMsgHandler) {
+        window.removeEventListener('message', ytMsgHandler);
+        ytMsgHandler = null;
+      }
       const current = videos[selectedIdx] || videos[0];
       const isPurePlaylist = Boolean(current.playlistId && String(current.videoId || '').startsWith('pl_'));
+      const originParam = `&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
       const embedUrl = isPurePlaylist
-        ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(current.playlistId)}&rel=0&modestbranding=1&playsinline=1${autoplay ? '&autoplay=1' : ''}`
-        : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(current.videoId)}?${current.playlistId ? `list=${encodeURIComponent(current.playlistId)}&` : ''}rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${autoplay ? '&autoplay=1' : ''}`;
+        ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(current.playlistId)}&rel=0&modestbranding=1&playsinline=1${originParam}${autoplay ? '&autoplay=1' : ''}`
+        : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(current.videoId)}?${current.playlistId ? `list=${encodeURIComponent(current.playlistId)}&` : ''}rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${originParam}${autoplay ? '&autoplay=1' : ''}`;
       const isWatched = Boolean(watchedMap[current.videoId]);
       const curNotes = Array.isArray(videoNotesMap[current.videoId]) ? videoNotesMap[current.videoId] : [];
       const watchedTotal = videos.filter((v) => watchedMap[v.videoId]).length;
@@ -1462,6 +1470,7 @@
               <div class="yt-player-frame">
                 ${navigator.onLine ? `
                   <iframe
+                    id="cv-yt-iframe"
                     src="${embedUrl}"
                     title="${esc(current.title || chapter.title)}"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -1526,15 +1535,23 @@
             </div>
 
             <aside class="yt-playlist-panel card card-compact" aria-label="Chapter Video Playlist">
-              <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+              <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
                 <strong style="color:var(--navy-900);">Chapter Videos</strong>
                 <span class="badge badge-navy">${watchedTotal}/${videos.length} Watched</span>
               </div>
+              ${videos.length > 1 ? `
+                <label class="row-wrap" style="gap:6px;font-size:0.78rem;font-weight:700;margin-bottom:8px;cursor:pointer;">
+                  <input type="checkbox" id="cv-autoplay-next" ${autoPlayNext ? 'checked' : ''}>
+                  Auto-Play Next Video (1 &rarr; 2 &rarr; 3 &rarr; 4)
+                </label>
+              ` : ''}
               <div class="yt-playlist-list">
                 ${videos.map((vid, idx) => `
                   <button type="button" class="yt-playlist-item ${idx === selectedIdx ? 'is-active' : ''}" data-yt-idx="${idx}">
                     <div class="yt-thumb-wrap">
-                      <img src="https://i.ytimg.com/vi/${encodeURIComponent(vid.videoId)}/hqdefault.jpg" alt="" loading="lazy">
+                      ${String(vid.videoId || '').startsWith('pl_')
+                        ? '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#38bdf8;font-weight:800;font-size:0.78rem;">📃 Playlist</div>'
+                        : `<img src="https://i.ytimg.com/vi/${encodeURIComponent(vid.videoId)}/hqdefault.jpg" alt="" loading="lazy">`}
                       <span class="yt-thumb-badge">${idx === selectedIdx ? 'Playing' : (watchedMap[vid.videoId] ? '✓' : `#${idx + 1}`)}</span>
                     </div>
                     <div class="yt-item-info">
@@ -1548,6 +1565,42 @@
           </div>
         </div>
       `;
+
+      bodyEl.querySelector('#cv-autoplay-next')?.addEventListener('change', (ev) => {
+        autoPlayNext = Boolean(ev.target.checked);
+      });
+
+      const ytFrame = bodyEl.querySelector('#cv-yt-iframe');
+      if (ytFrame && videos.length > 1) {
+        const sendYtListen = () => {
+          try {
+            ytFrame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 'cv-yt-iframe' }), '*');
+          } catch (_e) {}
+        };
+        ytFrame.addEventListener('load', sendYtListen);
+        ytMsgHandler = (ev) => {
+          if (!ev || !ev.origin || !ev.origin.includes('youtube')) return;
+          let msg = null;
+          try {
+            msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+          } catch (_e) { return; }
+          if (msg && msg.event === 'infoDelivery' && msg.info && msg.info.playerState === 0) {
+            if (!autoPlayNext) return;
+            if (selectedIdx + 1 < videos.length) {
+              watchedMap[current.videoId] = true;
+              const allDoneNow = videos.every((v) => watchedMap[v.videoId]);
+              global.ARStorage.saveChapterState(chapter.id, {
+                watchedVideos: watchedMap,
+                videoDone: allDoneNow || Object.values(watchedMap).some(Boolean)
+              }).catch(() => {});
+              selectedIdx += 1;
+              global.ARApp.showToast(`Video #${selectedIdx} finished — Next Video #${selectedIdx + 1} shuru ho raha hai ▶`, 'info');
+              drawPlayer(true);
+            }
+          }
+        };
+        window.addEventListener('message', ytMsgHandler);
+      }
 
       bodyEl.querySelectorAll('[data-yt-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
