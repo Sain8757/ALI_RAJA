@@ -29,7 +29,7 @@ const {
   classifyAndFormatDocQuestionsBatch
 } = require('../lib/gemini');
 const { extractTextFromDocxBuffer, splitQuestionsTextIntoBatches, parseParentDocJsonQuestions, parseParentAiNotesJson, parseParentVocabJson, parseParentPyqJson, parseMathConceptGuideJson } = require('../lib/docParser');
-const { findBestChapterVideos } = require('../lib/youtubeSearch');
+const { findBestChapterVideos, fetchYouTubePlaylistVideos } = require('../lib/youtubeSearch');
 const { getOptionalEnv } = require('../lib/env');
 const { getIstDateParts, sanitizeTimetableConfig } = require('../lib/timetable');
 const { getOrCreateVapidKeys, sendWebPushNotification } = require('../lib/webPush');
@@ -886,6 +886,30 @@ module.exports = withAuth(async function handler(req, res) {
     }
     await db.collection('chapters').updateOne({ id: chapterId }, { $set: updates });
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (action === 'import_youtube_playlist') {
+    const chapterId = String(body.chapterId || '').trim();
+    const playlistUrl = String(body.playlistUrl || '').trim();
+    if (!chapterId || !playlistUrl) {
+      return sendError(res, 400, 'chapterId and playlistUrl are required.', 'BAD_REQUEST');
+    }
+    const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1 } });
+    if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
+
+    const extracted = await fetchYouTubePlaylistVideos(playlistUrl, 12);
+    if (!extracted || extracted.length === 0) {
+      return sendError(res, 400, 'Is playlist link se koi public YouTube videos nahi mile. Check karein ki playlist Public/Unlisted ho.', 'PLAYLIST_EMPTY');
+    }
+    const check = validateChapterVideosInput(extracted);
+    if (!check.valid || check.videos.length === 0) {
+      return sendError(res, 400, (check.errors && check.errors.join(' ')) || 'Invalid playlist videos.', 'INVALID_CHAPTER_VIDEOS');
+    }
+    await db.collection('chapters').updateOne(
+      { id: chapterId },
+      { $set: { youtubeVideos: check.videos, updatedAt: now } }
+    );
+    return sendJson(res, 200, { ok: true, chapterId, youtubeVideos: check.videos, count: check.videos.length });
   }
 
   if (action === 'set_chapter_videos') {

@@ -4472,6 +4472,13 @@
                     <strong style="color:var(--navy-900);">YouTube Videos (Max 12 &bull; Systematic Order)</strong>
                     <span class="badge badge-navy" id="par-vid-count-badge">0 / 12</span>
                   </div>
+                  <div class="card card-compact stack" style="gap:6px;background:var(--white);border:1px dashed var(--sky-600);">
+                    <div class="small-note" style="font-weight:700;color:var(--navy-900);">&#128220; Paste YouTube Playlist Link (Auto-Extract All Videos 1, 2, 3...)</div>
+                    <div class="row-wrap" style="gap:6px;">
+                      <input type="url" class="input" id="par-yt-playlist-url" style="flex:1;min-width:170px;" placeholder="https://www.youtube.com/playlist?list=PL...">
+                      <button type="button" class="btn btn-primary btn-sm" id="par-yt-playlist-import-btn" ${!navigator.onLine ? 'disabled' : ''}>Extract &amp; Save</button>
+                    </div>
+                  </div>
                   <button type="button" class="btn btn-secondary btn-sm" id="par-yt-autofill-one" ${!navigator.onLine ? 'disabled' : ''}>
                     Auto-Find 3 JMI/AMU + NCERT Tutorial 6,7,8
                   </button>
@@ -4949,6 +4956,26 @@
         } catch (err) {
           global.ARApp.showToast(err.message || 'Auto-fill paused.', 'danger');
           if (startBtn) startBtn.disabled = !navigator.onLine;
+        }
+      });
+
+      panel.querySelector('#par-yt-playlist-import-btn')?.addEventListener('click', async () => {
+        const chapterId = mediaChapterSelect?.value;
+        const playlistUrl = panel.querySelector('#par-yt-playlist-url')?.value.trim() || '';
+        if (!chapterId) return;
+        if (!playlistUrl) {
+          return global.ARApp.showToast('Pehle YouTube Playlist link paste karein.', 'warning');
+        }
+        const btn = panel.querySelector('#par-yt-playlist-import-btn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Extracting...'; }
+        try {
+          const res = await global.ARApi.parentAction('import_youtube_playlist', { chapterId, playlistUrl });
+          await global.ARStorage.hydrateFromServer();
+          global.ARApp.showToast(`Playlist se ${res.count || res.youtubeVideos?.length || 0} videos exact order me save ho gaye ✓`, 'success');
+          rerenderParentPreservingScroll(container);
+        } catch (err) {
+          if (btn) { btn.disabled = !navigator.onLine; btn.textContent = 'Extract & Save'; }
+          global.ARApp.showToast(err.message || 'Playlist extract nahi ho payi.', 'danger');
         }
       });
 
