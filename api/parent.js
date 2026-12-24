@@ -897,7 +897,7 @@ module.exports = withAuth(async function handler(req, res) {
     const chapter = await db.collection('chapters').findOne({ id: chapterId }, { projection: { id: 1 } });
     if (!chapter) return sendError(res, 404, 'Chapter not found.', 'NOT_FOUND');
 
-    const extracted = await fetchYouTubePlaylistVideos(playlistUrl, 12);
+    const extracted = await fetchYouTubePlaylistVideos(playlistUrl, 30);
     if (!extracted || extracted.length === 0) {
       return sendError(res, 400, 'Is playlist link se koi public YouTube videos nahi mile. Check karein ki playlist Public/Unlisted ho.', 'PLAYLIST_EMPTY');
     }

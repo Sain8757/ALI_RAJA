@@ -259,10 +259,10 @@ async function run() {
   ]);
   assert.strictEqual(valid4.valid, true);
   assert.strictEqual(valid4.videos.length, 4);
-  const invalid13 = validateChapterVideosInput(
-    Array.from({ length: 13 }, () => ({ url: 'https://youtu.be/dQw4w9WgXcQ' }))
+  const invalid31 = validateChapterVideosInput(
+    Array.from({ length: 31 }, () => ({ url: 'https://youtu.be/dQw4w9WgXcQ' }))
   );
-  assert.strictEqual(invalid13.valid, false);
+  assert.strictEqual(invalid31.valid, false);
 
   const mixedOne = allocateSelectedChapterQuotas([25], 'Mixed');
   assert.deepStrictEqual(mixedOne, [{ Easy: 10, Moderate: 10, Hard: 5 }]);
