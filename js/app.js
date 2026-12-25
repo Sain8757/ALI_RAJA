@@ -345,15 +345,17 @@
 
     try {
       if (route === 'dashboard') {
+        ensureExamScript().catch(() => {});
         await global.ARDashboard.renderDashboard(main);
       } else if (route === 'learn') {
         await global.ARPractice.renderSubjectsAndChapters(main, { ...params, mode: 'learn' });
       } else if (route === 'chapter') {
-        await ensureVocabScript();
+        await Promise.all([ensureVocabScript(), ensureExamScript()]);
         if (options.isLiveSyncRefresh || !global.ARPractice.trySwitchChapterTab || !global.ARPractice.trySwitchChapterTab(main, params.chapterId, params.tab || 'video')) {
           await global.ARPractice.renderChapterPage(main, params.chapterId, params.tab || 'video');
         }
       } else if (route === 'practice') {
+        await ensureExamScript();
         if (params.customQuestions) {
           await global.ARPractice.startChapterPractice(main, 'custom', 'Mixed', params.customQuestions, params.customTitle, params.onReassessComplete);
         } else {
@@ -366,6 +368,7 @@
         await ensureExamScript();
         await global.ARExamination.renderExamView(main, params);
       } else if (route === 'results') {
+        await ensureExamScript();
         await global.ARResults.renderResultsOrPerformance(main, { ...params, mode: 'results' });
       } else if (route === 'performance') {
         await global.ARResults.renderResultsOrPerformance(main, { ...params, mode: 'performance' });
